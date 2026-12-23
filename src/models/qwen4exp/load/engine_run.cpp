@@ -546,11 +546,12 @@ int run_engine(Options& o, std::vector<program::GpuCard>& chosen_cards) {
     }
     // (Lapilli) the chunk size from which every expert streams: prompt_peer_rule (engine_local.cpp), not the link alone
     if (!dense_pack && basalt::platform::kX86 && !basalt::kernels::cpu::cpu_avx512_ok())
-        basalt::log::warn("basalt generate", "this CPU has no AVX-512: the expert kernels run on %s "
-                             "(multi-token for the i-quant gate/up rows)",
-                     !basalt::kernels::cpu::cpu_avx2_ok()
-                         ? (basalt::kernels::cpu::cpu_avx1_ok() ? "AVX-1 (no AVX2)" : "ggml-cpu vec_dot (no AVX)")
-                         : "AVX-2");
+        basalt::log::warn("basalt generate", "full AVX-512 expert support is unavailable (requires VNNI and VBMI among "
+                          "other extensions). CPU experts default to %s%s",
+                          !basalt::kernels::cpu::cpu_avx2_ok()
+                              ? (basalt::kernels::cpu::cpu_avx1_ok() ? "AVX-1 (no AVX2)" : "ggml-cpu vec_dot (no AVX)")
+                              : "AVX2",
+                          basalt::kernels::cpu::cpu_avx512_novbmi_ok() ? ". Some kernels still use AVX-512" : "");
 
     context.o = &o;
     context.ppl_base = &ppl_base;
