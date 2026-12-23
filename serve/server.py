@@ -1157,23 +1157,23 @@ def main() -> int:
             replicas = [build_model(m, c, logs, several or len(configs) > 1, known) for c in configs]
             s = replicas[0]
             # (Lapilli, v0.16) a model name the page's adapters give it that another model has: left out, not the model
-            drop_taken_page_names(s, router.services, names_of_others(m, [(checked[j][0], cfgs[j]) for j in ok]
-                                                                      + [(st[0], ocfg) for _, st, ocfg in offered]))
+            drop_taken_page_names(s, router.services, names_of_others(m, [(checked[j][0], cfgs[j]) for j in ok] + [(st[0], c) for _, st, c in offered]))
             check_models([*router.services, s], {**router.pools, s: replicas})
             for replica in replicas[1:]:
                 replica.share_model_state(s)
             tp = totals_path_of(a.totals_file, a.config)
             if tp and several:
-                tp = totals_path_for_model(tp, s.model)
+                try:
+                    tp = totals_path_for_model(tp, s.model)
+                except ValueError as e:
+                    raise ModelError(str(e)) from None
                 if tp in totals_owner:
-                    raise ModelError(f"models {totals_owner[tp]!r} and {s.model!r} would share the totals file {tp}; "
-                                     "rename one of them")
+                    raise ModelError(f"models {totals_owner[tp]!r} and {s.model!r} would share the totals file {tp}; rename one of them")
                 totals_owner[tp] = s.model
             return s, replicas, tp
 
         def started(s: Service, replicas: list, m, tp, several: bool) -> None:
-            """What a model that passed gets before it serves: its prices and totals, each replica's idle timers and load
-            lines."""
+            """What a model that passed gets before it serves: its prices and totals, each replica's idle timers and load lines."""
             s.cost_input_per_million = a.cost_in
             s.cost_output_per_million = a.cost_out
             s.cost_cache_write_per_million = a.cost_cache_write
