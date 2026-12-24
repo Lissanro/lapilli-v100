@@ -6,6 +6,7 @@
 #include "basalt/core/diag.hpp"
 #include "basalt/core/cuda_cc.hpp"
 #include "basalt/core/device.hpp"
+#include "basalt/core/expert_cache.hpp"
 #include "basalt/core/prompt_stage.hpp"
 #include "basalt/core/shipped_profiles.hpp"
 #include "basalt/kernels/cpu/exl3_cpu.hpp"
@@ -78,6 +79,9 @@ int run_engine(Options& o, std::vector<program::GpuCard>& chosen_cards) {
                 o.adapt_every = 0;
                 o.expert_profile_save.clear();
             }
+            if (o.serve && !o.expert_profile_save.empty() &&
+                !basalt::core::check_profile_save_path(o.expert_profile_save, o.model, merr))
+                return fatal_start_error(merr);
         }
         // the hyper-connection matrices' copies: the 2048-wide shape's FP8 rows (hc_fp8, their only form), else the
         // 8-bit copies (hc8)
