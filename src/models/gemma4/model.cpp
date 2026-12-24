@@ -690,7 +690,7 @@ model::Result Gemma4Model::attach(const model::LoadRequest& req, std::vector<std
     if (std::string err; !to_q8(err)) return {model::Status::Error, "gemma4: " + err};
     if (tier_) {
         std::string err;
-        if (!tier_->attach(err) || !(experts_ = TierExperts::make(*this, *tier_, tier_rows_, err)))
+        if (!tier_->attach(err) || !(experts_ = TierExperts::make(geo(), stage_experts() > 0, *tier_, tier_rows_, err)))
             return {model::Status::Error, "gemma4: " + err};
     }
     {
