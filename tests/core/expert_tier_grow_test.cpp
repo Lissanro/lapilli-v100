@@ -396,8 +396,8 @@ int main() {
                 CHECK(core::device_memory(-1, free_b, total_b, why));
                 const int64_t before = tier.slots();
                 const uint64_t want = (free_b > tier.free_floor() ? free_b - tier.free_floor() : 0) + sp.lend_segment;
-                CHECK(tier.lend(want));
-                CHECK(tier.slots() < before);
+                CHECK(tier.lend(want) == core::vmm::supported());   // (Lapilli) no virtual memory: no part of the arena to lend
+                CHECK(tier.slots() < before || !core::vmm::supported());
                 int kept0 = 0, ram_kept = 0;
                 for (int e = 0; e < kExperts; ++e) kept0 += tier.locate(0, e).dev != nullptr;
                 for (int e : ram_only) ram_kept += tier.locate(0, e).dev != nullptr;
@@ -534,8 +534,8 @@ int main() {
                 CHECK(core::device_memory(-1, free_b, total_b, why));
                 const uint64_t half = tier.slots_by_card()[0].bytes / 2;
                 const uint64_t want_free = (free_b > tier.free_floor() ? free_b - tier.free_floor() : 0) + half;
-                CHECK(tier.lend(want_free));
-                CHECK(tier.slots() < kLayers * kExperts);
+                CHECK(tier.lend(want_free) == core::vmm::supported());   // (Lapilli) a V100 has no virtual memory: lend() refuses, every slot stays
+                CHECK(tier.slots() < kLayers * kExperts || !core::vmm::supported());
                 CHECK(tier.reclaim(err, /*restore=*/true));
                 CHECK(tier.slots() == kLayers * kExperts);
                 int n_after = 0;
@@ -550,7 +550,7 @@ int main() {
             // A scratch loan restores from recall alone, without the ranked refill fallback.
             const uint64_t seg = sp.lend_segment;
             const int first_empty = (int) (seg / ((L_big.bytes + 255) / 256 * 256));
-            if (first_empty > 0 && first_empty < 32) {
+            if (first_empty > 0 && first_empty < 32 && core::vmm::supported()) {
                 sp.n_layers = first_empty + 1;
                 sp.layers.assign((size_t) sp.n_layers, mlayers.front());
                 auto loan_p = std::make_unique<core::ExpertTier>(sp); auto& loan = *loan_p;

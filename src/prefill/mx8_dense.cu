@@ -21,6 +21,7 @@
 #include "basalt/prefill/mx8_dense.hpp"
 
 #include "basalt/kernels/fp8_tma/common.cuh"
+#include "basalt/kernels/volta_card.hpp"
 #include "basalt/kernels/volta_never.hpp"   // (Lapilli) a V100 compiles this file, never launches it
 #include "basalt/prefill/moe_mxfp8.hpp"
 #include "basalt/prefill/mxfp8_scale.cuh"
@@ -491,6 +492,7 @@ int l2_bytes() {
 }  // namespace
 
 bool dense_fits(int64_t cols, const DenseOut* outs, int n) {
+    if (basalt::volta::card()) return false;   // (Lapilli) no TMA and no fp8 conversions there
     if (n < 1 || n > kDenseMaxOut || cols <= 0 || cols % 512 != 0) return false;   // the row pitch a multiple of 16 bytes
     for (int i = 0; i < n; ++i) {
         const DenseOut& o = outs[i];
@@ -502,7 +504,7 @@ bool dense_fits(int64_t cols, const DenseOut* outs, int n) {
 }
 
 bool dense_paired_shape_fits(int64_t cols, int64_t rows, const void* w) {
-    return cols > 0 && cols % 128 == 0 && rows > 0 && rows % 128 == 0 && ((uintptr_t) w & 15) == 0;
+    return !basalt::volta::card() && cols > 0 && cols % 128 == 0 && rows > 0 && rows % 128 == 0 && ((uintptr_t) w & 15) == 0;
 }
 
 bool dense_paired_fits(int64_t cols, const DenseOut& o) {
@@ -511,7 +513,7 @@ bool dense_paired_fits(int64_t cols, const DenseOut& o) {
 }
 
 bool dense_relu2_fits(int64_t cols, const void* w, int64_t rows, const void* out_mxfp8) {
-    return cols > 0 && cols % 512 == 0 && rows > 0 && rows % 128 == 0 && ((uintptr_t) w & 15) == 0 &&
+    return !basalt::volta::card() && cols > 0 && cols % 512 == 0 && rows > 0 && rows % 128 == 0 && ((uintptr_t) w & 15) == 0 &&
            ((uintptr_t) out_mxfp8 & 15) == 0;
 }
 
