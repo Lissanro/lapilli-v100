@@ -11,6 +11,7 @@
 #include "basalt/models/mistral5/kernels.hpp"
 #include "basalt/prefill/moe_mxfp8.hpp"
 #include "prefill_tp2_ops.hpp"
+#include "../../../../tests/volta_skip.hpp"
 
 #include <cuda_bf16.h>
 #include <cuda_runtime.h>
@@ -983,6 +984,7 @@ void test_pf_turbo_and_moe_sort() {
 int main() {
     int ndev = 0;
     if (cudaGetDeviceCount(&ndev) != cudaSuccess || ndev < 1) { std::printf("SKIP mistral5_prefill_tp2_ops_test: no CUDA device\n"); return 77; }
+    if (skip_on_volta("mistral5_prefill_tp2_ops_test, whose --gpu-mode tensor a V100 refuses")) return 77;   // (Lapilli)
     test_gdp_scan_prompt_tp2(); test_tp_sliced_fp8_halves(); test_gdp_conv_prep_gram_prompt();
     test_gdp_gate_norm_mxfp8(); test_gdp_scan_tc_tp2(); test_pf_turbo_and_moe_sort(); test_stream_step_sp_pf(); test_sp_exchange();
     test_sp_multipass(); test_idx_prepare_pack_unpack(); test_sp_deferred();

@@ -17,6 +17,7 @@
 #include "basalt/kernels/router.hpp"
 #include "basalt/kernels/tp_allreduce.hpp"
 #include "basalt/models/mistral5/kernels.hpp"
+#include "../../../../tests/volta_skip.hpp"
 
 #include <cuda_runtime.h>
 
@@ -893,6 +894,7 @@ int main(int argc, char** argv) {
         std::printf("mistral5_tp_ops_test: SKIP (needs 2 CUDA devices, have %d)\n", n_dev);
         return 77;
     }
+    if (skip_on_volta("mistral5_tp_ops_test, whose --gpu-mode tensor a V100 refuses")) return 77;   // (Lapilli)
     int c01 = 0, c10 = 0;
     CK(cudaDeviceCanAccessPeer(&c01, 0, 1));
     CK(cudaDeviceCanAccessPeer(&c10, 1, 0));

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "basalt/models/mistral5/kernels.hpp"
+#include "../../../../tests/models/mistral5/v100_cases.hpp"   // (Lapilli) a V100's own bits
 #include "kernel_test.hpp"
 
 namespace basalt::models::mistral5::kernel_test {
@@ -26,7 +27,8 @@ inline bool test_latent_combine() {
     const auto combined = host(d_lc, lc.size());
     bool ok = rel_err(combined, lc, 1e-2) < 1e-4;
     report_error("latent_combine", combined, lc);
-    ok &= fnv1a64(combined.data(), combined.size() * sizeof(float)) == 0x2c602836f1c6f21cull;
+    // (Lapilli) The last argument: a V100's, where they differ (0: not recorded yet).
+    ok &= v100::bits_ok(fnv1a64(combined.data(), combined.size() * sizeof(float)), 0x2c602836f1c6f21cull, 0, "latent_combine");
     // A zero-weight slot exercises the general kernel with the same nonzero contributions.
     std::vector<float> padded(R * (K + 1) * L), weights(R * (K + 1));
     for (int r = 0; r < R; ++r) {
