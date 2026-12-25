@@ -49,7 +49,7 @@ bool Mistral5Model::arrange_v70(std::string& err) {
     const auto t0 = std::chrono::steady_clock::now();
     bool ok = true;
     for (Mx8* m : all) {
-        ok = v70::arrange(const_cast<uint8_t*>(m->w), m->rows, m->K, scratch, bytes, err);
+        ok = v70::arrange(const_cast<uint8_t*>(m->w), m->rows, m->K, scratch, bytes, err, &m->top);
         if (!ok) break;
         m->v70 = true;
     }

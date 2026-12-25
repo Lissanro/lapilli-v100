@@ -10,6 +10,7 @@
 #include "basalt/kernels/mma884.cuh"
 #include "basalt/log.hpp"
 #include "moe_v70_rows.cuh"
+#include "relu2_v70.cuh"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -78,13 +79,6 @@ __device__ __forceinline__ void products(float (&acc)[4][4][8], const unsigned c
                 for (int i = 0; i < 4; ++i)
                     mma884(acc[i][j], h ? A[i].z : A[i].x, h ? A[i].w : A[i].y, h ? B[j].z : B[j].x, h ? B[j].w : B[j].y);
     }
-}
-
-// h of an expert without a gate, times HIDDEN_ALONE. Below fp16's normal numbers (h < 4.8e-7) it is 0: what the tensor cores do
-// with a subnormal one is not specified (PTX ISA, mma).
-__device__ __forceinline__ __half relu2(float u, float cap) {
-    const float c = u > 0.0f ? cap * tanhf(u / cap) : 0.0f, h = c * c * HIDDEN_ALONE;
-    return __float2half_rn(h < 6.103515625e-05f ? 0.0f : h);
 }
 
 // TY: the weights' format, or ANY_TYPE: gate and up have their own (Args::type). ALONE: up, of experts without a gate
@@ -160,7 +154,8 @@ __global__ void __launch_bounds__(TILE, 2) moe_v70_kernel(Args a) {
             for (int j = 0; j < 4; ++j)
 #pragma unroll
                 for (int e = 0; e < 8; ++e)
-                    s[(8 * (w + 4 * j) + cc + (e & 4) + (e & 1)) * TILE + 8 * (p + 4 * i) + cr + (e & 2)] = relu2(acc[i][j][e] * a.scale[0], a.scale[1]);
+                    s[(8 * (w + 4 * j) + cc + (e & 4) + (e & 1)) * TILE + 8 * (p + 4 * i) + cr + (e & 2)] =
+                        relu2(acc[i][j][e] * a.scale[0], a.scale[1], HIDDEN_ALONE);
         __syncthreads();
         uint16_t* out = static_cast<uint16_t*>(a.out) + (int64_t) h0 * a.out_cols + TILE * wt;
 #pragma unroll

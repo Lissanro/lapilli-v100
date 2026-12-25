@@ -1,8 +1,9 @@
-// src/prefill/block_rows_v70.cuh - (Lapilli, V100) a matrix row's Q8_0 or NVFP4 blocks turned to fp16 on their way into a product's shared
-// memory, with the values of kernels::dequant_f16 and kernels::decode_f16.
+// src/prefill/block_rows_v70.cuh - (Lapilli, V100) a matrix row's Q8_0, NVFP4 or MXFP8 blocks turned to fp16 on their way into a product's
+// shared memory, with the values of kernels::dequant_f16 and kernels::decode_f16; MXFP8's exactly, but for a power of two of the matrix's own.
 #pragma once
 
 #include "basalt/kernels/dense_decode.cuh"
+#include "basalt/kernels/mx8_v70.hpp"
 
 #include <cuda_fp16.h>
 
@@ -131,6 +132,54 @@ struct Fp4Row {
         fp4_values(q1, s, l1, h1);
         a = make_uint4(l0[0], l0[1], l1[0], l1[1]);
         b = make_uint4(h0[0], h0[1], h1[0], h1[1]);
+    }
+};
+
+// mul2, a product below fp16's normal numbers being 0.
+__device__ __forceinline__ unsigned mul2_normal(unsigned a, unsigned b) {
+    unsigned d;
+    asm("{ mul.rn.ftz.f16x2 %0, %1, %2; }" : "=r"(d) : "r"(a), "r"(b));
+    return d;
+}
+
+// A lane's weight row of MXFP8 in a V100's order (mx8_v70.hpp): 32 values are two words of 16 E4M3 codes and the byte of their scale, all of
+// them aligned.  A weight is carried as its code times 2^(6 - d), its scale being 2^d under the largest of its matrix: 28,672 at most, exact, and
+// one of fp16's normal numbers down to d = 11, whatever the code (in a model's matrices d is 8 at most, but for blocks of next to nothing).
+// Past that a weight under 2^-20 of the largest scale counts for nothing: what the tensor cores do with a subnormal number is not specified
+// (PTX ISA, mma).
+struct Mx8Row {
+    static constexpr int LEAST = 30;   // `top` at least: a block of zeros (byte 0) is then 2^30 under it, and counts for nothing
+    const uint8_t* group;              // the eight rows that hold this one
+    int r, K;                          // its place among them
+    unsigned top;                      // the largest of the matrix's scales' bytes
+
+    /// What the sums are multiplied by to be those of the weights is this power of two.
+    static constexpr int back(int top) { return top - 134; }
+
+    __device__ __forceinline__ void start(const uint8_t* w, int row, int cols, int most) {
+        static_assert(basalt::kernels::mx8_v70::kRows == 8);
+        group = w + (int64_t) (row >> 3) * basalt::kernels::mx8_v70::group_bytes(cols);
+        r = row & 7;
+        K = cols;
+        top = (unsigned) most;
+    }
+    __device__ __forceinline__ void load(int b, uint4 (&v)[3]) const {
+        using namespace basalt::kernels::mx8_v70;
+        v[0] = __ldg(reinterpret_cast<const uint4*>(group + codes_at(r, 32 * b)));
+        v[1] = __ldg(reinterpret_cast<const uint4*>(group + codes_at(r, 32 * b + 16)));
+        v[2].x = __ldg(group + scale_at(K, r, 32 * b));
+    }
+    __device__ __forceinline__ void values(int, const uint4 (&v)[3], uint4 (&o)[4]) const {
+        const unsigned d = top - v[2].x, s = d < 30 ? (30 - d) * 0x04000400u : 0u;   // 2^(15 - d), twice
+        const auto pair = [&](unsigned codes, unsigned which) {   // a code's seven low bits in an fp16's place are 2^-8 of its value, exactly
+            const unsigned c = __byte_perm(codes, 0u, which);
+            return mul2_normal(mul2((c + (c & 0x00800080u)) << 7, s), 0x38003800u);
+        };
+#pragma unroll
+        for (int c = 0; c < 4; ++c) {
+            const unsigned lo = (c & 1) ? v[c >> 1].z : v[c >> 1].x, hi = (c & 1) ? v[c >> 1].w : v[c >> 1].y;
+            o[c] = make_uint4(pair(lo, 0x4140), pair(lo, 0x4342), pair(hi, 0x4140), pair(hi, 0x4342));
+        }
     }
 };
 // KERNEL: end

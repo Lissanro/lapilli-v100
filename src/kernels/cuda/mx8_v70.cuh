@@ -157,13 +157,14 @@ __global__ void __launch_bounds__(WARPS * 32)
         }
 }
 
-// A block: one group of 8 rows from ggml's blocks (`src`) to the products' order (`dst`), at the same bytes of each.
-__global__ void arrange_kernel(const uint8_t* __restrict__ src, uint8_t* __restrict__ dst, int K, unsigned* __restrict__ bad) {
+// A block: one group of 8 rows from ggml's blocks (`src`) to the products' order (`dst`), at the same bytes of each.  `top`: raised to the largest
+// of their scales' bytes.
+__global__ void arrange_kernel(const uint8_t* __restrict__ src, uint8_t* __restrict__ dst, int K, unsigned* __restrict__ bad, unsigned* __restrict__ top) {
     constexpr int kBlock = 132;
     const int steps = K / kStep, threads = (int) blockDim.x;
     const uint8_t* const from = src + (size_t) blockIdx.x * (size_t) group_bytes(K);
     uint8_t* const to = dst + (size_t) blockIdx.x * (size_t) group_bytes(K);
-    unsigned wrong = 0;
+    unsigned wrong = 0, most = 0;
     for (int e = (int) threadIdx.x; e < steps * 64; e += threads) {   // 16 codes
         const int lane = e & 31, row = (lane & 3) + 4 * (lane >> 4), k = (e >> 6) * kStep + ((lane >> 2) & 3) * 32 + ((e >> 5) & 1) * 16;
         const uint32_t* const c =
@@ -175,11 +176,13 @@ __global__ void arrange_kernel(const uint8_t* __restrict__ src, uint8_t* __restr
     }
     for (int e = (int) threadIdx.x; e < steps * 32; e += threads) {   // a scale
         const int row = e & 7, k = (e >> 3) * 32;
-        const unsigned d = from[((size_t) row * steps + (size_t) (k / kStep)) * kBlock + (k / 32) % 4];
+        const unsigned d = from[((size_t) row * steps + (size_t) (k / kStep)) * kBlock + (k / 32) % 4], b = d == 255u ? 0u : d + 1u;
         wrong |= d == 254u;
-        to[scale_at(K, row, k)] = (uint8_t) (d == 255u ? 0u : d + 1u);
+        most = max(most, b);
+        to[scale_at(K, row, k)] = (uint8_t) b;
     }
     if (wrong) *bad = 1u;
+    atomicMax(top, most);
 }
 
 }  // namespace

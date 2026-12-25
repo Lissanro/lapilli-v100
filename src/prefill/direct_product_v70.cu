@@ -10,12 +10,14 @@
 #include "basalt/kernels/mma884.cuh"
 #include "basalt/log.hpp"
 #include "block_rows_v70.cuh"
+#include "relu2_v70.cuh"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <cstdlib>
 #include <type_traits>
 
@@ -26,7 +28,7 @@ namespace {
 using kernels::mma884;
 
 constexpr int TT = 128;             // a block's rows of X, the product's rows
-enum { Q8_0, NVFP4 };               // a matrix's blocks, as a template argument
+enum { Q8_0, NVFP4, MXFP8, MXFP8_H };   // a matrix's blocks, as a template argument; _H: the sums become an MLP's hidden rows
 
 // What a launch multiplies, and where its products go.
 struct Launch {
@@ -37,6 +39,10 @@ struct Launch {
     float scale[kDirectMatrices];
     int first[kDirectMatrices];           // a matrix's first tile among the launch's (INT_MAX: there is no such matrix)
     int T, K, tiles, side;                // the tiles of weight rows; the tiles of rows of X that run side by side
+};
+struct LaunchMx8 : Launch {   // MXFP8's, whose rows need their matrix's top, and an MLP's hidden rows their cap
+    int top[kDirectMatrices];
+    float cap[kDirectMatrices];
 };
 
 // A stage's place for eight values (16 bytes) of a row, c the number of the eight: a row's KS values lie together, the eights changing places
@@ -78,8 +84,8 @@ __device__ __forceinline__ void products(float (&acc)[4][NJ][8], const unsigned 
 // KS values of a lane's weight row: on their way, then as fp16.
 template <int FORM, int KS>
 struct Weights {
-    static constexpr int VALUES = FORM == NVFP4 ? 64 : 32, BYTES = FORM == NVFP4 ? 36 : 34, NB = KS / VALUES;   // a block's, and a step's blocks
-    std::conditional_t<FORM == NVFP4, Fp4Row, Row> row;
+    static constexpr int VALUES = FORM == NVFP4 ? 64 : 32, NB = KS / VALUES;   // a block's, and a step's blocks
+    std::conditional_t<FORM == NVFP4, Fp4Row, std::conditional_t<FORM == Q8_0, Row, Mx8Row>> row;
     uint4 v[NB][3];
     __device__ __forceinline__ void load(int i) {
 #pragma unroll
@@ -100,7 +106,7 @@ struct Weights {
 // Half a block of NVFP4 a step: a block is read on even steps, and stays for the odd one after.
 template <>
 struct Weights<NVFP4, 32> {
-    static constexpr int VALUES = 64, BYTES = 36;
+    static constexpr int VALUES = 64;
     Fp4Row row;
     uint4 v[3];
     __device__ __forceinline__ void load(int i) {
@@ -135,7 +141,7 @@ __device__ __forceinline__ V of(const V (&v)[kDirectMatrices], int m) { return m
 
 // A block multiplies 128 rows of X by FB weight rows, KS values of K a step; an SM holds two.
 template <int FORM, int FB, int KS>
-__global__ void __launch_bounds__(128, 2) direct_kernel(const Launch q) {
+__global__ void __launch_bounds__(128, 2) direct_kernel(const std::conditional_t<(FORM >= MXFP8), LaunchMx8, Launch> q) {
     extern __shared__ __align__(16) unsigned char sm[];
     constexpr int NJ = FB / 32, SIDE = TT * KS * 2, STAGE = SIDE + FB * KS * 2;   // X's rows, then the weights'
     constexpr int PER = KS / 8, SET = 32 / PER;   // the lanes that read a step of a row of X between them, and the rows a read takes
@@ -149,7 +155,8 @@ __global__ void __launch_bounds__(128, 2) direct_kernel(const Launch q) {
     const bool brings = NJ == 4 || wb >= 0;
     const uint4* const xp = reinterpret_cast<const uint4*>(q.X + (int64_t) (at_first.t0 + x0) * K) + xc;
     Step weights = {};
-    weights.row.start(of(q.W, at_first.m) + (int64_t) (at_first.f0 + wl) * (K / Step::VALUES * Step::BYTES));
+    if constexpr (FORM >= MXFP8) weights.row.start(of(q.W, at_first.m), at_first.f0 + wl, K, of(q.top, at_first.m));
+    else weights.row.start(of(q.W, at_first.m) + (int64_t) (at_first.f0 + wl) * (K / Step::VALUES * (FORM == NVFP4 ? 36 : 34)));   // ggml's blocks
     uint4 xr[PER] = {};
     const auto load = [&](int i) {
         if (brings) weights.load(i);
@@ -198,41 +205,67 @@ __global__ void __launch_bounds__(128, 2) direct_kernel(const Launch q) {
     const int ct = (lane & 1) + 4 * (lane >> 4);
     const int64_t ldy = of(q.ldy, c.m);
     const float scale = of(q.scale, c.m);
-    float* const y = of(q.Y, c.m) + (int64_t) c.t0 * ldy + c.f0 + 8 * w + (lane & 2);
+    if constexpr (FORM == MXFP8_H) {   // hidden rows go through shared memory, [row of X, weight row], where the block's 128 x FB have their place
+        constexpr int ACROSS = FB / 8;   // the lanes that write a row of them between them
+        __half* const s = reinterpret_cast<__half*>(sm);
+        const float cap = of(q.cap, c.m);
 #pragma unroll
-    for (int i = 0; i < 4; ++i)
+        for (int i = 0; i < 4; ++i)
 #pragma unroll
-        for (int d = 0; d < 2; ++d) {
-            const int t = 8 * (p + 4 * i) + ct + 2 * d;
-            if (t < c.n)
+            for (int j = 0; j < NJ; ++j)
 #pragma unroll
-                for (int j = 0; j < NJ; ++j)
+                for (int e = 0; e < 8; ++e)
+                    s[(8 * (p + 4 * i) + ct + (e & 2)) * FB + 8 * (w + 4 * j) + (e & 4) + (lane & 2) + (e & 1)] =
+                        relu2(scale * acc[i][j][e], cap, kRelu2Times);
+        __syncthreads();
+        uint16_t* const h = reinterpret_cast<uint16_t*>(of(q.Y, c.m)) + (int64_t) c.t0 * ldy + c.f0;
 #pragma unroll
-                    for (int h = 0; h < 2; ++h)
-                        *reinterpret_cast<float2*>(y + (int64_t) t * ldy + 32 * j + 4 * h) = make_float2(scale * acc[i][j][4 * h + 2 * d], scale * acc[i][j][4 * h + 2 * d + 1]);
+        for (int g = 0; g < ACROSS; ++g) {
+            const int t = 32 * w + 32 / ACROSS * g + lane / ACROSS, at_c = lane % ACROSS;
+            if (t < c.n) *reinterpret_cast<uint4*>(h + (int64_t) t * ldy + 8 * at_c) = reinterpret_cast<const uint4*>(sm)[t * ACROSS + at_c];
         }
+    } else {
+        float* const y = of(q.Y, c.m) + (int64_t) c.t0 * ldy + c.f0 + 8 * w + (lane & 2);
+#pragma unroll
+        for (int i = 0; i < 4; ++i)
+#pragma unroll
+            for (int d = 0; d < 2; ++d) {
+                const int t = 8 * (p + 4 * i) + ct + 2 * d;
+                if (t < c.n)
+#pragma unroll
+                    for (int j = 0; j < NJ; ++j)
+#pragma unroll
+                        for (int h = 0; h < 2; ++h)
+                            *reinterpret_cast<float2*>(y + (int64_t) t * ldy + 32 * j + 4 * h) =
+                                make_float2(scale * acc[i][j][4 * h + 2 * d], scale * acc[i][j][4 * h + 2 * d + 1]);
+            }
+    }
 }
 // KERNEL: end
 
 struct Tile {
     const char* name;
     Blocks form;
-    void (*kernel)(Launch);
+    void (*kernel)(Launch);                      // nullptr for MXFP8, which has two: of the products, and of hidden rows
+    void (*mx8)(LaunchMx8), (*hidden)(LaunchMx8);
     int rows, step, smem;
 };
 template <int FORM, int FB, int KS>
 Tile tile(const char* name) {
     constexpr int smem = 2 * (TT + FB) * KS * 2;
     static_assert(smem <= 48 * 1024, "two blocks an SM, and what a launch is given without asking");
-    return {name, FORM == NVFP4 ? Blocks::NVFP4 : Blocks::Q8_0, direct_kernel<FORM, FB, KS>, FB, KS, smem};
+    if constexpr (FORM == MXFP8) return {name, Blocks::MXFP8, nullptr, direct_kernel<MXFP8, FB, KS>, direct_kernel<MXFP8_H, FB, KS>, FB, KS, smem};
+    else return {name, FORM == NVFP4 ? Blocks::NVFP4 : Blocks::Q8_0, direct_kernel<FORM, FB, KS>, nullptr, nullptr, FB, KS, smem};
 }
-// of each kind of blocks, the large tile then the small one (direct_tile).  (A large tile of 64 values a step, with an SM to itself, is
-// slower from 256 rows on: a block alone keeps the tensor cores busy two thirds of the time.)
+// of each kind of blocks, in Blocks' order, the large tile then the small one (direct_tile).  (A large tile of 64 values a step, with an SM
+// to itself, is slower from 256 rows on: a block alone keeps the tensor cores busy two thirds of the time.)
 const Tile kTiles[] = {
     tile<Q8_0, 128, 32>("Q8_0, 128 weight rows"),
     tile<Q8_0, 64, 64>("Q8_0, 64 weight rows"),
     tile<NVFP4, 128, 32>("NVFP4, 128 weight rows"),
     tile<NVFP4, 64, 64>("NVFP4, 64 weight rows"),
+    tile<MXFP8, 128, 32>("MXFP8, 128 weight rows"),
+    tile<MXFP8, 64, 64>("MXFP8, 64 weight rows"),
 };
 
 }  // namespace
@@ -245,7 +278,7 @@ int direct_tile_rows(int t) { return kTiles[t].rows; }
 // The small tile as long as it leaves each of the 80 SMs two blocks at most, where a launch ends soonest (timed on the matrices of three
 // models, both kinds of blocks, at 1 to 2,048 rows); past that the large one, which does more products for what it brings.
 int direct_tile(Blocks form, const DirectMatrix* m, int count, int64_t T) {
-    const int large = form == Blocks::NVFP4 ? 2 : 0, small = large + 1;
+    const int large = 2 * (int) form, small = large + 1;
     int64_t tiles = 0;
     bool whole = true;
     for (int i = 0; i < count; ++i) {
@@ -257,24 +290,37 @@ int direct_tile(Blocks form, const DirectMatrix* m, int count, int64_t T) {
 
 bool direct_takes(int t, const uint16_t* X, const DirectMatrix* m, int count, int64_t K) {
     const auto on = [](const void* p, uintptr_t bytes) { return reinterpret_cast<uintptr_t>(p) % bytes == 0; };
-    bool takes = count > 0 && count <= kDirectMatrices && K > 0 && K % std::max(kTiles[t].step, kTiles[t].form == Blocks::NVFP4 ? 64 : 32) == 0 && on(X, 16);
-    for (int i = 0; takes && i < count; ++i)
-        takes = m[i].N > 0 && m[i].N % kTiles[t].rows == 0 && on(m[i].W, 4) && on(m[i].Y, 8) && m[i].ldy >= m[i].N && m[i].ldy % 2 == 0;
+    const Blocks form = kTiles[t].form;
+    const int whole = form == Blocks::MXFP8 ? kernels::mx8_v70::kStep : form == Blocks::NVFP4 ? 64 : 32;
+    bool takes = count > 0 && count <= kDirectMatrices && K > 0 && K % std::max(kTiles[t].step, whole) == 0 && on(X, 16);
+    for (int i = 0; takes && i < count; ++i) {
+        const bool hidden = m[i].relu2_cap > 0.0f;
+        takes = m[i].N > 0 && m[i].N % kTiles[t].rows == 0 && on(m[i].W, form == Blocks::MXFP8 ? 16 : 4) && on(m[i].Y, hidden ? 16 : 8) &&
+                m[i].ldy >= m[i].N && m[i].ldy % (hidden ? 8 : 2) == 0;
+        if (form == Blocks::MXFP8) takes = takes && m[i].top > 0 && m[i].top < 256;
+        if (hidden) takes = takes && kTiles[t].hidden && m[i].relu2_cap * m[i].relu2_cap * kRelu2Times <= 65504.0f;   // fp16's largest number
+        takes = takes && hidden == (m[0].relu2_cap > 0.0f);
+    }
     return takes;
 }
 
 void direct_product(int t, const uint16_t* X, const DirectMatrix* m, int count, int64_t T, int64_t K, void* stream) {
     if (T <= 0) return;
     const Tile& v = kTiles[t];
-    Launch q = {};
+    LaunchMx8 q = {};
     q.X = X;
     for (int i = 0; i < kDirectMatrices; ++i) {
         q.first[i] = i < count ? q.tiles : INT_MAX;
         if (i >= count) continue;
         q.W[i] = static_cast<const uint8_t*>(m[i].W);
-        q.Y[i] = m[i].Y;
+        q.Y[i] = static_cast<float*>(m[i].Y);
         q.ldy[i] = m[i].ldy;
         q.scale[i] = m[i].scale;
+        if (v.form == Blocks::MXFP8) {
+            q.top[i] = std::max(m[i].top, Mx8Row::LEAST);
+            q.scale[i] = std::ldexp(m[i].scale, Mx8Row::back(q.top[i]));
+            q.cap[i] = m[i].relu2_cap;
+        }
         q.tiles += (int) (m[i].N / v.rows);
     }
     q.T = (int) T;
@@ -283,10 +329,28 @@ void direct_product(int t, const uint16_t* X, const DirectMatrix* m, int count, 
     // as many tiles of X side by side as leave their rows in L2 (a V100's 6 MB) until every weight row has passed: the weights are read again
     // for each such set, which costs less than X would, four times their size or twice
     q.side = (int) std::clamp<int64_t>((int64_t) 2600000 / (TT * K * 2), 1, tt);
-    v.kernel<<<(unsigned) (tt * q.tiles), 128, v.smem, (cudaStream_t) stream>>>(q);
+    const unsigned blocks = (unsigned) (tt * q.tiles);
+    const auto mx8 = m[0].relu2_cap > 0.0f ? v.hidden : v.mx8;
+    if (v.kernel) v.kernel<<<blocks, 128, v.smem, (cudaStream_t) stream>>>(q);
+    else mx8<<<blocks, 128, v.smem, (cudaStream_t) stream>>>(q);
     if (const cudaError_t e = cudaGetLastError(); e != cudaSuccess) {
         basalt::log::error("basalt", "prompt product (V100, %s): %s", v.name, cudaGetErrorString(e));
         std::exit(1);
+    }
+}
+
+void direct_products(Blocks form, const uint16_t* X, const DirectMatrix* m, int count, int64_t T, int64_t K, void* stream) {
+    if (T <= 0) return;
+    for (int at = 0, n = 0; at < count; at += n) {
+        const auto hidden = [&](int i) { return m[i].relu2_cap > 0.0f; };   // a launch writes rows of one kind
+        for (n = 1; n < kDirectMatrices && at + n < count && hidden(at + n) == hidden(at); ++n) {}
+        const int t = direct_tile(form, m + at, n, T);
+        if (!direct_takes(t, X, m + at, n, K)) {
+            basalt::log::error("basalt", "prompt product (V100, %s): no kernel takes %lld x %lld, or its addresses", kTiles[t].name,
+                               (long long) m[at].N, (long long) K);
+            std::exit(1);
+        }
+        direct_product(t, X, m + at, n, T, K, stream);
     }
 }
 

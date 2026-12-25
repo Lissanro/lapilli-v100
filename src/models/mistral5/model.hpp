@@ -45,6 +45,7 @@ struct Mx8 {
     int64_t rows = 0, K = 0;
     bool paired = false;
     bool v70 = false;   ///< (Lapilli) in a V100's order (kernels::mx8_v70)
+    int top = 0;        ///< (Lapilli) then, the largest of its scales' bytes (mx8_v70::arrange)
 };
 /// A BF16 matrix [rows][K] on the card.
 struct Bf16 {

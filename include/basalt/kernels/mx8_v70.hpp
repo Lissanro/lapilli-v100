@@ -41,8 +41,9 @@ MX8_V70_HD constexpr int64_t scale_at(int64_t K, int row, int k) { return 8 * K 
 
 /// Puts `w`, a matrix of rows x K in ggml's blocks on the current card, in the order above, in place.  `scratch`: `bytes` of the card's memory
 /// (arrange_bytes(K) or more; more is faster), free again on return.  False, the reason in `err`: the matrix is then of no use.  A NaN code
-/// and a scale of 2^127 have no place in this order: no model has any.
-bool arrange(uint8_t* w, int64_t rows, int64_t K, void* scratch, std::size_t bytes, std::string& err);
+/// and a scale of 2^127 have no place in this order: no model has any.  `top`: the largest of the matrix's scales' bytes, or 1
+/// (prefill::v70::DirectMatrix).
+bool arrange(uint8_t* w, int64_t rows, int64_t K, void* scratch, std::size_t bytes, std::string& err, int* top = nullptr);
 constexpr std::size_t arrange_bytes(int64_t K) { return (std::size_t) group_bytes(K) + 128; }
 
 /// y[c * ld_y + r] = row r of the arranged matrix `w` . column c, for `ncols` columns of q8_1 activations (native_quantize_q8_1's rows

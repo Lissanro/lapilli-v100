@@ -91,7 +91,8 @@ void shape(int rows, int K) {
     std::string err;
     const size_t big = raw.size() + 128, least = mx::arrange_bytes(K);
     uint8_t* scratch = dalloc<uint8_t>(big);
-    bool ok = mx::arrange(w, rows, K, scratch, big, err);
+    int top = 0, largest = 1;
+    bool ok = mx::arrange(w, rows, K, scratch, big, err, &top);
     if (!ok) std::printf("    %s\n", err.c_str());
     std::vector<uint8_t> got(raw.size()), again(raw.size());
     ck(cudaMemcpy(got.data(), w, raw.size(), cudaMemcpyDeviceToHost), "download");
@@ -104,8 +105,10 @@ void shape(int rows, int K) {
                 ok = false;
                 break;
             }
+            largest = std::max(largest, d == 255 ? 0 : d + 1);
         }
     judge(ok, "every code and scale where the header says");
+    judge(top == largest, "the largest scale's byte");
     ck(cudaMemcpy(w, raw.data(), raw.size(), cudaMemcpyHostToDevice), "upload");
     ok = mx::arrange(w, rows, K, scratch, least, err);
     ck(cudaMemcpy(again.data(), w, raw.size(), cudaMemcpyDeviceToHost), "download");

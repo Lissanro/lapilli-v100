@@ -48,32 +48,33 @@ void force_plan(int warps, int held) {
     forced_held.store(held, std::memory_order_relaxed);
 }
 
-bool arrange(uint8_t* w, int64_t rows, int64_t K, void* scratch, size_t bytes, std::string& err) {
+bool arrange(uint8_t* w, int64_t rows, int64_t K, void* scratch, size_t bytes, std::string& err, int* top) {
     if (!w || !fits(rows, K) || !scratch || bytes < arrange_bytes(K) || (reinterpret_cast<uintptr_t>(scratch) & 127) != 0) {
         err = "an MXFP8 matrix of " + std::to_string(rows) + " x " + std::to_string(K) + " cannot be put in a V100's order";
         return false;
     }
     const int64_t gb = group_bytes(K), groups = rows / kRows;
     const int64_t at_once = std::min<int64_t>((int64_t) (bytes - 128) / gb, 1 << 20);
-    auto* const bad = static_cast<unsigned*>(scratch);   // then, from the 128th byte, the groups of a turn
+    auto* const seen = static_cast<unsigned*>(scratch);   // whether there was a wrong code, the largest scale; from the 128th byte, a turn's groups
     auto* const to = static_cast<uint8_t*>(scratch) + 128;
-    cudaError_t e = cudaMemset(bad, 0, sizeof(unsigned));
+    unsigned got[2] = {};
+    cudaError_t e = cudaMemset(seen, 0, sizeof got);
     for (int64_t g = 0; g < groups && e == cudaSuccess; g += at_once) {
         const int64_t n = std::min(at_once, groups - g);
-        arrange_kernel<<<(unsigned) n, 256>>>(w + g * gb, to, (int) K, bad);
+        arrange_kernel<<<(unsigned) n, 256>>>(w + g * gb, to, (int) K, seen, seen + 1);
         e = cudaGetLastError();
         if (e == cudaSuccess) e = cudaMemcpy(w + g * gb, to, (size_t) (n * gb), cudaMemcpyDeviceToDevice);
     }
-    unsigned wrong = 0;
-    if (e == cudaSuccess) e = cudaMemcpy(&wrong, bad, sizeof(unsigned), cudaMemcpyDeviceToHost);
+    if (e == cudaSuccess) e = cudaMemcpy(got, seen, sizeof got, cudaMemcpyDeviceToHost);
     if (e != cudaSuccess) {
         err = std::string("putting an MXFP8 matrix in a V100's order: ") + cudaGetErrorString(e);
         return false;
     }
-    if (wrong) {
+    if (got[0]) {
         err = "an MXFP8 matrix of " + std::to_string(rows) + " x " + std::to_string(K) + " has a code that is not a number, or a scale of 2^127";
         return false;
     }
+    if (top) *top = std::max(1, (int) got[1]);
     return true;
 }
 
