@@ -35,7 +35,7 @@
 ARG CUDA_TAG=12.6.3
 
 # ------------------------------------------------------------------ build stage
-FROM nvidia/cuda:${CUDA_TAG}-devel-ubuntu24.04 AS builder
+FROM nvcr.io/nvidia/cuda:${CUDA_TAG}-devel-ubuntu24.04 AS builder
 
 # Models built into the image (cmake -DBASALT_MODELS): by default the seven model families of the ten models
 # Lapilli serves, the release's list (DaisyRose-27B and Tinfield-1 are fine-tunes of the 27B and the Flash-Next);
@@ -81,7 +81,7 @@ RUN mkdir -p /out && if [ -n "${SPEECH_CPP}" ]; then \
     fi
 
 # ----------------------------------------------------------------- final stage
-FROM nvidia/cuda:${CUDA_TAG}-runtime-ubuntu24.04
+FROM nvcr.io/nvidia/cuda:${CUDA_TAG}-runtime-ubuntu24.04
 
 # The base already carries cuBLAS, the one CUDA library the engine loads (the
 # CUDA runtime is linked into it). python3 is what the venv's python points at;

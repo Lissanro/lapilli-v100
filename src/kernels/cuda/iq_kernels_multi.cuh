@@ -387,9 +387,10 @@ __global__ void __launch_bounds__(256, MINB) native_gu_multi_kernel(const unsign
     }
 }
 
-// --exp gu_rows2=1: two rows a warp for the small windows (native_gu_rows2_kernel)
+// (Lapilli) --exp gu_rows2=1 or 0: two rows a warp for the small windows (native_gu_rows2_kernel). Not by default on a V100 until it is
+// measured there
 static bool gu_rows2_on() {
-    static const bool on = basalt::core::exp_flag("gu_rows2", 0) != 0;
+    static const bool on = basalt::core::exp_flag("gu_rows2", basalt::volta::card() ? 0 : 1) != 0;
     return on;
 }
 

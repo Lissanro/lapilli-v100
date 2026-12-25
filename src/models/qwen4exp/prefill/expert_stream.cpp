@@ -156,6 +156,7 @@ bool Prefill::Run::Chunk::Experts::Group::walk() {
         auto release_to = [&](int32_t e_stop) {
             while (k < kend && seq[k].e < e_stop) {
                 if (gg_nslots > 0) flush();   // the open group's slots get their event first
+                wait_issued(k);   // the issuing thread reads used_of until it has issued entry k, a skipped one too
                 const int sl = (int) (k % (size_t) m.ring);
                 cudaEventRecord(m.used[sl], m.cs);
                 m.used_of[sl] = sl;

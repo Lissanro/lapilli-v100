@@ -17,15 +17,18 @@
 #include "basalt/models/qwen4exp/decode/session.hpp"
 #include "basalt/core/weights.hpp"
 
+#include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <future>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <algorithm>
 #include <vector>
 
 namespace basalt::core { class PeerExperts; }
+namespace basalt::kernels { struct TpSync; }
 namespace basalt::kernels::cpu { class ExpertPool; }
 
 namespace basalt::prefill {
@@ -46,6 +49,23 @@ struct PrefillStats {
 }  // namespace basalt::prefill
 namespace basalt::core { class MtpDrafter; }
 namespace basalt::prefill {
+
+/// Host-side double-buffered PLE row handoff from TP=2 Rank 0 to Rank 1 so only Rank 0 reads the SSD.
+struct TpPleShare {
+    std::mutex mu;
+    std::condition_variable cv;
+    const float* r0_ptr[2] = {nullptr, nullptr};
+    int64_t r0_ready_c0[2] = {-1, -1};
+    int64_t r1_done_c0[2] = {-1, -1};
+    bool r0_ok[2] = {false, false};
+    bool aborted = false;
+
+    void abort() {
+        std::lock_guard<std::mutex> lk(mu);
+        aborted = true;
+        cv.notify_all();
+    }
+};
 
 class Prefill {
 public:
@@ -102,6 +122,13 @@ public:
     /// next runs; the buffers and the layer range stay.
     void set_session(core::SessionState& ss);
 
+    /// (Lapilli) Basalt 0.11.0's tensor mode is not in this prompt path: engine_run.cpp refuses `--gpu-mode tensor` for this family
+    /// on a V100, and its callers compile against these.
+    void set_tp(const kernels::TpSync*) {}
+    void set_tp_ple_share(TpPleShare*) {}
+    /// (Lapilli) nor is its sparse staging of a streamed K/V history, which this rate prices
+    void set_link_gbps(double) {}
+
     /// The share of the streamed experts' bytes DMA-able straight from pinned RAM (1 = all); sizes the prompt path's
     /// lend cap.
     static void set_pinned_share(double share);
@@ -129,8 +156,9 @@ public:
     int ring_depth() const;
     static double pinned_share();
 
-    /// Device bytes `init` needs for a chunk of `chunk` tokens (what a borrowed region must hold).
-    static uint64_t bytes_needed(const core::ModelGeometry& g, const core::SessionState& ss, int64_t chunk);
+    /// Device bytes `init` needs for a chunk of `chunk` tokens (what a borrowed region must hold).  `tp`: Basalt's tensor mode
+    /// (set_tp), whose layout is not here.
+    static uint64_t bytes_needed(const core::ModelGeometry& g, const core::SessionState& ss, int64_t chunk, bool tp = false);
 
     /// Lays every buffer of a chunk of `chunk` tokens out over a region of exactly `bytes_needed` bytes without
     /// touching device memory (the pointers are never dereferenced) and reports the bytes the layout took; false when

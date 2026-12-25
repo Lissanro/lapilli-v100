@@ -19,6 +19,19 @@ from serve.handler import serve
 from serve.service import Service
 from serve.util.text import ByteTokenizer
 
+
+def _beat(line: str) -> bool:
+    """(Lapilli) A sign of life in a waiting stream: an SSE comment, the Responses API's in_progress, or Basalt 0.11.0's
+    empty chat chunk (serve/api/openai.py: an empty data event resets a client's idle timer)."""
+    if line in (": keep-alive\n", "event: response.in_progress\n"):
+        return True
+    if not line.startswith("data: {"):
+        return False
+    c = json.loads(line[6:])
+    choice = (c.get("choices") or [{}])[0]
+    return choice.get("delta") == {} and choice.get("finish_reason") is None and not c.get("usage")
+
+
 # The fake engine: one token every STEP seconds per active slot (a "window" serves every active slot at once);
 # GEN (solo) streams T lines; BGEN reads the prompt (one T line, DONE), answers BADM and continues in the slot.
 # A window gives a slot up to MULTI tokens in ONE line, `BT <slot> <id> [<id> ..]`.
@@ -384,7 +397,8 @@ class PickSlot(unittest.TestCase):
 
 
 class GiveWayCancel(unittest.TestCase):
-    """A prompt read that gave way and was then cancelled leaves no yield record behind (process_batch.py)."""
+    """A prompt read that gave way and was then cancelled leaves no yield record behind, and one sent back to wait for
+    KV room stays its request's own (process_batch.py)."""
 
     def engine(self, slot_busy, picked, yielded):
         import queue
@@ -436,6 +450,19 @@ class GiveWayCancel(unittest.TestCase):
         e.pick_slot = lambda meet, size, session=None, pin_session=False, turns=None, prefer=None: picked
         return e
 
+    def test_first_admission_notices_a_prompt_being_submitted(self):
+        for busy, waiting, incoming in [(False, 0, True), (False, 0, False), (True, 0, True), (False, 1, False)]:
+            with self.subTest(busy=busy, waiting=waiting, incoming=incoming):
+                e = self.engine([busy, False], 1, None)
+                e.info["continuous"] = 1
+                e.waiting = waiting
+                if incoming:
+                    e.prompt_lock.acquire()
+                    self.addCleanup(e.prompt_lock.release)
+                list(e._generate_batched([1, 2], {"handle": 1, "gen": 1}, 2, 4, {}, threading.Event(), None, None, None))
+                command, = [x for x in self.sent if x.startswith("BGEN ")]
+                self.assertEqual(" more=1" in command, bool(waiting or (incoming and not busy)))
+
     def test_a_given_way_read_that_is_cancelled_clears_its_yield(self):
         """The read gave way, the client left: `_yielded` is cleared, so the next admission is its own."""
         e = self.engine([True, False], 1, (1, 40))
@@ -443,6 +470,32 @@ class GiveWayCancel(unittest.TestCase):
         list(e._generate_batched(list(range(60)), {"handle": 1, "gen": 1}, 60, 4, {}, cancel, None, None, None))
         self.assertIsNone(e._yielded, "the cancelled read's yield was left for the next admission")
         self.assertEqual([x.split()[:2] for x in self.sent if x.startswith("BGEN ")], [["BGEN", "1"]], self.sent)
+
+    def test_a_request_sent_back_to_wait_holds_its_prompt_again_before_freeing_the_old_one(self):
+        """BWAIT, then room: the engine holds the prompt under a new handle before the old one is freed, so a read of it
+        that gave way in a slot passes to the new handle instead of being let go."""
+        e = self.engine([False, False], 1, None)
+        handles = iter(range(2, 10))
+        runs = iter([("wait",), ("cancel", False)])
+
+        def hold_prompt(ids, emb):
+            h = next(handles)
+            self.sent.append(f"HOLD {h}")
+            return h, len(ids)
+
+        def control(cancel, on_tok, **kw):
+            e._ctl_result = next(runs)        # BWAIT first, then the client closes during the second admission
+            if e._ctl_result[0] == "cancel":
+                cancel.set()
+            if False:
+                yield None
+
+        e._hold_prompt = hold_prompt
+        e._control = control
+        cancel = threading.Event()
+        list(e._generate_batched(list(range(60)), {"handle": 1, "gen": 1}, 60, 4, {}, cancel, None, None, None))
+        self.assertEqual([x.split()[-1] for x in self.sent if x.startswith("BGEN ")], ["#1", "#2"], self.sent)
+        self.assertLess(self.sent.index("HOLD 2"), self.sent.index("PFREE 1"), self.sent)
 
 
 class ParallelCase(unittest.TestCase):
@@ -819,7 +872,7 @@ class ParallelService(ParallelCase):
             with urllib.request.urlopen(req, timeout=10) as r:
                 beats = 0
                 while beats < 4:        # (the first one says that the prompt was counted)
-                    beats += r.readline() == b": keep-alive\n"
+                    beats += _beat(r.readline().decode())
                 self.assertFalse(any(x.startswith("BGEN") for x in self.log.read_text().splitlines()))
                 with self.engine.slot_cv:
                     self.engine.slot_busy[:] = [False, False]

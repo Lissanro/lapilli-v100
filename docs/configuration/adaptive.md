@@ -16,6 +16,7 @@ lands at a fixed window, one window after the step before, waiting for its copie
 [starting expert placement](diagnostics.md#timing-and-profiles) and the session history (the same requests in the same order). A
 different history, or a different `adapt-every`, places the experts differently and can change it. Requests running at the same time in several
 slots still depend on when each arrives.
+[Frozen tier and reproducible mode](placement.md) compares the two flags that make runs repeatable, their limits and their cost.
 
 ## Settings
 

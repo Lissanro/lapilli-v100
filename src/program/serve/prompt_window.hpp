@@ -52,8 +52,29 @@ inline bool prompt_first_windows_before_read(bool batch_running, int64_t remaini
 /// for dispatch: "TRACE" (its trace_reply is a no-op once a window's gaps_flush answered it) and a held prompt's PFREE,
 /// which the server sends as a request ends: holding the windows behind it left the running slots without one for the
 /// rest of a long read. Any other command keeps its place before the next window.
-template <class Slot, class Stop>
-bool prompt_window_queue(std::deque<std::string>& lines, const std::vector<Slot>& slots, Stop stop) {
+/// (Lapilli) Whether a slot takes a window now: running, and not swapped out unless its request is stopped (a round then
+/// ends it). Our slots name no stop flag: their request's stop is asked through `stopped` (Runtime::stopped); a slot type
+/// with a flag says it itself.
+template <class Slot, class Stopped>
+bool slot_takes_window(const Slot& s, int b, Stopped stopped) {
+    if (!s.active) return false;
+    if constexpr (requires { s.swapped; }) {
+        if (!s.swapped) return true;
+        if constexpr (requires { s.stop; }) {
+            if (s.stop) return true;
+        }
+        return stopped(b);
+    } else {
+        return true;
+    }
+}
+
+/// (Lapilli) `stopped` for a caller that has no stopped request to tell
+inline bool no_request_stopped(int) { return false; }
+
+template <class Slot, class Stop, class Stopped = bool (*)(int)>
+bool prompt_window_queue(std::deque<std::string>& lines, const std::vector<Slot>& slots, Stop stop,
+                         Stopped stopped = no_request_stopped) {
     for (size_t i = 0; i < lines.size();) {
         const std::string& cmd = lines[i];
         if (cmd == "TRACE" || cmd.rfind("PFREE ", 0) == 0) { ++i; continue; }   // passed over, not popped
@@ -61,20 +82,32 @@ bool prompt_window_queue(std::deque<std::string>& lines, const std::vector<Slot>
         stop(cmd);
         lines.erase(lines.begin() + (long) i);
     }
-    for (const Slot& s : slots)
-        if (s.active) return true;
+    // A swapped-out slot cannot decode until KV room returns; only a pending BSTOP still needs a round to cancel it.
+    for (size_t b = 0; b < slots.size(); ++b)
+        if (slot_takes_window(slots[b], (int) b, stopped)) return true;
     return false;
 }
 
 /// The windows during a prompt read, beside a chunk or between two, go on whatever waits behind the read: the next
 /// request's command is taken once the read is done either way, so holding the windows for it stalls the running slots
 /// for the rest of the read. The leading stops apply first; true while a slot runs.
-template <class Slot, class Stop>
-bool prompt_read_queue(std::deque<std::string>& lines, const std::vector<Slot>& slots, Stop stop) {
-    (void) prompt_window_queue(lines, slots, stop);
-    for (const Slot& s : slots)
-        if (s.active) return true;
+template <class Slot, class Stop, class Stopped = bool (*)(int)>
+bool prompt_read_queue(std::deque<std::string>& lines, const std::vector<Slot>& slots, Stop stop,
+                       Stopped stopped = no_request_stopped) {
+    (void) prompt_window_queue(lines, slots, stop, stopped);
+    for (size_t b = 0; b < slots.size(); ++b)
+        if (slot_takes_window(slots[b], (int) b, stopped)) return true;
     return false;
+}
+
+/// The sampler counter of a window whose first `forced` rows are prompt rows: the sampler adds the row, so row `forced`
+/// draws index `drawn`.
+inline uint64_t window_counter(uint64_t drawn, int forced) { return drawn - (uint64_t) forced; }
+
+/// A prompt's tail past its turn checkpoint, `at` == `turn_at`, read whole by the first decode window: it ends the
+/// prompt (`to` == `n` - 1, past `at`) and fits in `rows`.
+inline bool tail_in_first_window(int64_t at, int64_t turn_at, int64_t to, int64_t n, int64_t rows) {
+    return turn_at > 0 && at == turn_at && to == n - 1 && to > at && n - at <= rows;
 }
 
 /// Between two prompt chunks, run at least one ready window. Start another while less than half the chunk time has elapsed.

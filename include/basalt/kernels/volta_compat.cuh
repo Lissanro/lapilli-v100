@@ -46,6 +46,19 @@ __device__ __forceinline__ float tanh_approx(float x) {
 #endif
 }
 
+// ---------------------------------------------------------------- an atomic add that releases and acquires (CUDA 13's intrinsic)
+// What the block wrote before it is visible to the block that reads its count, as the fences around atomicAdd make it with CUDA 12
+__device__ __forceinline__ int fetch_add_acq_rel(int* p, int v) {
+#if defined(__CUDACC_VER_MAJOR__) && __CUDACC_VER_MAJOR__ >= 13
+    return __nv_atomic_fetch_add(p, v, __NV_ATOMIC_ACQ_REL, __NV_THREAD_SCOPE_DEVICE);
+#else
+    __threadfence();
+    const int old = atomicAdd(p, v);
+    __threadfence();
+    return old;
+#endif
+}
+
 // ---------------------------------------------------------------- cp.async, emulated
 // N bytes copied from g to the shared address s; with src_n < N, the rest is zero-filled (the "zfill" form of cp.async)
 template <int N>

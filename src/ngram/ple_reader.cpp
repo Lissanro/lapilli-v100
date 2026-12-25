@@ -812,10 +812,10 @@ PleReader::Ticket PleReader::issue(const uint32_t* rows, size_t n, uint8_t* out_
     return Ticket{id};
 }
 
-bool PleReader::fetch(const uint32_t* rows, size_t n, uint8_t* out_raw, std::string& err) {
+bool PleReader::fetch(const uint32_t* rows, size_t n, uint8_t* out_raw, std::string& err, bool spin) {
     Impl& m = *impl_;
     constexpr size_t kMany = 1024;     // fewer missed rows than this: the reads in flight bring them as fast
-    if (m.ram_mode || m.delay_us > 0 || n < kMany || !view_reads()) return collect(issue(rows, n, out_raw), err);
+    if (m.ram_mode || m.delay_us > 0 || n < kMany || !view_reads()) return collect(issue(rows, n, out_raw), err, spin);
     struct Miss { uint64_t at; size_t i; };   // the row's first byte in the table, and where it goes
     std::vector<Miss> miss;
     const uint64_t rb = m.row_bytes;
@@ -835,7 +835,7 @@ bool PleReader::fetch(const uint32_t* rows, size_t n, uint8_t* out_raw, std::str
         std::vector<uint32_t> r(miss.size());
         std::vector<uint8_t> raw(miss.size() * rb);
         for (size_t k = 0; k < miss.size(); ++k) r[k] = rows[miss[k].i];
-        if (!collect(issue(r.data(), r.size(), raw.data()), err)) return false;
+        if (!collect(issue(r.data(), r.size(), raw.data()), err, spin)) return false;
         for (size_t k = 0; k < miss.size(); ++k) std::memcpy(out_raw + miss[k].i * rb, raw.data() + k * rb, rb);
         return true;
     };
@@ -907,7 +907,7 @@ bool PleReader::ready(Ticket t) const {
     return it == m.tickets.end() || it->second.pending == 0 || !m.error.empty();
 }
 
-bool PleReader::collect(Ticket t, std::string& err) {
+bool PleReader::collect(Ticket t, std::string& err, bool spin) {
     Impl& m = *impl_;
     const double start = now_us();
     std::unique_lock<std::mutex> lk(m.mu);
@@ -920,12 +920,14 @@ bool PleReader::collect(Ticket t, std::string& err) {
     // Spin before sleeping: a decode ticket completes within a few page reads, and a thread woken from the
     // condition variable resumes late and often on another core. The lock is only taken when the worker signals.
     if (!done()) {
-        core::SpinWait spin;
-        while (!done() && now_us() - start < COLLECT_SPIN_US) {
-            const uint64_t gen = m.done_gen.load(std::memory_order_acquire);
-            lk.unlock();
-            while (m.done_gen.load(std::memory_order_acquire) == gen && now_us() - start < COLLECT_SPIN_US) spin();
-            lk.lock();
+        if (spin) {
+            core::SpinWait sw;
+            while (!done() && now_us() - start < COLLECT_SPIN_US) {
+                const uint64_t gen = m.done_gen.load(std::memory_order_acquire);
+                lk.unlock();
+                while (m.done_gen.load(std::memory_order_acquire) == gen && now_us() - start < COLLECT_SPIN_US) sw();
+                lk.lock();
+            }
         }
         m.cv_done.wait(lk, done);
     }

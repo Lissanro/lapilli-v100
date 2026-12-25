@@ -14,19 +14,24 @@ int SessionRuntime::init_before_input() {
     // model's way (ModelSession::draft_prior): a share of 1 is the CPU-spilled shape whole, DraftPolicy's default
     const auto prior = session().draft_prior();
     const double off_card = prior.spilled_shape ? 1.0 : session().off_card_expert_share();
+    const int lookup = session().max_lookup_window();
     // --reproducible prices the windows by the prior shape alone, so the picks follow the drafts' outcomes
     const bool timed = prior.timed && session().timed_windows() && !o.reproducible;
+    const bool stabilize = o.gpus.cards.size() == 1 && sessions_.size() == 1 && session().max_window() == 4 &&
+                           lookup >= basalt::spec::DraftPolicy::kMaxT &&
+                           session().measured_rounds() && session().copy_drafts();
     if (session().max_window() > 1)
         basalt::log::info("basalt serve", "draft prior: %s, off-card share %.3f, round times %s",
                           prior.v100_shape ? "the V100's shape" : prior.spilled_shape ? "the CPU-spilled shape" : "Basalt's blend",
                           off_card, prior.timed ? "read" : "not read");
-    policy.emplace(session().max_window(), 0.03, timed, off_card, prior.v100_shape);
-    bpolicy.emplace(session().max_window(), 0.03, timed, off_card, prior.v100_shape);
+    // (Lapilli) two bools side by side: stabilize_width (Basalt's) comes before v100_shape (draft_policy.hpp)
+    policy.emplace(lookup, 0.03, timed, off_card, stabilize, prior.v100_shape);
+    bpolicy.emplace(lookup, 0.03, timed, off_card, stabilize, prior.v100_shape);
     if (session().drafters() > 1) {   // a second drafter: its own costs and rates, and which of the two drafts
-        policy2.emplace(session().max_window(), 0.03, timed, off_card, prior.v100_shape);
+        policy2.emplace(lookup, 0.03, timed, off_card, stabilize, prior.v100_shape);
         choice.emplace();
     }
-    if (lookup_on()) sfx.emplace(std::max(1, o.suffix_draft), 64, (size_t) o.max_context + 4096);
+    if (lookup_on()) sfx.emplace(std::max(1, o.suffix_draft), 64, (size_t) o.max_context + 4096, lookup_fill_cap());
     if (o.batch > 0) {
         bs.resize((size_t) o.batch);
         slot_sampling.resize((size_t) o.batch);
@@ -37,7 +42,7 @@ int SessionRuntime::init_before_input() {
         basalt::log::info("basalt serve", "conversation cache: value eviction, the least expected prefill saved per MiB leaves first");
     // Parked conversations are the one host region here nothing else pins, so left alone the OS compresses them
     // and every restore is paid for in major faults.
-    conversations->enable_default_lock();
+    if (o.conversation_cache_page_lock) conversations->enable_default_lock();
     if (o.conversation_cache_disk_mib > 0) {
         const auto t0 = Clock::now();
         std::string text = "basalt conversation state " + model_.desc().arch + " vision_in_engine " + (o.vision_in_engine ? "1" : "0");
@@ -54,9 +59,11 @@ int SessionRuntime::init_before_input() {
             conversations->set_spill(true);
             const auto st = disk.stats();
             basalt::log::info("basalt serve", "conversation cache on disk: %s, %zu conversations of this model "
-                              "(%.2f GiB), budget %lld MiB, at most %lld MiB of RAM on their way to it, indexed in "
-                              "%.0f ms", o.conversation_cache_dir.c_str(), st.files, (double) st.bytes / 1073741824.0,
+                              "(%.2f GiB), budget %lld MiB, at most %lld MiB of RAM on their way to it, parks %s, "
+                              "indexed in %.0f ms", o.conversation_cache_dir.c_str(), st.files,
+                              (double) st.bytes / 1073741824.0,
                               (long long) o.conversation_cache_disk_mib, (long long) o.conversation_cache_disk_queue_mib,
+                              park_mode_text(),
                               std::chrono::duration<double, std::milli>(Clock::now() - t0).count());
         }
     }
@@ -166,14 +173,14 @@ void SessionRuntime::print_info() {
 bool SessionRuntime::prompt_window_ready() {
     if (halted() || !batch_on()) return false;
     std::lock_guard<std::mutex> lk(in_mu);
-    return prompt_window_queue(in_lines, bs, [this](const std::string& l) { batch_stop(l); });
+    return prompt_window_queue(in_lines, bs, [this](const std::string& l) { batch_stop(l); }, [this](int b) { return stopped(b); });
 }
 
 /// A window during a prompt read, beside a chunk or between two (prompt_read_queue).
 bool SessionRuntime::read_window_ready() {
     if (halted() || !batch_on()) return false;
     std::lock_guard<std::mutex> lk(in_mu);
-    return prompt_read_queue(in_lines, bs, [this](const std::string& l) { batch_stop(l); });
+    return prompt_read_queue(in_lines, bs, [this](const std::string& l) { batch_stop(l); }, [this](int b) { return stopped(b); });
 }
 
 // VRAM <mib>: the session leaves that much free from now on; VRAM alone: the start's reserve.  One reply line.

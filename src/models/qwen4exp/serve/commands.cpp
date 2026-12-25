@@ -13,6 +13,7 @@ namespace basalt::models::qwen4exp::serve {
 
 int64_t Engine::gpu_slots() const {
     int64_t n = xcache.slots();
+    if (tp.active) n += tp.cache.slots();
     for (const auto& st : stages) n += st->cache.slots();
     if (peer.valid()) n += peer.cache().slots();
     for (const auto& xpe : xpeers)
@@ -25,6 +26,7 @@ std::vector<basalt::model::ModelSession::CardExperts> Engine::cards_experts() {
     int dev = 0;
     if (cudaGetDevice(&dev) != cudaSuccess) dev = 0;
     std::vector<basalt::model::ModelSession::CardExperts> out{{dev, (int64_t) xcache.slots(), (uint64_t) xcache.mapped_bytes()}};
+    if (tp.active) out.push_back({tp.dev, (int64_t) tp.cache.slots(), (uint64_t) tp.cache.mapped_bytes()});
     for (const auto& st : stages) out.push_back({st->dev, (int64_t) st->cache.slots(), (uint64_t) st->cache.mapped_bytes()});
     if (peer.valid()) out.push_back({peer.device(), (int64_t) peer.cache().slots(), (uint64_t) peer.cache().mapped_bytes()});
     for (const auto& xpe : xpeers)
@@ -47,6 +49,7 @@ uint8_t Engine::map_home(int64_t layer, int64_t expert) const {
     const size_t i = (size_t) (layer * g.n_expert + expert);
     if (i < host_res.size() && host_res[i] >= 0)
         return (uint8_t) (multi_gpu && stage_of && stage_of(layer) > 0 ? ExpertHome::Peer : ExpertHome::Vram);
+    if (tp.active && i < tp.host_res.size() && tp.host_res[i] >= 0) return (uint8_t) ExpertHome::Vram;
     if (peer.valid() && peer.has(layer, expert)) return (uint8_t) ExpertHome::Peer;
     for (const auto& xpe : xpeers)
         if (xpe->valid() && xpe->has(layer, expert)) return (uint8_t) ExpertHome::Peer;
@@ -169,13 +172,16 @@ bool Engine::sleep_cache(bool down, int64_t& slots_now, std::string& verr) {
         basalt::log::info("basalt serve", "WAKE: the RAM copy registered again beside the caches' refill "
                           "in %.0f ms", std::chrono::duration<double, std::milli>(Clock::now() - tp).count());
     }
-    if (down && verr.empty() && cards_idle("SLEEP", verr) && src.complement_ready()) {
-        const auto tu = Clock::now();
-        if (src.unpin_complement(uerr))
-            basalt::log::info("basalt serve", "SLEEP: the RAM copy's registration dropped in %.0f ms",
-                              std::chrono::duration<double, std::milli>(Clock::now() - tu).count());
-        else
-            basalt::log::info("basalt serve", "SLEEP: the RAM copy stays registered (%s)", uerr.c_str());
+    if (down && verr.empty() && cards_idle("SLEEP", verr)) {
+        if (df_on) dflash2.destroy_batch_graphs();
+        if (src.complement_ready()) {
+            const auto tu = Clock::now();
+            if (src.unpin_complement(uerr))
+                basalt::log::info("basalt serve", "SLEEP: the RAM copy's registration dropped in %.0f ms",
+                                  std::chrono::duration<double, std::milli>(Clock::now() - tu).count());
+            else
+                basalt::log::info("basalt serve", "SLEEP: the RAM copy stays registered (%s)", uerr.c_str());
+        }
     }
     bool any_peer_fail = false;
     for (size_t i = 0; i < all_peers.size(); ++i) {
@@ -238,6 +244,10 @@ Engine::~Engine() {
         const basalt::core::OnDevice on(st->dev);
         (void) cudaDeviceSynchronize();
     }
+    if (tp.active) {
+        const basalt::core::OnDevice on1(tp.dev);
+        (void) cudaDeviceSynchronize();
+    }
     if (rows_host_ != nullptr) cudaFreeHost(rows_host_);   // after the streams: (Lapilli) the last stage's stream copies into it, the drafter's reads it
     for (PfPart& p : pf_parts) {   // a read beside the decoding slots that ended with its own memory still held
         if (p.own == nullptr) continue;
@@ -291,6 +301,7 @@ std::string Engine::info_words() {
     const int64_t mib_primary = (int64_t) (xcache.bytes() >> 20);
     const int64_t slots_all = gpu_slots();
     int64_t mib_all = mib_primary;
+    if (tp.active) mib_all += (int64_t) (tp.cache.bytes() >> 20);
     for (const auto& st : stages) mib_all += (int64_t) (st->cache.bytes() >> 20);
     char line[1200];
     std::snprintf(line, sizeof line,

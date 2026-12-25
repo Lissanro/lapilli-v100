@@ -44,10 +44,11 @@ public:
     /// `timed` false: round times are not read, every round costs the prior shape of its size, so the picks follow the
     /// drafts' outcomes alone (the same tokens give the same windows on every run). `off_card_share` in [0, 1] blends the
     /// unmeasured prior from resident GPU Tensor Core scaling (0) to CPU-spilled MoE scaling (1).
+    /// `stabilize_width` favors the last measured size in near ties between neural windows of up to four rows.
     /// (Lapilli) `v100_shape`: the prior shape measured on a V100 main card (draft_policy.cpp, kShapeV70) instead of that
     /// blend; the caller asks for it (this library has no GPU).
     explicit DraftPolicy(int max_t, double margin = 0.03, bool timed = true, double off_card_share = 1.0,
-                         bool v100_shape = false);
+                         bool stabilize_width = false, bool v100_shape = false);
     /// (Lapilli) a bool where `off_card_share` goes (v0.11's place of v100_shape) would be a share of 0 or 1 without a word
     DraftPolicy(int max_t, double margin, bool timed, bool v100_shape) = delete;
 
@@ -96,6 +97,7 @@ private:
     static constexpr int kChanceBins = 9;
     static int bucket(int match);
     static int chance_bin(float chance);
+    double neural_rate(int t, double expected) const;  // rank near-tied neural widths with the last measured size
     double best_rate() const;              // the highest q any stated chance gets
     bool unmeasured(int t) const;          // a size measured too few times, or too long ago, to trust its cost
     bool recent(int t) const;              // measured within the last rounds
@@ -108,6 +110,7 @@ private:
     int max_t_;
     double margin_;
     bool timed_;
+    bool stabilize_width_;
     std::array<double, kMaxT + 1> shape_{};
     double scale_ = 0.0;                                   // round ms = scale x base(size)
     double rate_tok_ = 0.0, rate_ms_ = 0.0;                // the drafter's rounds lately: tokens, ms (decayed)

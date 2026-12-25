@@ -48,7 +48,9 @@ public:
     // or a context the elastic base covers) holds every slot's cells whole.
     bool pooled_slots(const program::CommonOptions& o) const override {
         const size_t gb = o.gpu_mode.find_first_not_of(" \t"), ge = o.gpu_mode.find_last_not_of(" \t");
-        const bool split = gb != std::string::npos && o.gpu_mode.compare(gb, ge - gb + 1, "split") == 0;   // (--gpu-mode, as given)
+        const bool split = gb != std::string::npos &&
+                           (o.gpu_mode.compare(gb, ge - gb + 1, "split") == 0 ||
+                            o.gpu_mode.compare(gb, ge - gb + 1, "tensor") == 0);   // (--gpu-mode, as given)
         const bool elastic = !split && o.kv_resident == 0 && !static_cast<const Options&>(o).vram_elastic &&
                              o.max_context > core::kElasticKvBaseBatch;
         return elastic;
@@ -61,7 +63,8 @@ public:
     size_t kernel_stack_limit_bytes() const override { return kKernelStackLimitBytes; }
 #endif
 
-    // peer: the main card, kDmMaxX peers with their own rings and one more; split: one stage per card (SplitDrive)
+    // peer: the main card, kDmMaxX peers with their own rings and one more; split: one stage per card (SplitDrive).  (Lapilli) no
+    // tensor mode, which Basalt 0.11.0 runs on two cards: its prompt path is not in ours (prefill.hpp's set_tp)
     program::GpuModes gpu_modes() const override { return {kernels::kDmMaxX + 2, engine_local::SplitDrive::kMax, 0, true, true}; }   // (Lapilli) peer by default
 
     // pinned tiers; without --resident-experts a pack larger than free RAM is refused

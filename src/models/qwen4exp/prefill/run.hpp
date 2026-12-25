@@ -112,6 +112,8 @@ struct Prefill::Run::Chunk {
         return {second, std::min(T, most - second)};
     }
     const uint8_t* remote_blob(int64_t l, int32_t e) { return run.remote_blob(l, e); }
+    bool ahead_takes(int64_t L, int32_t e) const;
+    bool guess_serves(int64_t L) const;
     void copy_ahead(int64_t L);
     bool copy_ahead_lanes(int64_t L);
     // the consumer's side: entry k's copy is on the copy stream (the thread issued it), then k is given back

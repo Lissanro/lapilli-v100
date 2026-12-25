@@ -58,7 +58,7 @@ class FrenchPageWords(unittest.TestCase):
     def test_a_paused_server_and_the_queue_limits(self):
         svc = types.SimpleNamespace(model="qwen4-35b-a3b")
         paused = types.SimpleNamespace(cv=threading.Condition(), paused=True, stopping=False, pools={}, slept=False,
-                                       _sleep_control=False)
+                                       _sleep_control=False, clock=R.Router.clock)   # (Lapilli) join stamps the arrival
         with self.assertRaises(R.ServerPaused) as e:
             R.Router.preload(paused, svc)
         self.assertSaidByOneForm(str(e.exception), "the server is paused")
@@ -67,6 +67,7 @@ class FrenchPageWords(unittest.TestCase):
         for limit in (1, 4):
             full = types.SimpleNamespace(cv=threading.Condition(), paused=False, stopping=False, pools={}, slept=False,
                                          _sleep_control=False, max_queue=limit, refused={"full": 0}, _held_back=lambda s: True,
+                                         clock=R.Router.clock,
                                          queue=[types.SimpleNamespace(svc=svc, holds=True)] * limit)
             turn = R.Router.join(full, svc)
             self.assertIsInstance(turn.error, R.QueueFull)
@@ -74,7 +75,8 @@ class FrenchPageWords(unittest.TestCase):
         for wait in (30.0, 0.4):
             turn = R.Turn(svc)
             turn.at = time.time() - wait - 1
-            waited = types.SimpleNamespace(queue_timeout=wait, cv=threading.Condition(), queue=[turn], refused={"timeout": 0})
+            waited = types.SimpleNamespace(queue_timeout=wait, cv=threading.Condition(), queue=[turn], refused={"timeout": 0},
+                                           clock=R.Router.clock)   # (Lapilli) the wait is read on Router's clock
             with self.assertRaises(R.QueueTimeout) as e:
                 R.Router.check_timeout(waited, turn)
             self.assertSaidByOneForm(str(e.exception), "queue-timeout")

@@ -1,13 +1,18 @@
 // src/models/qwen4exp/kernels/dec_moe_peer.cuh - the peer window kernel, on dec_moe.cuh's device code.  One TU a variant (dec_moe_peer_*.cu): this kernel is by far the slowest to compile.
 #pragma once
 
+#include <type_traits>
+
 namespace basalt::kernels {
 namespace {
 
 // The peer's shared memory: the expert rings' or the mixer recurrence's (never both at once in a block).
+// MIX keeps the recurrence's kDmMixMaxT rows; without it the union holds only the rings, so a window that
+// never runs the split does not carry - or lose launch bounds to - a member it never touches.
+template<bool MIX>
 union DmPeerShared {
     DmShared d;
-    RecSmem<10> r;
+    std::conditional_t<MIX, RecSmem<10, kDmMixMaxT, true>, char> r;
 };
 
 // The peer window.  Per ring: block 0 waits for CUDA0's doorbell and copies the ring's header and q8_1 rows to the
@@ -19,10 +24,14 @@ union DmPeerShared {
 // MIX: the GDN mixer split's item (a build of its own, so the window without the split keeps its kernel)
 // TILE: the experts run on the tensor-core tiles (dm_tile_experts) over f16 rows from CUDA0 instead of q8_1 rows (a build
 // of its own for the a-variant architecture: every layer the window serves is NVFP4, 2048 wide with 512 rows)
-// (Lapilli) MINB: at least MINB blocks an SM (upstream's bounds by default; BASALT_PEER_MINB)
-template<bool Q2, bool MIX, bool TILE, int MINB = TILE ? 2 : 4>
+// (Lapilli) MINB: at least MINB blocks an SM (upstream's bounds by default; BASALT_PEER_MINB).  On a V100 the mixer split's build
+// keeps the rings' bound: its recurrence holds 12 rows there, not 24 (kDmMixMaxT).
+constexpr int dm_peer_min_blocks(bool mix, bool tile) {
+    return mix && basalt::core::kCudaCC != 70 ? (tile ? 1 : 2) : (tile ? 2 : 4);
+}
+template<bool Q2, bool MIX, bool TILE, int MINB = dm_peer_min_blocks(MIX, TILE)>
 __global__ void __launch_bounds__(kDmThreads, MINB) dm_peer_kernel(DmPeerArgs a) {
-    __shared__ DmPeerShared su;
+    __shared__ DmPeerShared<MIX> su;
     extern __shared__ __align__(128) uint8_t tsmem[];   // TILE: one item's stages
     DmShared& sm = su.d;
     __shared__ uint32_t s_seq;
@@ -76,8 +85,8 @@ __global__ void __launch_bounds__(kDmThreads, MINB) dm_peer_kernel(DmPeerArgs a)
             if (blockIdx.x == 0) {
                 if (tid == 0) {
                     uint32_t v = 0xffffffffu;
-                    if (*(volatile unsigned int*) abort == 0u)
-                        while (((v = *a.mseq_m) & 0xffffu) < ring) spin_pause();
+                    if (dm_ld(abort) == 0u)
+                        while (((v = doorbell_load_relaxed(const_cast<const uint32_t*>(a.mseq_m))) & 0xffffu) < ring) spin_pause();
                     __threadfence_system();
                     s_seq = v;
                     if (warm && s > 0)   // the warm-up stops
@@ -118,7 +127,7 @@ __global__ void __launch_bounds__(kDmThreads, MINB) dm_peer_kernel(DmPeerArgs a)
                 if (tid < 128)   // one 128-thread item per (value head, rank), grid-strided
                     for (int it = blockIdx.x; it < 4 * R.h_v; it += nb) {
                         if (it != (int) blockIdx.x) rec_sync<true>();
-                        rec_block<kDmMixMaxT, 10, true, true>(R, mt, it >> 2, it & 3, su.r, nullptr);
+                        rec_block<kDmMixMaxT, 10, true, true>(R, mt, it >> 2, it & 3, *reinterpret_cast<RecSmem<10, kDmMixMaxT, true>*>(&su.r), nullptr);
                     }
                 if (!dm_grid_sync(w, bar, ++bars * (unsigned int) nb, &s_ok)) return;
                 stamp(a.steps + s, 2);
@@ -144,16 +153,16 @@ __global__ void __launch_bounds__(kDmThreads, MINB) dm_peer_kernel(DmPeerArgs a)
             if constexpr (MIX) stamp(a.steps + s, 4);
             if (blockIdx.x == 0 && tid == 0) {
                 __threadfence_system();
-                *(volatile uint32_t*) a.mdone_m = ring;
+                doorbell_store_release(a.mdone_m, ring);
                 __threadfence_system();
-                if (*(volatile unsigned int*) abort != 0u) *(volatile uint32_t*) a.mdone_m = 0xffffffffu;
+                if (dm_ld(abort) != 0u) doorbell_store_release(a.mdone_m, 0xffffffffu);
             }
         }
         if (blockIdx.x == 0) {
             if (tid == 0) {
                 uint32_t v = 0xffffffffu;   // an aborted window stops here
-                if (*(volatile unsigned int*) abort == 0u)
-                    while (((v = *a.seq_m) & 0xffffu) < ring) spin_pause();
+                if (dm_ld(abort) == 0u)
+                    while (((v = doorbell_load_relaxed(const_cast<const uint32_t*>(a.seq_m))) & 0xffffu) < ring) spin_pause();
                 if (const int dly = (a.gu2 >> 8) & 255; dly != 0 && v != 0xffffffffu) {   // BASALT_PEER_DELAY_US (a latency sensitivity test)
                     const unsigned long long t0 = dm_now();
                     while (dm_now() - t0 < (unsigned long long) dly * 1000ull) __nanosleep(100);
@@ -248,14 +257,14 @@ __global__ void __launch_bounds__(kDmThreads, MINB) dm_peer_kernel(DmPeerArgs a)
         }
         if (w.prof != nullptr && tid == 0) w.prof[2] = dm_now();   // when its experts end
         stamp(s, 3);
-        __threadfence_system();
+        // dm_arrive fences every block at gpu scope; the last arriving block then fences system scope before done_m
         ++served;
         if (dm_arrive(a.arrive, served * (unsigned int) nb, done, TILE ? sm.ntile : sm.ng)) {
             __threadfence_system();
-            *(volatile uint32_t*) a.done_m = ring;
+            doorbell_store_release(a.done_m, ring);
             __threadfence_system();
             // an abort raised meanwhile: its own store past every ring may have landed first
-            if (*(volatile unsigned int*) abort != 0u) *(volatile uint32_t*) a.done_m = 0xffffffffu;
+            if (dm_ld(abort) != 0u) doorbell_store_release(a.done_m, 0xffffffffu);
             if (a.stamps_m != nullptr) {
                 unsigned long long t;
                 asm volatile("mov.u64 %0, %%globaltimer;" : "=l"(t));

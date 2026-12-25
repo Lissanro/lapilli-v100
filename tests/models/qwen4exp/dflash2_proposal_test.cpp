@@ -20,6 +20,13 @@ void check(bool ok, const char* what) {
 constexpr int slots = Dflash2Drafter::kBatchSlots, drafts = 7, top = 16, stride = drafts * top;
 
 void plans() {
+    const auto taps = Dflash2Drafter::prompt_taps(true);
+    constexpr int ld = 5 * 2048;
+    check(taps.scratch_rows == 256 && taps.rows == 2048, "prompt scratch is chunked but taps span the full prompt chunk");
+    check(taps.device_bytes(ld) == 80ULL << 20, "plan and device fallback include every prompt tap row");
+    check(taps.device_bytes(ld, true) == 0, "mapped prompt taps consume no device buffer");
+    const auto card = Dflash2Drafter::prompt_taps(false);   // (Lapilli) a V100's default
+    check(card.scratch_rows == 2048 && card.rows == 2048, "taps on the card are committed whole");
     int all[slots];
     for (int i = 0; i < slots; ++i) all[i] = i;
     check(Dflash2Drafter::batch_plan_valid(all, slots), "all physical slots");

@@ -14,25 +14,33 @@
 #
 # Basalt's files that Basalt has since cut under the limit, kept longer here with their V100 paths (to follow Basalt's cut at a
 # later merge)
-1465 serve/handler.py
-1136 serve/tests/test_parallel.py
+1514 serve/handler.py
+1189 serve/tests/test_parallel.py
 1130 src/models/qwen4exp/prefill/kernels_body.inc
 1069 src/models/qwen4exp/prefill/moe_fused_iq.cu
 1055 tools/convert/test_convert.py
-1006 tools/convert/convert.py
+1031 tools/convert/convert.py
 #
 # Basalt's files that the V100's paths lengthened past the limit
-1803 src/kernels/cuda/gqa_decode_mma.cuh
-1408 serve/server.py
-1414 src/dense/forward_ops.hpp
+1807 src/kernels/cuda/gqa_decode_mma.cuh
+1351 serve/server.py
+1416 src/dense/forward_ops.hpp
 1209 src/models/hy4flash/kernels/mla.cu
 1204 src/prefill/peer_share.cpp
-1190 src/models/qwen4exp/kernels/q80_vhead.cu
-1122 src/kernels/cuda/gdn_window.cu
+1205 src/models/qwen4exp/kernels/q80_vhead.cu
+1171 src/kernels/cuda/gdn_window.cu
 1081 src/models/inkling2/kernels/dflash2.cu
 1042 src/models/qwen4exp/prefill/gemm.cu
-1022 serve/router.py
-1020 include/basalt/core/conversation_cache.hpp
+1079 serve/router.py
+1022 include/basalt/core/conversation_cache.hpp
 1009 src/models/inkling2/kernels/attn_prompt.cu
-1003 src/prefill/q8_gemm.cu
-1001 src/models/deepseek41/prefill.cpp
+1093 src/prefill/q8_gemm.cu
+#
+# Past the limit since the merge of Basalt 0.11.0 (Lapilli v0.18): its files with the V100's lines, or the tests of both
+1029 serve/tests/test_responses.py
+1024 tests/kernels/gqa_attn_parity.cpp
+1017 serve/tests/test_router.py
+1009 src/models/qwen4exp/serve/session.cpp
+1005 tests/core/expert_tier_test.cpp
+1004 src/models/mistral5/kernels/peer_exchange_parity.cpp
+1004 tests/kernels/dense_ops_parity.cpp

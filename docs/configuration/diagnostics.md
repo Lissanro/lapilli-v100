@@ -63,7 +63,7 @@ credentials and prompt data. Review any backtraces for sensitive values before s
 | `--trace-gap-ms MS` | serve | A decode gap of MS ms or more dumps the flight recorder on its own too, at most once a minute. |
 | `--decode-timing` | serve | Qwen4: decode windows, host phases, adaptive swap bytes and the time to the first token by phase. |
 | `--draft-log FILE` | serve | One line per verify window (width, accepted, time), and a `K` line each time prompt lookup skips the drafter launch (match, proposals, window). |
-| `--reproducible` | serve | Decisions that otherwise follow measured times use fixed costs: the draft policy prices a window by its size's prior shape, batch rounds take their fixed rules, the adaptive tier takes each step at a fixed round (waiting for its copies), the prompt split keeps its first cut, and the expert split plans with the link rate the driver reports (generation and width, not probed) and the pool's prior cost. Greedy requests replayed one at a time from the same start then repeat their text and expert placement; concurrent requests repeat only when they are admitted at the same windows. The elastic KV plans its expert-cache cuts from the free VRAM after startup checkpoint reservation (rounded to 32 MiB). If that query fails, it uses live room; otherwise only live room more than 256 MiB below the plan overrides it. Both fallbacks warn. It changes which path computes an expert (GPU or CPU), not the arithmetic of either. `qwen4exp` packs (Flash-Next, Qwen4-MoE) have all of these; other models the draft policy and batch rounds. For benchmarks. Config: `"reproducible": true` under `engine`. |
+| `--reproducible` | serve | Decisions that otherwise follow measured times use fixed costs: the draft policy prices a window by its size's prior shape, batch rounds take their fixed rules, the adaptive tier takes each step at a fixed round (waiting for its copies), the prompt split keeps its first cut, and the expert split plans with the link rate the driver reports (generation and width, not probed) and the pool's prior cost. Greedy requests replayed one at a time from the same start then repeat their text and expert placement; concurrent requests repeat only when they are admitted at the same windows. The elastic KV plans its expert-cache cuts from the free VRAM after startup checkpoint reservation (rounded to 32 MiB). If that query fails, it uses live room; otherwise only live room more than 256 MiB below the plan overrides it. Both fallbacks warn. It changes which path computes an expert (GPU or CPU), not the arithmetic of either. `qwen4exp` packs (Flash-Next, Qwen4-MoE) have all of these; other models the draft policy, and the batch rounds where the model measures them (DeepSeek V4.1, Mistral 5). For benchmarks; against `--diag-tier-frozen`: [placement](placement.md). Config: `"reproducible": true` under `engine`. |
 
 For `--reproducible` replays with a partially resident [adaptive expert tier](adaptive.md), check the expert
 cache slot count in the startup log. With [`--expert-cache auto`](index.md#expert-cache-and-memory), available
@@ -92,6 +92,12 @@ as decode windows, their count in parentheses), `commit`, `checkpoint`, `prompt 
 back) and `other`; then `decode setup` and `first window`. A request that waits for room or gives way starts a new
 pass; the server's queue is not counted.
 
+With `--decode-timing`, the prompt continuation check reports the longest token ID prefix among the
+candidates it examined and the eligible history length. An exact match uses the same IDs. A same-bytes
+match can keep different token cuts of the same rendered text. Markers without bytes must match by ID.
+A changed reply, an image boundary or insufficient context can rule out a continuation. The prompt read
+line gives actual reuse, which can still include a shorter shared prefix. The check logs counts only.
+
 ## Dumps and speculation tests
 
 <!-- flag rows: engine -->
@@ -114,7 +120,8 @@ pass; the server's queue is not counted.
 | `--diag-rows N` | CLI | Hy4-flash and ERNIE-5.5-Flash: read the prompt in windows of exactly N rows. |
 | `--diag-tree-verify` | CLI | Qwen3.8-27B: also run each plain verify window as a chain-shaped tree window and compare the two. |
 | `--diag-teacher` | CLI | DeepSeek with `--spec-oracle`: teacher-forces the file's tokens and counts differing picks. |
-| `--diag-tier-frozen` | CLI, serve | Expert tier: no bus fetches and no promotions, so which experts run on the card never changes after load. A repeatability knob for reproducing or bisecting a run, not a way to fit more or go faster. One flag for every model. |
+| `--diag-tensor-link host\|p2p` | CLI, serve | With `gpu-mode tensor`: the link the two cards' all-reduces and logit hand-off use. `p2p` writes into the other card's memory (and fails if CUDA reports no peer access); `host` goes through pinned host memory, which every pair of cards has. For comparing the two on one box. |
+| `--diag-tier-frozen` | CLI, serve | Expert tier: no bus fetches of missed experts and no promotions, so the tier's placement is not moved by those two paths after load (the start, SSD reads, prompt staging and, on some models, KV growth are separate). A repeatability knob for reproducing or bisecting a run, not a way to fit more or go faster. DeepSeek, ERNIE-5.5, Gemma 4, GLM-5.3-Flash, Hy4-flash and Mistral 5 read it; Flash-Next and Qwen4-35B-A3B do not (`--adapt-swaps 0` stops their swaps). Against `--reproducible`: [placement](placement.md). |
 | `--diag-drafter-gpu DEV` | CLI, serve | DeepSeek: the card the drafter runs on. |
 | `--force-zero-doorbell` | serve | Scheduling test on a card that cannot hold every expert. The output is wrong by design. |
 
@@ -128,7 +135,7 @@ including text and any interleaved work. Reusing cached embeddings skips the enc
 | Flag | Binary | Default | What it does |
 |---|---|---|---|
 | `--ple-delay-us U` | engine | 0 | Fault injection: each n-gram row read completes no earlier than U microseconds. Settings of the table's reads (`ple-io`, `ple-row-cache`, `ple-inflight`) are in [configuration](index.md#expert-cache-and-memory). |
-| `--diag-tier-ram N`, `--diag-tier-vram N` | CLI, serve | off | Hold N experts per layer in the RAM tier, and at most N per layer in the VRAM tier, whatever fits. For reproducing and bisecting placements. |
+| `--diag-tier-ram N`, `--diag-tier-vram N` | CLI, serve | off | Hold N experts per layer in the RAM tier, and at most N per layer in the VRAM tier, whatever fits. For reproducing and bisecting placements. Read by the models that read `--diag-tier-frozen`. |
 
 ### CPU expert pool measurements
 
@@ -166,7 +173,7 @@ To inspect the engine command before a run, use `bin/basalt-bench --config basal
 | `-p DEPTHS` | `-p 16384` with no `-t` or `-p` | Prefill depths, e.g. `32k`. |
 | `--depth-decode N` | | (Lapilli) After each `-p` prompt, write N tokens and report the writing speed at that depth. |
 | `-r N` | 1 | Repetitions; above 1 the table shows mean and deviation. |
-| `--seed N` | | Seed every decode request. |
+| `--seed N` | | Seed decode requests and the random part of prefill prompts. `-o json` records the explicit seed as a decimal string for these runs. It does not control quality or KLD checks. |
 | `--config FILE` | | Read the model, GPUs and engine flags from a [serve config](index.md#how-settings-are-given) with exactly one model (requires Python). The model path is relative to the file. Server and sampling settings are ignored. Model settings override `engine`, and command-line flags override both. The engine rejects flags the model does not accept, even in `engine`. Use without `--model`, `--community` or `--hardware`. |
 | `--set "FLAG VALUE"` | | Replace or add engine arguments (repeatable). |
 | `--lora FILE`, `--lora-scale F` | | (Lapilli) A LoRA adapter every engine places once started; every request runs it at `--lora-scale`. |
@@ -177,7 +184,7 @@ To inspect the engine command before a run, use `bin/basalt-bench --config basal
 | `--hardware` | | Measure CPU, RAM and each GPU's link, then exit. |
 | `--community`, `--submitter NAME`, `--community-dir DIR` | | The community preset and its row, which names the model ([community runs](../community.md)). |
 
-`basalt-device` (the build folder, or an unpacked release's `bin/`): `--list-devices`, `--link-rates`, `--integrated`, `--selftest`.
+`basalt-device` (the build folder, or an unpacked release's `bin/`): `--max-context N`, `--list-devices`, `--link-rates`, `--integrated`, `--selftest`.
 
 ## Experiment keys (`--exp`)
 
@@ -216,6 +223,19 @@ the replies are of the same quality with any of them.
   instead of up to 1,024 rows, so that a token's bits never follow its chunk's width.
 - `BASALT_DRAFT_V70=0`: with an INT8 K/V cache, the MTP drafter's attention goes back to the kernel without tensor cores. With FP16 K/V
   it changes nothing: that kernel serves INT8 rows only.
+
+Basalt 0.11.0 does these things differently from 0.10.0. On a V100 each keeps the way of Lapilli 0.17 until it is measured there; the
+key takes the other way (`1` Basalt 0.11.0's, `0` Lapilli 0.17's). The replies do not change.
+
+- `--exp series=1`: a lone conversation on several slots drafts chains of up to 16 rows when the lookup finds a long repeat, in the rows the
+  batch windows hold already.
+- `--exp qsa_seg_stream=1`: the windows of several conversations score the sparse attention's keys with the kernel that reads each
+  conversation's keys once. It copies ahead with instructions a V100 lacks.
+- `--exp gu_rows2=1`: NVFP4 experts of 2,048 by 512 (the 35B-A3B models) take the gate and up rows two by two in small windows.
+- `--exp dspark_moe_grouped=1`: DeepSeek 4.1's DSpark drafter runs its experts in groups of tokens that picked the same ones.
+- `--exp df2_host_taps=1`: the rows a prompt leaves for the DFlash 2 drafter are kept in RAM instead of on the card (about 130 MiB of VRAM), and
+  taken back 256 at a time.
+- `--exp df2_solo_graph=1`: under Windows, a lone conversation's DFlash 2 draft is launched as one recorded graph.
 
 On the models of one card (Qwen3.8-27B, DaisyRose-27B, Qwen3.6-35B-A3B), `BASALT_DENSE_DIRECT=0` does the same as
 `--exp prefill_q8_direct=0`: each matrix turned into fp16 first, and short chunks on MMQ.

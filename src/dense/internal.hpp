@@ -5,6 +5,7 @@
 #include "basalt/dense/model.hpp"
 #include "basalt/kernels/moe_hgemm.hpp"
 #include "basalt/kernels/head_index.hpp"
+#include "basalt/kernels/volta_card.hpp"
 #include "basalt/kernels/window_gemm.hpp"
 #include "basalt/model/batch_driver.hpp"
 #include "basalt/prefill/moe_mmq.hpp"
@@ -12,6 +13,7 @@
 
 #include <cuda_runtime.h>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -48,6 +50,12 @@ inline int decode_priority() {
     int lo = 0, hi = 0;
     cudaDeviceGetStreamPriorityRange(&lo, &hi);
     return lo;
+}
+
+/// The most rows a decode window of this geometry holds: what the GDN window kernels take. (Lapilli) A V100 has no block
+/// clusters, and its split kernels hold kSegMaxT rows.
+inline int window_rows(const Geometry& g) {
+    return std::min(kWindow, g.gdn_layers() > 0 && basalt::volta::card() ? kernels::kSegMaxT : kernels::kDecMaxT);
 }
 
 /// Device buffers carved from one allocation.

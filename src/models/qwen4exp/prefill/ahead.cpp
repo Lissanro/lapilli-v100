@@ -13,6 +13,23 @@
 namespace basalt::prefill {
 using namespace detail;
 
+// Whether the copies ahead may take expert e of layer L: no card holds it, and its host copy is pinned.
+bool Prefill::Run::Chunk::ahead_takes(int64_t L, int32_t e) const {
+    if (m.host_res[(size_t) L * m.g->n_expert + e] >= 0) return false;
+    if (ppc && ppc->peer && ppc->peer->has(L, e)) return false;
+    if (m.ring_peer && m.ring_peer->exclusive() && m.ring_peer->has(L, e)) return false;
+    return m.src->pinned(L, e);
+}
+
+// (Lapilli) Whether layer L's routing is worth a guess: some expert of it could be copied ahead. Basalt 952d5f29c skips the layers the
+// main card holds whole; those the two cards hold between them have nothing to copy either.
+bool Prefill::Run::Chunk::guess_serves(int64_t L) const {
+    if (m.host_res == nullptr || m.src == nullptr) return false;
+    for (int32_t e = 0; e < (int32_t) m.g->n_expert; ++e)
+        if (ahead_takes(L, e)) return true;
+    return false;
+}
+
 // A chunk below stream_all_min(): each layer's MoE half also runs the next layer's router on its FFN rows, and the
 // experts that guess gives more rows than the CPU share takes (most first; not resident, not the peer's) are
 // copied ahead into the ring's slots past STAGE for that layer's parity, once this layer has every input of its
@@ -34,10 +51,7 @@ void Prefill::Run::Chunk::copy_ahead(int64_t L) {
     std::vector<std::pair<int32_t, int32_t>> want;   // (-rows, expert)
     for (int32_t e = 0; e < (int32_t) m.g->n_expert; ++e) {
         const int32_t c = m.guess_rows[(size_t) e];
-        if (c <= basalt::kernels::cpu::MAXT || m.host_res[(size_t) L * m.g->n_expert + e] >= 0) continue;
-        if (ppc && ppc->peer && ppc->peer->has(L, e)) continue;
-        if (m.ring_peer && m.ring_peer->exclusive() && m.ring_peer->has(L, e)) continue;
-        if (!m.src->pinned(L, e)) continue;
+        if (c <= basalt::kernels::cpu::MAXT || !ahead_takes(L, e)) continue;
         want.emplace_back(-c, e);
     }
     std::sort(want.begin(), want.end());
@@ -71,10 +85,7 @@ bool Prefill::Run::Chunk::copy_ahead_lanes(int64_t L) {
     std::vector<std::pair<int32_t, int32_t>> want;   // (-rows, expert)
     for (int32_t e = 0; e < (int32_t) m.g->n_expert; ++e) {
         const int32_t c = m.guess_rows[(size_t) e];
-        if (c <= basalt::kernels::cpu::MAXT || m.host_res[(size_t) L * m.g->n_expert + e] >= 0) continue;
-        if (ppc && ppc->peer && ppc->peer->has(L, e)) continue;
-        if (m.ring_peer && m.ring_peer->exclusive() && m.ring_peer->has(L, e)) continue;
-        if (!m.src->pinned(L, e)) continue;
+        if (c <= basalt::kernels::cpu::MAXT || !ahead_takes(L, e)) continue;
         want.emplace_back(-c, e);
     }
     std::sort(want.begin(), want.end());

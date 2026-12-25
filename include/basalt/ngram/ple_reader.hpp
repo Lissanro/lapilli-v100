@@ -76,13 +76,13 @@ public:
     Ticket issue(const uint32_t* rows, size_t n, uint8_t* out_raw);
 
     /// Block until every row of the ticket is in `out_raw`. Returns false on an I/O error (message in `err`).
-    bool collect(Ticket t, std::string& err);
+    bool collect(Ticket t, std::string& err, bool spin = true);
     /// (Lapilli) A prompt chunk's rows, all of them when it returns: what `issue` and `collect` give. On Windows the table is
     /// read through the file cache, for the file is mapped too (DirectFile::open), and that serves some 200,000 scattered
     /// pages a second however many reads are in flight. Many missed rows come two to three times as fast through a view of
     /// the table, whose pages the OS is asked for in batches by several threads. The view lasts for the call: its pages stay
-    /// in the file cache, which gives them up when RAM runs short, not in this process's working set.
-    bool fetch(const uint32_t* rows, size_t n, uint8_t* out_raw, std::string& err);
+    /// in the file cache, which gives them up when RAM runs short, not in this process's working set.  `spin`: as `collect`'s.
+    bool fetch(const uint32_t* rows, size_t n, uint8_t* out_raw, std::string& err, bool spin = true);
     /// Whether every row of the ticket has landed, without waiting: `collect` would return at once. True for a ticket
     /// the reader does not know and while a read has failed, so the `collect` that follows reports either.
     bool ready(Ticket t) const;

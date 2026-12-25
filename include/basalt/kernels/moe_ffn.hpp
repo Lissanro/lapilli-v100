@@ -57,12 +57,12 @@ void gate_up(const Experts& e, const int8_t* xq, const float* xs, const int32_t*
 /// y[p][c] = down_e c . h_p for every pair p (h_p rounded to INT8 as quantize() does).  h [T * n_used][ff], y [T * n_used][hidden].
 void down(const Experts& e, const float* h, const int32_t* idx, int T, int n_used, float* y, void* stream);
 
-/// A decode window's experts on tensor cores (FP32 accumulation; kernels/cuda/expert_tile.cuh), hidden 2048 and width 512:
-/// the normed rows x [rows][hidden] (FP32), moe_plan's groups (expert_plan.hpp; blobs: each expert's address), then h
-/// [entry][ff] (at xh_pos) and y [pair][hidden] (FP32, the pair p = t * n_used + k). NVFP4 is W4A16 with f16 activations
-/// (x rounded to f16 as the kernels read it; a wide window, moe_tile.cu, first writes it to xh [rows][hidden] as f16 at
-/// xt::xh_pos) and an f16 h; MXFP8 is W8A16 with bf16 activations (x always first written to xh as bf16 at xh_pos) and
-/// a bf16 h. A pair's sums are the same at any pair count, tile shape or company.
+/// A decode window's experts on tensor cores (FP32 accumulation; kernels/cuda/expert_tile.cuh), hidden 2048 and width 512
+/// (or 256 for tensor-parallel shards): the normed rows x [rows][hidden] (FP32), moe_plan's groups (expert_plan.hpp;
+/// blobs: each expert's address), then h [entry][ff] (at xh_pos) and y [pair][hidden] (FP32, the pair p = t * n_used + k).
+/// NVFP4 is W4A16 with f16 activations (x is written to xh [rows][hidden] as f16 at xt::xh_pos, or rounded to f16 on the
+/// fly for the smallest discrete decode windows; moe_tile.cu) and an f16 h; MXFP8 is W8A16 with bf16 activations (x always
+/// first written to xh as bf16 at xh_pos) and a bf16 h. A pair's sums are the same at any pair count, tile shape or company.
 struct TilePlan {
     const unsigned long long* ptr = nullptr;
     const int32_t* start = nullptr;

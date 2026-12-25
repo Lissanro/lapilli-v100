@@ -142,6 +142,18 @@ class CountingEngine(MockEngine):
         yield from super()._run(ids, max_new, sampling, cancel, embeddings)
 
 
+def _beat(line: str) -> bool:
+    """(Lapilli) A sign of life in a waiting stream: an SSE comment, the Responses API's in_progress, or Basalt 0.11.0's
+    empty chat chunk (serve/api/openai.py: an empty data event resets a client's idle timer)."""
+    if line in (": keep-alive\n", "event: response.in_progress\n"):
+        return True
+    if not line.startswith("data: {"):
+        return False
+    c = json.loads(line[6:])
+    choice = (c.get("choices") or [{}])[0]
+    return choice.get("delta") == {} and choice.get("finish_reason") is None and not c.get("usage")
+
+
 class WaitingStream(unittest.TestCase):
     """(Lapilli) The one turn is taken by a long answer: what the stream of the next request carries meanwhile, in each API."""
     APIS = {"/v1/chat/completions": {"messages": [{"role": "user", "content": "hi"}]},
@@ -174,7 +186,7 @@ class WaitingStream(unittest.TestCase):
                 beats, self.meanwhile = 0, []
                 while beats < 3:
                     line = r.readline().decode()
-                    beats += line == ": keep-alive\n" or line == "event: response.in_progress\n"
+                    beats += _beat(line)
                     self.meanwhile.append(line)
                 self.assertEqual(self.engine.requests, [])
                 self.svc.fifo.release()

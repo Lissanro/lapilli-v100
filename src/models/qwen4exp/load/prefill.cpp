@@ -76,6 +76,7 @@ int prefill(Context& context) {
             else if (!o.adapt_fixed)   // (Lapilli) by cost
                 prefill.set_cpu_costs(basalt::prefill::Prefill::measure_cpu_costs(pool, *srcp, g, *context.main_link_gbps));
         }
+        if (context.main_link_gbps != nullptr) prefill.set_link_gbps(*context.main_link_gbps);
         if (!prefill.init(wt, g, ss, srcp, o.expert_cache > 0 ? &xcache : nullptr,
                           host_res.empty() ? nullptr : host_res.data(), o.prefill_chunk, main_cs, err, borrow,
                           borrow_bytes)) {

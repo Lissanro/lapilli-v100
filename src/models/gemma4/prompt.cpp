@@ -102,9 +102,11 @@ uint64_t PromptPath::bytes(const Geometry& g, int64_t n_ff_pad, bool mlp_nvfp4, 
 }
 
 PromptPath::~PromptPath() {
+    if (moe_) cudaStreamSynchronize(moe_);
     end();
-    for (cudaEvent_t e : {copied_[0], copied_[1], done_[0], done_[1], pace_[0], pace_[1]})
+    for (cudaEvent_t e : {copied_[0], copied_[1], done_[0], done_[1], pace_[0], pace_[1], fork_ev_, join_ev_})
         if (e) cudaEventDestroy(e);
+    if (moe_) cudaStreamDestroy(moe_);
     if (copy_) cudaStreamDestroy(copy_);
     if (beside_) cudaStreamDestroy(beside_);
     if (staged_) cudaEventDestroy(staged_);
@@ -132,6 +134,14 @@ bool PromptPath::init(const Gemma4Model& m, std::string& err) {
     if (cudaStreamCreateWithPriority(&beside_, cudaStreamNonBlocking, hi) != cudaSuccess) {
         cudaGetLastError();
         err = "cannot create the prompt path\x27s stream";
+        return false;
+    }
+    if (m.geo().moe() &&
+        (cudaStreamCreateWithFlags(&moe_, cudaStreamNonBlocking) != cudaSuccess ||
+         cudaEventCreateWithFlags(&fork_ev_, cudaEventDisableTiming) != cudaSuccess ||
+         cudaEventCreateWithFlags(&join_ev_, cudaEventDisableTiming) != cudaSuccess)) {
+        cudaGetLastError();
+        err = "cannot create the prompt path's MoE stream";
         return false;
     }
     return unpark(err);
@@ -427,7 +437,69 @@ void PromptPath::layers(int rows, int64_t pos0, bool span, const std::vector<Seg
             lora_->apply(l, LoraGroup::GateUp, lora_mask_, basalt::kernels::lora::X::F32, xn_, E, E, rows, lora_s_, o, 2, st);
         };
         add_norm(x_, tmp_, w.post_attn, eps, rows, E, st);
-        // the MLP
+        FfnEnd fe;
+        fe.x = x_, fe.mlp = mlp_, fe.n_post = w.post_ffw, fe.scalar = w.scalar, fe.eps = eps;
+        // the routed MoE: the router reads the residual unweighted-normed, the experts its pre_ffw2 norm
+        const auto moe = [&](cudaStream_t ms) {
+            const int NE = g.n_expert, k = g.n_used, Fe = g.n_ff_exp, P = rows * k;
+            bk::rms_norm_rows(x_, m.ones(), rows, E, eps, xn_, ms);
+            bk::f32_rows_dot(xn_, w.router, rlog_, rows, NE, E, ms);
+            bk::RouterArgs ra;
+            ra.n_expert = NE, ra.n_embd = E, ra.k = k, ra.weight_scale = 1.f, ra.gate = bk::RouterGate::Softmax;
+            bk::router_select(rlog_, nullptr, rows, ra, ids_, rw_, ms);
+            bk::rms_norm_rows(x_, w.pre_ffw2, rows, E, eps, xn_, ms);
+            if (v70_scr_) {   // (Lapilli, V100) no FP4 tensor cores: the FP16 ones, or the decode path's grouped kernels
+                if (!v70_experts_f16(w, l, rows, ms)) v70_experts(w, l, rows, ms);
+            } else {
+                bk::moe_sort(ids_, rows, k, NE, sort_scr_, bounds_, tok_, dst_, exp_, ms);
+                const unsigned long long* blobs = tabs_ + (size_t) l * NE;
+                if (staging_) cudaStreamWaitEvent(ms, copied_[l & 1], 0);
+                const bk::NativeExpertLayout L = bk::native_expert_layout(w.gu_type, w.d_type, E, Fe);
+                if (w.gu_type == kTypeMxfp8) {   // E4M3 activations per 32 values; H rounded to fp16 between the products
+                    const int64_t Fk = (Fe + 127) / 128 * 128;   // the down rows' padded width: H's columns past Fe stay zero
+                    mx8::plan_blocks(bounds_, NE, mx_blk_, ms);
+                    mx8::quantize_tokens(xn_, rows, E, E, mxx_, ms);
+                    mx8::Product gu;
+                    gu.blobs = blobs, gu.w_off = 0, gu.w_rows = 2 * Fe, gu.w_cols = E, gu.n = NE;
+                    gu.act = mxx_, gu.act_rows = rows, gu.bounds = bounds_, gu.blk_off = mx_blk_, gu.blocks = mx8::max_blocks(P, NE);
+                    gu.ids = tok_, gu.dst_f16 = h16_, gu.ld_dst = Fk, gu.swiglu = true, gu.gelu = true;
+                    mx8::run(gu, ms);
+                    mx8::quantize_f16(h16_, P, Fk, Fk, mxh_, ms);
+                    mx8::Product dn = gu;
+                    dn.swiglu = false, dn.gelu = false, dn.ids = nullptr, dn.w_off = L.down_off, dn.w_rows = E, dn.w_cols = Fk;
+                    dn.act = mxh_, dn.act_rows = P, dn.dst_f16 = nullptr, dn.dst = ex_, dn.dst_ids = dst_, dn.ld_dst = E;
+                    mx8::run(dn, ms);
+                } else {   // NVFP4
+                    fp4::plan_blocks(bounds_, NE, tile_off_, blk_off_, ms);
+                    fp4::quantize_tokens(xn_, rows, E, E, a4x_, gsx_, ms, true);
+                    fp4::Product up;
+                    up.blobs = blobs, up.blk_off = blk_off_, up.blocks = fp4::max_blocks(P, NE), up.n = NE;
+                    up.w_rows = 2 * Fe, up.w_cols = E, up.a4 = a4x_, up.gs = gsx_, up.bounds = bounds_, up.ids = tok_, up.tokens = rows;
+                    up.swiglu = true, up.gelu = true, up.tail_off = L.bytes - 16, up.dst = h_, up.ld_dst = Fe, up.two = true;
+                    fp4::run(up, ms);
+                    fp4::quantize(h_, nullptr, bounds_, tile_off_, NE, a4h_, gsh_, Fe, Fe, P, ms, true);
+                    fp4::Product dn = up;
+                    dn.swiglu = false, dn.gelu = false, dn.ids = nullptr, dn.w_off = L.down_off, dn.w_rows = E, dn.w_cols = Fe;
+                    dn.a4 = a4h_, dn.gs = gsh_, dn.tile_off = tile_off_, dn.dst = ex_, dn.dst_ids = dst_, dn.ld_dst = E;
+                    fp4::run(dn, ms);
+                }
+            }
+            if (staging_) {   // the buffer is free for the layer after the next
+                cudaEventRecord(done_[l & 1], ms);
+                if (l + 2 < g.n_layers) issue(l + 2);
+            }
+            fe.experts = ex_, fe.weights = rw_, fe.k = k, fe.n1 = w.post_ffw1, fe.n2 = w.post_ffw2;
+        };
+        // fork it onto moe_ while st runs the dense MLP. (Lapilli) After the MLP on st, as before, where both write xn_: a V100's
+        // products, and the adapters' own norm of gate and up
+        const bool fork = g.moe() && !v70_ && !lora_mask_;
+        if (fork) {
+            cudaEventRecord(fork_ev_, st);
+            cudaStreamWaitEvent(moe_, fork_ev_, 0);
+            moe(moe_);
+            cudaEventRecord(join_ev_, moe_);
+        }
+        // the dense MLP
         if (m.mlp_nvfp4()) {
             fp4d::rms_norm_quantize(x_, w.ffn_norm, eps, rows, E, a4m_, gsm_, nullptr, st);
             fp4d::product(w.gate.w, w.gate.scale, F, E, a4m_, gsm_, rows, g_, F, false, st);
@@ -460,58 +532,8 @@ void PromptPath::layers(int rows, int64_t pos0, bool span, const std::vector<Seg
             const LoraOut o{mlp_, E, E};
             lora_->apply(l, LoraGroup::Down, lora_mask_, basalt::kernels::lora::X::F32, g_, F, g.n_ff, rows, lora_s_, &o, 1, st);
         }
-        FfnEnd fe;
-        fe.x = x_, fe.mlp = mlp_, fe.n_post = w.post_ffw, fe.scalar = w.scalar, fe.eps = eps;
-        if (g.moe()) {   // the router reads the residual unweighted-normed, the experts its pre_ffw2 norm
-            const int NE = g.n_expert, k = g.n_used, Fe = g.n_ff_exp, P = rows * k;
-            bk::rms_norm_rows(x_, m.ones(), rows, E, eps, xn_, st);
-            bk::f32_rows_dot(xn_, w.router, rlog_, rows, NE, E, st);
-            bk::RouterArgs ra;
-            ra.n_expert = NE, ra.n_embd = E, ra.k = k, ra.weight_scale = 1.f, ra.gate = bk::RouterGate::Softmax;
-            bk::router_select(rlog_, nullptr, rows, ra, ids_, rw_, st);
-            bk::rms_norm_rows(x_, w.pre_ffw2, rows, E, eps, xn_, st);
-            if (v70_scr_) {   // (Lapilli, V100) no FP4 tensor cores: the FP16 ones, or the decode path's grouped kernels
-                if (!v70_experts_f16(w, l, rows, st)) v70_experts(w, l, rows, st);
-            } else {
-                bk::moe_sort(ids_, rows, k, NE, sort_scr_, bounds_, tok_, dst_, exp_, st);
-                const unsigned long long* blobs = tabs_ + (size_t) l * NE;
-                if (staging_) cudaStreamWaitEvent(st, copied_[l & 1], 0);
-                const bk::NativeExpertLayout L = bk::native_expert_layout(w.gu_type, w.d_type, E, Fe);
-                if (w.gu_type == kTypeMxfp8) {   // E4M3 activations per 32 values; H rounded to fp16 between the products
-                    const int64_t Fk = (Fe + 127) / 128 * 128;   // the down rows' padded width: H's columns past Fe stay zero
-                    mx8::plan_blocks(bounds_, NE, mx_blk_, st);
-                    mx8::quantize_tokens(xn_, rows, E, E, mxx_, st);
-                    mx8::Product gu;
-                    gu.blobs = blobs, gu.w_off = 0, gu.w_rows = 2 * Fe, gu.w_cols = E, gu.n = NE;
-                    gu.act = mxx_, gu.act_rows = rows, gu.bounds = bounds_, gu.blk_off = mx_blk_, gu.blocks = mx8::max_blocks(P, NE);
-                    gu.ids = tok_, gu.dst_f16 = h16_, gu.ld_dst = Fk, gu.swiglu = true, gu.gelu = true;
-                    mx8::run(gu, st);
-                    mx8::quantize_f16(h16_, P, Fk, Fk, mxh_, st);
-                    mx8::Product dn = gu;
-                    dn.swiglu = false, dn.gelu = false, dn.ids = nullptr, dn.w_off = L.down_off, dn.w_rows = E, dn.w_cols = Fk;
-                    dn.act = mxh_, dn.act_rows = P, dn.dst_f16 = nullptr, dn.dst = ex_, dn.dst_ids = dst_, dn.ld_dst = E;
-                    mx8::run(dn, st);
-                } else {   // NVFP4
-                    fp4::plan_blocks(bounds_, NE, tile_off_, blk_off_, st);
-                    fp4::quantize_tokens(xn_, rows, E, E, a4x_, gsx_, st, true);
-                    fp4::Product up;
-                    up.blobs = blobs, up.blk_off = blk_off_, up.blocks = fp4::max_blocks(P, NE), up.n = NE;
-                    up.w_rows = 2 * Fe, up.w_cols = E, up.a4 = a4x_, up.gs = gsx_, up.bounds = bounds_, up.ids = tok_, up.tokens = rows;
-                    up.swiglu = true, up.gelu = true, up.tail_off = L.bytes - 16, up.dst = h_, up.ld_dst = Fe, up.two = true;
-                    fp4::run(up, st);
-                    fp4::quantize(h_, nullptr, bounds_, tile_off_, NE, a4h_, gsh_, Fe, Fe, P, st, true);
-                    fp4::Product dn = up;
-                    dn.swiglu = false, dn.gelu = false, dn.ids = nullptr, dn.w_off = L.down_off, dn.w_rows = E, dn.w_cols = Fe;
-                    dn.a4 = a4h_, dn.gs = gsh_, dn.tile_off = tile_off_, dn.dst = ex_, dn.dst_ids = dst_, dn.ld_dst = E;
-                    fp4::run(dn, st);
-                }
-            }
-            if (staging_) {   // the buffer is free for the layer after the next
-                cudaEventRecord(done_[l & 1], st);
-                if (l + 2 < g.n_layers) issue(l + 2);
-            }
-            fe.experts = ex_, fe.weights = rw_, fe.k = k, fe.n1 = w.post_ffw1, fe.n2 = w.post_ffw2;
-        }
+        if (fork) cudaStreamWaitEvent(st, join_ev_, 0);
+        else if (g.moe()) moe(st);
         ffn_end(fe, rows, E, st);
         if (paced && (l % kSlice == kSlice - 1 || l + 1 == g.n_layers)) cudaEventRecord(pace_[(l / kSlice) % 2], st);
     }
