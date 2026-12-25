@@ -662,7 +662,7 @@ bool lazy_tests(cudaStream_t s) {
     a.gb_stride = 32 * HV;
     for (int keep : {9, 17, 31, 32}) {
         for (int width : {8, 16, 32}) {
-            if (keep > width + 1) continue;
+            if (keep > width + 1 || width > kVerifySegMaxT) continue;   // (Lapilli) a V100's widest window is 16 rows
             set_commit(z.commit, keep, 100);
             reset();
             gdn_commit_layers(a, s, 32, width);

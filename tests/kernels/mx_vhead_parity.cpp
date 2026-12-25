@@ -23,6 +23,7 @@
 #include "basalt/kernels/mx_vhead.hpp"
 #include "basalt/kernels/native_mmvq.hpp"
 #include "basalt/kernels/tp_allreduce.hpp"
+#include "../volta_skip.hpp"   // (Lapilli)
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -247,6 +248,7 @@ int main(int argc, char** argv) {
         if (arg == "spread" || arg == "flat") only = arg;
         else n_in = std::atoi(argv[a]);
     }
+    if (skip_on_volta("mx_vhead_parity")) return 77;   // (Lapilli) mx_vhead_supported says no there: the exact head
     if (!k::mx_vhead_supported(n_in, rows, 1)) {
         std::fprintf(stderr, "unsupported shape n_in=%d rows=%d\n", n_in, rows);
         return 2;

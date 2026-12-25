@@ -6,6 +6,7 @@
 #include "basalt/kernels/dp4a.hpp"
 #include "basalt/kernels/head_proxy.cuh"
 #include "basalt/kernels/pdl.hpp"
+#include "basalt/kernels/volta_card.hpp"
 #include "basalt/log.hpp"
 #include "mx_mma.cuh"
 
@@ -772,6 +773,7 @@ void mx_vproxy_pack(const void* mxfp8_rows, int n_in, int64_t n, void* proxy, vo
 size_t mx_vhead_scratch_bytes() { return sizeof(VScratch); }
 
 bool mx_vhead_supported(int n_in, int n_out, int ncols) {
+    if (basalt::volta::card()) return false;   // (Lapilli) both stages need the int8 and fp16 tensor cores of sm_80: the exact head there
     return supported_width(n_in) && n_out > 0 && n_out % 16 == 0 && n_out <= (1 << 18) && ncols >= 1 &&
            ncols <= kMxVheadMaxCols;
 }
