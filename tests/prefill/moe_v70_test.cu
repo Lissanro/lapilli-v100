@@ -2,9 +2,11 @@
 // double-precision reference, against themselves (a row's bits with other rows beside it, in another launch or alone), and
 // against MMQ's path (gate/up, silu, the hidden rows to q8_1, down): the two paths' distances to the exact products of the
 // fp32 activations, and their times at the chunk sizes the engine reads. Every weight format, an NVFP4 file's fp32 factors,
-// gate and up in two formats. The weights are ggml's quantizers' where they need no importance matrix, random blocks elsewhere.
-//     moe_v70_test [--no-bench | --rows N ...]          exit 1 on a failure, 77 without a V100
+// gate and up in two formats; experts without a gate, which MMQ's path does not have. The weights are ggml's quantizers' where
+// they need no importance matrix, random blocks elsewhere.
+//     moe_v70_test [--no-bench | --rows N ... | --gateless N ...]          exit 1 on a failure, 77 without a V100
 // --rows N ...: only the Flash-Next's shapes, 64 experts of N rows a launch, as a prompt's, twenty launches each
+// --gateless N ...: the same for Mistral 5's
 #include "basalt/ggml/ggml.h"
 #include "basalt/prefill/moe_mmq.hpp"
 #include "basalt/prefill/moe_v70.hpp"
@@ -65,12 +67,13 @@ struct Pack {   // the experts' matrices and the values they hold, an NVFP4 file
     int embd, ff;
     size_t gb, ub, db, up_at, down_at, tail_at, stride;
     bool tails;
+    float cap;                                   // > 0: no gate, up's squared ReLU (Group::relu2_cap)
     double gain = 1.0;                           // the activations' size for which the products stay near one
     std::vector<uint8_t> blobs;                  // gate, up, down, {gate, up, down factors, 0} an expert
     std::vector<std::vector<float>> w;
-    Pack(ggml_type g, ggml_type u, ggml_type d, int n, int f, int distinct)
-        : gt(g), ut(u), dt(d), embd(n), ff(f), tails(g == GGML_TYPE_NVFP4 || u == GGML_TYPE_NVFP4 || d == GGML_TYPE_NVFP4) {
-        gb = mmq::matrix_bytes(gt, ff, embd);
+    Pack(ggml_type g, ggml_type u, ggml_type d, int n, int f, int distinct, float relu2_cap = 0.0f)
+        : gt(g), ut(u), dt(d), embd(n), ff(f), tails(g == GGML_TYPE_NVFP4 || u == GGML_TYPE_NVFP4 || d == GGML_TYPE_NVFP4), cap(relu2_cap) {
+        gb = cap > 0 ? 0 : mmq::matrix_bytes(gt, ff, embd);
         ub = mmq::matrix_bytes(ut, ff, embd);
         db = mmq::matrix_bytes(dt, embd, ff);
         up_at = al16(gb);
@@ -107,12 +110,12 @@ struct Pack {   // the experts' matrices and the values they hold, an NVFP4 file
             if (tails)
                 for (int k = 0; k < 3; ++k) tail[k] = 0.0007f * (float) (1 + rng() % 5);
             std::memcpy(b + tail_at, tail, 16);
-            fill(gt, 0, gb, ff, embd, w[(size_t) e].data(), tail[0]);
+            if (cap == 0) fill(gt, 0, gb, ff, embd, w[(size_t) e].data(), tail[0]);
             fill(ut, up_at, ub, ff, embd, w[(size_t) e].data() + nv, tail[1]);
             fill(dt, down_at, db, embd, ff, w[(size_t) e].data() + 2 * nv, tail[2]);
             for (size_t k = 0; k < 2 * nv; ++k) square[(size_t) e] += (double) w[(size_t) e][k] * w[(size_t) e][k] / (2.0 * (double) nv);
         });
-        gain = 0.02 / std::sqrt(*std::max_element(square.begin(), square.end()));
+        gain = (cap > 0 ? 0.1 : 0.02) / std::sqrt(*std::max_element(square.begin(), square.end()));   // without a gate: up to its cap
         for (int e = distinct; e < E; ++e) {
             std::memcpy(blobs.data() + stride * (size_t) e, blobs.data() + stride * (size_t) (e % distinct), stride);
             w[(size_t) e] = w[(size_t) (e % distinct)];
@@ -160,7 +163,8 @@ std::vector<double> reference(const Pack& p, const Chunk& c, bool q8) {
             double g = 0, u = 0;
             const float *wg = w + (size_t) f * p.embd, *wu = w + (size_t) (p.ff + f) * p.embd;
             for (int k = 0; k < p.embd; ++k) { g += wg[k] * x[(size_t) k]; u += wu[k] * x[(size_t) k]; }
-            h[(size_t) f] = g / (1.0 + std::exp(-g)) * u;
+            const double c = p.cap > 0 ? std::max(p.cap * std::tanh(u / p.cap), 0.0) : 0.0;
+            h[(size_t) f] = p.cap > 0 ? c * c : g / (1.0 + std::exp(-g)) * u;
         }
         const float* wd = w + (size_t) 2 * p.ff * p.embd;
         for (int o = 0; o < p.embd; ++o) {
@@ -217,7 +221,7 @@ struct Card {
     v70::Group group(const Chunk& c, int from, int to) const {
         v70::Group g;
         g.gu_type = p.gt; g.up_type = p.ut; g.d_type = p.dt; g.embd = p.embd; g.ff = p.ff;
-        g.up_at = p.up_at; g.down_at = p.down_at; g.tail_at = p.tails ? p.tail_at : 0;
+        g.up_at = p.up_at; g.down_at = p.down_at; g.tail_at = p.tails ? p.tail_at : 0; g.relu2_cap = p.cap;
         for (int e = from; e < to; ++e) {
             const uint8_t* b = blobs.p + p.stride * (size_t) e;
             g.add(b, c.bounds[(size_t) e], c.bounds[(size_t) e + 1] - c.bounds[(size_t) e]);
@@ -283,9 +287,12 @@ void check(const Pack& p, std::mt19937& rng) {
     const std::vector<float> a = down(card.out.as<float>(), (size_t) R * p.embd);
     const std::vector<double> q8 = reference(p, c, true), fp = reference(p, c, false);
     const auto own = distance(a, q8, p.embd), far = distance(a, fp, p.embd);
-    card.run_mmq(c);
-    ck(cudaDeviceSynchronize(), "mmq");
-    const auto mm = distance(down(card.out.as<float>(), (size_t) R * p.embd), fp, p.embd);
+    char mm[32] = "has no such experts";
+    if (p.cap == 0) {
+        card.run_mmq(c);
+        ck(cudaDeviceSynchronize(), "mmq");
+        std::snprintf(mm, sizeof mm, "%.3e", distance(down(card.out.as<float>(), (size_t) R * p.embd), fp, p.embd).second);
+    }
     // the same rows: one expert a launch, then one row a launch
     size_t diff = 0;
     ck(cudaMemset(card.out.p, 0, (size_t) R * p.embd * 4), "memset");
@@ -307,9 +314,9 @@ void check(const Pack& p, std::mt19937& rng) {
     const bool bad = !(own.first < (quantized(p.gt) && quantized(p.ut) && quantized(p.dt) ? 4e-3 : 8e-3)) || diff != 0;
     fails += bad;
     std::printf("%-7s gate, %-7s up, %-7s down, %d x %d, %d rows: %s; against the double products of the same q8_1 activations %.2e at most, "
-                "%.2e on average; against those of the fp32 activations %.3e on average, MMQ %.3e; other launches: %zu differences\n",
-                mmq_test::name_of(p.gt), mmq_test::name_of(p.ut), mmq_test::name_of(p.dt), p.embd, p.ff, R, bad ? "FAILS" : "ok", own.first, own.second,
-                far.second, mm.second, diff);
+                "%.2e on average; against those of the fp32 activations %.3e on average, MMQ %s; other launches: %zu differences\n",
+                p.cap > 0 ? "no" : mmq_test::name_of(p.gt), mmq_test::name_of(p.ut), mmq_test::name_of(p.dt), p.embd, p.ff, R, bad ? "FAILS" : "ok", own.first, own.second,
+                far.second, mm, diff);
     std::fflush(stdout);
 }
 
@@ -324,8 +331,10 @@ int main(int argc, char** argv) {
     if (major != 7 || minor >= 5) return 77;
     try {
         std::mt19937 rng(7);
-        if (argc > 2 && std::strcmp(argv[1], "--rows") == 0) {
-            const Pack p(GGML_TYPE_Q4_K, GGML_TYPE_Q4_K, GGML_TYPE_Q5_1, 2560, 640, 2);
+        const bool gateless = argc > 2 && std::strcmp(argv[1], "--gateless") == 0;
+        if (gateless || (argc > 2 && std::strcmp(argv[1], "--rows") == 0)) {
+            const Pack p = gateless ? Pack(GGML_TYPE_MXFP4, GGML_TYPE_MXFP4, GGML_TYPE_MXFP4, 768, 4096, 2, 16.0f)
+                                    : Pack(GGML_TYPE_Q4_K, GGML_TYPE_Q4_K, GGML_TYPE_Q5_1, 2560, 640, 2);
             for (int i = 2; i < argc; ++i) {
                 const int N = std::atoi(argv[i]);
                 const Chunk c(std::max(64, 10 * N), p.embd, std::vector<int>((size_t) E, N), rng);
@@ -341,12 +350,13 @@ int main(int argc, char** argv) {
                 const auto a = std::chrono::steady_clock::now();
                 for (int k = 0; k < 20; ++k) go();
                 ck(cudaDeviceSynchronize(), "sync");
-                const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - a).count() / 20, fl = 8.0 * c.bounds.back() * 3 * p.ff * p.embd;
+                const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - a).count() / 20;
+                const double fl = 8.0 * c.bounds.back() * (gateless ? 2 : 3) * p.ff * p.embd;
                 std::printf("%4d rows an expert, %d experts: %7.0f us, %5.1f an expert (%4.1f TFLOP/s)\n", N, g.n, us, us / g.n, fl / us * 1e-6);
             }
             return 0;
         }
-        struct Kind { ggml_type g, u, d; int embd, ff; bool bench = false; };
+        struct Kind { ggml_type g, u, d; int embd, ff; bool bench = false; float cap = 0.0f; };
         std::vector<Kind> kinds = {{GGML_TYPE_Q4_K, GGML_TYPE_Q4_K, GGML_TYPE_Q5_1, 2560, 640, true},
                                    {GGML_TYPE_Q4_K, GGML_TYPE_Q4_K, GGML_TYPE_Q8_0, 2560, 640, true},
                                    {GGML_TYPE_Q5_K, GGML_TYPE_Q5_K, GGML_TYPE_Q8_0, 2560, 640, true},
@@ -364,9 +374,11 @@ int main(int argc, char** argv) {
             kinds.push_back({f, f, GGML_TYPE_Q8_0, 2560, 640});
             kinds.push_back({f, f, f, 2048, 512});
         }
+        kinds.push_back({GGML_TYPE_MXFP4, GGML_TYPE_MXFP4, GGML_TYPE_MXFP4, 768, 4096, false, 16.0f});   // Mistral 5's, without a gate
+        kinds.push_back({GGML_TYPE_MXFP4, GGML_TYPE_MXFP4, GGML_TYPE_Q8_0, 512, 1024, false, 3.0f});
         for (const Kind& k : kinds) {
-            const Pack p(k.g, k.u, k.d, k.embd, k.ff, k.bench ? 4 : 2);
-            if (!v70::supported(k.g, k.d, k.embd, k.ff, k.u)) {
+            const Pack p(k.g, k.u, k.d, k.embd, k.ff, k.bench ? 4 : 2, k.cap);
+            if (!(k.cap > 0 ? v70::supported_gateless(k.u, k.d, k.embd, k.ff, k.cap) : v70::supported(k.g, k.d, k.embd, k.ff, k.u))) {
                 std::printf("%s, %s and %s, %d x %d: not supported\n", mmq_test::name_of(k.g), mmq_test::name_of(k.u), mmq_test::name_of(k.d), k.embd, k.ff);
                 ++fails;
                 continue;

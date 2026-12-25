@@ -27,6 +27,9 @@ constexpr int SMEM = 2 * STAGE;
 // The hidden rows are carried 64 times smaller: they hold up to four million. The weights are SCALE times their values
 // (moe_v70_rows.cuh); both are powers of two, so nothing is rounded by them.
 constexpr float HIDDEN = 0.015625f;
+// Those of experts without a gate are squares, cap^2 = 256 at most for the one model that has them: carried 128 times larger, to
+// keep the small ones.
+constexpr float HIDDEN_ALONE = 128.0f;
 
 void ck(const char* what) {
     if (const cudaError_t e = cudaGetLastError(); e != cudaSuccess) {
@@ -47,7 +50,7 @@ struct Args {
     size_t at[2], tail;              // in a blob: gate, or down, and up; its {gate, up, down} factors, 0: none
     int n, cols, out_cols, wtiles;   // experts; the product's sizes
     int type[2], stride[2];          // of those two matrices' rows
-    float scale[2];                  // their products' factor
+    float scale[2];                  // their products' factor; up alone: its own, then its activation's cap
 };
 static_assert(sizeof(Args) <= 4096, "a kernel's parameters");
 
@@ -77,8 +80,15 @@ __device__ __forceinline__ void products(float (&acc)[4][4][8], const unsigned c
     }
 }
 
-// TY: the weights' format, or ANY_TYPE: gate and up have their own (Args::type)
-template <int TY, bool DOWN>
+// h of an expert without a gate, times HIDDEN_ALONE. Below fp16's normal numbers (h < 4.8e-7) it is 0: what the tensor cores do
+// with a subnormal one is not specified (PTX ISA, mma).
+__device__ __forceinline__ __half relu2(float u, float cap) {
+    const float c = u > 0.0f ? cap * tanhf(u / cap) : 0.0f, h = c * c * HIDDEN_ALONE;
+    return __float2half_rn(h < 6.103515625e-05f ? 0.0f : h);
+}
+
+// TY: the weights' format, or ANY_TYPE: gate and up have their own (Args::type). ALONE: up, of experts without a gate
+template <int TY, bool DOWN, bool ALONE = false>
 __global__ void __launch_bounds__(TILE, 2) moe_v70_kernel(Args a) {
     extern __shared__ __align__(16) unsigned char sm[];
     const int lane = threadIdx.x & 31, w = threadIdx.x >> 5, p = (lane >> 2) & 3, ab = kernels::mma884_ab_index(lane);
@@ -90,9 +100,9 @@ __global__ void __launch_bounds__(TILE, 2) moe_v70_kernel(Args a) {
     const int r0 = a.row[q] + in, h0 = a.hrow[q] + in;
     const int nc = min(4, max(0, ((n + 7) / 8 - w + 3) / 4));   // the warp's column blocks w, w + 4, w + 8, w + 12 that hold rows
 
-    Row<TY> wr;   // the tile's rows: 128 of down; 64 of gate, then 64 of up
+    Row<TY> wr;   // the tile's rows: 128 of down, or of up alone; 64 of gate, then 64 of up
     const int wl = row_of(lane);
-    if constexpr (DOWN) wr.p = a.blob[q] + a.at[0] + (size_t) (TILE * wt + 32 * w + wl) * a.stride[0];
+    if constexpr (DOWN || ALONE) wr.p = a.blob[q] + a.at[0] + (size_t) (TILE * wt + 32 * w + wl) * a.stride[0];
     else wr.p = a.blob[q] + a.at[w >> 1] + (size_t) (TILE / 2 * wt + 32 * (w & 1) + wl) * a.stride[w >> 1];
     if constexpr (TY == ANY_TYPE) wr.type = a.type[w >> 1];
     const uint16_t* xp[4];   // lane >> 2: the row (of eight), lane & 3: its chunk of the step
@@ -142,7 +152,24 @@ __global__ void __launch_bounds__(TILE, 2) moe_v70_kernel(Args a) {
     // accumulator e of sub-tile (i, j): weight row 8 (p + 4 i) + cr + (e & 2), activation row 8 (w + 4 j) + cc + (e & 4) + (e & 1)
     const int cr = (lane & 1) + 4 * (lane >> 4), cc = lane & 2;
     const float* tail = a.tail ? reinterpret_cast<const float*>(a.blob[q] + a.tail) : nullptr;
-    if constexpr (!DOWN) {   // h = silu(gate) up, through shared memory as [row, feature]
+    if constexpr (ALONE) {   // through shared memory as [row, feature]: a tile's 128 x 128 fill it
+        __half* s = reinterpret_cast<__half*>(sm);
+#pragma unroll
+        for (int i = 0; i < 4; ++i)
+#pragma unroll
+            for (int j = 0; j < 4; ++j)
+#pragma unroll
+                for (int e = 0; e < 8; ++e)
+                    s[(8 * (w + 4 * j) + cc + (e & 4) + (e & 1)) * TILE + 8 * (p + 4 * i) + cr + (e & 2)] = relu2(acc[i][j][e] * a.scale[0], a.scale[1]);
+        __syncthreads();
+        uint16_t* out = static_cast<uint16_t*>(a.out) + (int64_t) h0 * a.out_cols + TILE * wt;
+#pragma unroll
+        for (int g = 0; g < 16; ++g) {   // a warp writes two rows' 256 bytes
+            const int r = 32 * w + 2 * g + (lane >> 4), c = lane & 15;
+            if (r < n)
+                *reinterpret_cast<uint4*>(out + (int64_t) r * a.out_cols + 8 * c) = reinterpret_cast<const uint4*>(sm)[r * 16 + c];
+        }
+    } else if constexpr (!DOWN) {   // h = silu(gate) up, through shared memory as [row, feature]
         __half* s = reinterpret_cast<__half*>(sm);
         const float fg = tail ? a.scale[0] * tail[0] : a.scale[0], fu = tail ? a.scale[1] * tail[1] : a.scale[1];
 #pragma unroll
@@ -233,6 +260,12 @@ bool supported(int gu_type, int d_type, int embd, int ff, int up_type) {
            embd % TILE == 0;
 }
 
+// MXFP4's kernel only: no other gateless expert exists
+bool supported_gateless(int up_type, int d_type, int embd, int ff, float relu2_cap) {
+    return up_type == GGML_TYPE_MXFP4 && row_bytes(up_type, embd) > 0 && row_bytes(d_type, ff) > 0 && ff % TILE == 0 && embd % TILE == 0 &&
+           relu2_cap > 0.0f && relu2_cap * relu2_cap * HIDDEN_ALONE <= 65504.0f;
+}
+
 void activations(const void* q8, int64_t rows, int64_t cols, uint16_t* out, void* stream) {
     const int64_t blocks = rows * (cols / 128);
     if (blocks <= 0) return;
@@ -242,6 +275,7 @@ void activations(const void* q8, int64_t rows, int64_t cols, uint16_t* out, void
 
 void experts(const Group& g, const uint16_t* x, const int32_t* src, uint16_t* h, float* out, void* stream) {
     Args a{};
+    const bool alone = g.relu2_cap > 0.0f;
     int tiles = 0, rows = 0;
     for (int q = 0; q < g.n; ++q) {
         a.blob[q] = g.blob[q];
@@ -258,17 +292,27 @@ void experts(const Group& g, const uint16_t* x, const int32_t* src, uint16_t* h,
     a.x = x;
     a.src = src;
     a.out = h;
-    a.at[1] = g.up_at;
+    a.at[alone ? 0 : 1] = g.up_at;
     a.cols = g.embd;
     a.out_cols = g.ff;
-    a.wtiles = g.ff / (TILE / 2);
+    a.wtiles = g.ff / (alone ? TILE : TILE / 2);
     a.type[0] = g.gu_type;
     a.type[1] = g.up_type < 0 ? g.gu_type : g.up_type;
     for (int k = 0; k < 2; ++k) {
         a.stride[k] = row_bytes(a.type[k], g.embd);
         a.scale[k] = 1.0f / weight_scale(a.type[k]);
     }
-    launch<false>(a, (unsigned) (tiles * a.wtiles), (cudaStream_t) stream);
+    if (alone) {
+        if (!supported_gateless(g.gu_type, g.d_type, g.embd, g.ff, g.relu2_cap)) {
+            basalt::log::error("basalt", "prompt experts (V100): no kernel for experts without a gate, up of ggml type %d", g.gu_type);
+            std::exit(1);
+        }
+        a.scale[1] = g.relu2_cap;
+        moe_v70_kernel<GGML_TYPE_MXFP4, false, true><<<(unsigned) (tiles * a.wtiles), TILE, SMEM, (cudaStream_t) stream>>>(a);
+        ck("up without a gate");
+    } else {
+        launch<false>(a, (unsigned) (tiles * a.wtiles), (cudaStream_t) stream);
+    }
     a.x = h;
     a.src = nullptr;
     a.out = out;
@@ -278,7 +322,7 @@ void experts(const Group& g, const uint16_t* x, const int32_t* src, uint16_t* h,
     a.wtiles = g.embd / TILE;
     a.type[0] = a.type[1] = g.d_type;
     a.stride[0] = a.stride[1] = row_bytes(g.d_type, g.ff);
-    a.scale[0] = a.scale[1] = 1.0f / (weight_scale(g.d_type) * HIDDEN);
+    a.scale[0] = a.scale[1] = 1.0f / (weight_scale(g.d_type) * (alone ? HIDDEN_ALONE : HIDDEN));
     launch<true>(a, (unsigned) (tiles * a.wtiles), (cudaStream_t) stream);
 }
 

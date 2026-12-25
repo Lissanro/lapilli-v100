@@ -28,6 +28,7 @@ struct Group {
     int n = 0;
     int gu_type = -1, d_type = -1;  ///< ggml types
     int up_type = -1;               ///< of up's matrices when it is not gate's (-1: the same)
+    float relu2_cap = 0.0f;         ///< > 0: experts without a gate, `gu_type` is up's (see supported_gateless)
     int embd = 0, ff = 0;
 
     void add(const uint8_t* b, int32_t first, int32_t count) {
@@ -40,13 +41,15 @@ struct Group {
 /// The kernels exist for these types and sizes (and the matrices' addresses, 16-byte aligned, are theirs to read).
 /// `up_type`: up's format when it is not gate's.
 bool supported(int gu_type, int d_type, int embd, int ff, int up_type = -1);
+/// The same for experts without a gate, h = max(cap tanh(up x / cap), 0)^2: `relu2_cap` is that cap.
+bool supported_gateless(int up_type, int d_type, int embd, int ff, float relu2_cap);
 
 /// The ggml type to quantize the activations for (mmq::quantize): every card computes on the same q8_1 rows.
 constexpr int kActType = 12;   // GGML_TYPE_Q4_K: a scale in fp16 every 32 values
 /// Those rows ([rows, cols], mmq::quantize's layout, all of them) as the fp16 values they stand for.
 void activations(const void* q8, int64_t rows, int64_t cols, uint16_t* out, void* stream);
 
-/// For the rows of `g`: h = silu(gate x) * (up x), then out[row] = down h (fp32, [row, embd]).
+/// For the rows of `g`: h = silu(gate x) * (up x), or up's squared ReLU alone, then out[row] = down h (fp32, [row, embd]).
 /// `x`: the chunk's activations [token, embd] (above); `src`: a row's token; `h`: scratch, [rows of the group, ff] fp16.
 void experts(const Group& g, const uint16_t* x, const int32_t* src, uint16_t* h, float* out, void* stream);
 

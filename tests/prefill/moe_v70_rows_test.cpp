@@ -111,7 +111,7 @@ void check_format(std::mt19937& rng) {
     const ggml_type t = (ggml_type) TY;
     int sizes = 0;
     CHECK(rows::Format<TY>::BLOCK == (int) ggml_type_size(t) && rows::Format<TY>::VALUES == (int) ggml_blck_size(t), "%s: its block is ggml's\n", mmq_test::name_of(t));
-    for (const int cols : {64, 128, 256, 512, 640, 768, 1024, 2048, 2560}) {
+    for (const int cols : {64, 128, 256, 512, 640, 768, 1024, 2048, 2560, 4096}) {
         const int stride = row_bytes(TY, cols);
         if (stride == 0) continue;
         ++sizes;
@@ -188,6 +188,7 @@ int main() {
 #undef V70_CHECK
     CHECK(row_bytes(GGML_TYPE_Q4_K, 640) == 0 && row_bytes(0, 640) == 0, "sizes no kernel reads\n");
     CHECK(row_bytes(GGML_TYPE_Q6_K, 768) == 0, "rows off a four-byte boundary\n");
+    CHECK(row_bytes(GGML_TYPE_MXFP4, 768) == 408 && row_bytes(GGML_TYPE_MXFP4, 4096) == 2176, "Mistral 5's experts\n");
     std::printf("moe_v70_rows_test: %s\n", fails ? "FAILS" : "ok");
     return fails ? 1 : 0;
 }
