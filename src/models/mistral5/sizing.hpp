@@ -1,5 +1,6 @@
 // src/models/mistral5/sizing.hpp - (Lapilli, V100) size_start (model.hpp) told whether the main card has the driver's virtual memory
 // management, so that a CPU test reads both answers on any machine. The start and its dry run ask the card (core::vmm::supported).
+// tier_reserve and share_prompt likewise: told whether the cards are V100s, or asking them.
 #pragma once
 
 #include "models/mistral5/model.hpp"
@@ -11,5 +12,15 @@ namespace basalt::models::mistral5 {
 /// slot takes the whole context's cells and its own state when its session opens: `cells`, `pool` and `need` count them all, and
 /// nothing is lendable. The same bytes both ways for one slot, `lendable` aside.
 Sizing size_start(const Geometry& g, KvFmt kv, bool mtp, int drafts, int64_t context, const model::LoadRequest& req, bool vmm);
+
+/// tier_reserve (model.hpp) told whether the main card is a V100: no expert is copied in for a prompt chunk there, each card computes the
+/// ones it holds, so nothing is left free for the staging of those off the card (`per_off` 0).
+core::ExpertTier::Reserve tier_reserve(const Geometry& g, const Sizing& sizing, int64_t context, uint64_t slot, bool v100);
+
+/// On two V100s in gpu-mode peer, each card computes the rows of a prompt chunk that choose its own experts: fills `s` with what the
+/// tier opens the second card's share by (its `share_` fields, and the experts' shape: core::ExpertTier::share_dims). On any other
+/// cards false, and `s` stays as it is.
+bool share_prompt(const Geometry& g, const model::GpuCards& gpus, core::ExpertTierSpec& s);
+bool share_prompt(const Geometry& g, const model::GpuCards& gpus, bool v100s, core::ExpertTierSpec& s);
 
 }  // namespace basalt::models::mistral5

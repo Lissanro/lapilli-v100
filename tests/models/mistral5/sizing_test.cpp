@@ -6,6 +6,9 @@
 // each array whole when a session opens, after the tier has taken its slots: what the tier leaves has to hold every slot's whole
 // context and state, or the start ends out of memory at its second slot.
 //
+// On V100s no expert is copied in for a prompt chunk: nothing is left free for the staging of those off the main card, and with two of them
+// the second one computes the rows of its own, through buffers that come before its slots (share_prompt).
+//
 // The bytes are the published pack's (its geometry below), worked out by hand from the caches' rows and the state's arrays. The
 // shared scratch follows the card's multiprocessors: read from the model (batch_bytes), not written here.
 #include "models/mistral5/prompt.hpp"
@@ -13,6 +16,9 @@
 
 #include "basalt/core/alloc_granule.hpp"
 #include "basalt/core/vmm.hpp"
+#include "basalt/kernels/volta_card.hpp"
+#include "basalt/prefill/moe_mmq.hpp"
+#include "basalt/prefill/peer_share.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -32,6 +38,7 @@ void check(bool ok, const char* what, uint64_t got, uint64_t want) {
     std::printf("FAIL %s: %s: %.2f MiB, want %.2f\n", g_case.c_str(), what, (double) got / 1048576.0, (double) want / 1048576.0);
 }
 void same(const char* what, uint64_t got, uint64_t want) { check(got == want, what, got, want); }
+void count(const char* what, int64_t got, int64_t want) { same(what, (uint64_t) got << 20, (uint64_t) want << 20); }   // (prints as it is)
 
 constexpr uint64_t kMiB = 1ull << 20;
 constexpr uint64_t kGraphs = 64 * kMiB;    // a slot's window graphs, in its state
@@ -90,9 +97,14 @@ void run(const Geometry& g, const Row& r, int slots, program::GpuMode mode, bool
 
     // what the tier keeps free (tier_reserve): the copies' and the homes' reserve
     const uint64_t slot = 3342336;   // a 768 x 4,096 MXFP4 expert
-    const core::ExpertTier::Reserve res = tier_reserve(g, z, r.context, slot);
-    same("free beside copies", res.copies, z.need - tail);
-    same("free beside homes", res.homes, z.need + PromptPath::reserve_bytes(g, r.context));
+    const core::ExpertTier::Reserve res = tier_reserve(g, z, r.context, slot, true);
+    for (const bool v100 : {false, true}) {
+        const core::ExpertTier::Reserve k = tier_reserve(g, z, r.context, slot, v100);
+        same("free beside copies", k.copies, z.need - tail);
+        same("free beside homes", k.homes, z.need + PromptPath::reserve_bytes(g, r.context));
+        same("staging of an expert off the card", k.per_off, v100 ? 0 : 2 * slot);
+        same("free beside a short prompt", k.beside_homes, k.homes - kModules);
+    }
 
     // the sessions' own cudaMallocs without virtual memory (Session::init: the cells of every position, then the fixed region)
     // fit what either arrangement leaves them, the shared scratch and the kernel modules aside
@@ -137,6 +149,49 @@ int main() {
         req.gpus.mode = program::GpuMode::Peer;
         const Sizing asked = size_start(g, KvFmt::Fp8, false, 0, 32768, req);
         same("need", asked.need, size_start(g, KvFmt::Fp8, false, 0, 32768, req, core::vmm::supported()).need);
+        same("staging", tier_reserve(g, asked, 32768, 3342336).per_off, tier_reserve(g, asked, 32768, 3342336, basalt::volta::card()).per_off);
+    }
+    // the second card's share of a prompt chunk: two V100s in gpu-mode peer
+    {
+        g_case = "the second card's share";
+        const auto shares = [&](int cards, program::GpuMode mode, bool v100s, core::ExpertTierSpec& s) {
+            model::GpuCards c;
+            c.mode = mode;
+            c.cards.resize((size_t) cards);
+            return share_prompt(g, c, v100s, s);
+        };
+        core::ExpertTierSpec s, none;
+        count("two V100s", shares(2, program::GpuMode::Peer, true, s), 1);
+        count("two other cards", shares(2, program::GpuMode::Peer, false, none), 0);
+        count("one V100", shares(1, program::GpuMode::One, true, none), 0);
+        count("three V100s", shares(3, program::GpuMode::Peer, true, none), 0);
+        count("a tensor pair", shares(2, program::GpuMode::Tensor, true, none), 0);
+        count("no card to ask", share_prompt(g, model::GpuCards{}, none), 0);
+        count("and nothing set", none.share_max_tokens + none.share_combine + none.share_v70 + none.n_expert, 0);
+        const prefill::PeerShare::Dims d = core::ExpertTier::share_dims(s);
+        count("tokens of a chunk", d.max_tokens, PromptPath::kHomeChunk);
+        count("rows of a chunk", d.max_rows, 10 * PromptPath::kHomeChunk);
+        count("an expert's width", d.n_embd * 65536 + d.n_ff, 768 * 65536 + 4096);
+        count("experts of a launch", d.launch_experts, 192);
+        count("rows of a launch", d.launch_rows, 16384);
+        count("fp16 rows in, fp32 sums out", d.v70 && d.f16 && d.combine && d.acc_fused && !d.sums16 && !d.sums10 && d.pieces == 1, 1);
+        same("activations", d.act_bytes, 12 * kMiB);
+        // the hidden rows (fp16) and the experts' rows (fp32) of a launch, the activations and the sums of a chunk, then the lists
+        const uint64_t peer = prefill::PeerShare::peer_bytes(d), rows = (128 + 48 + 12 + 24) * kMiB;
+        check(peer >= rows && peer - rows < 4 * kMiB, "on the second card", peer, rows);
+        same("on the main card", prefill::PeerShare::main_bytes(d), 4 * kMiB);
+        const uint64_t host = prefill::PeerShare::host_bytes(d);
+        check(host >= 36 * kMiB && host < 42 * kMiB, "pinned", host, 36 * kMiB);
+        // any other tier's share stages its experts and sends its activations in q8_1
+        core::ExpertTierSpec o;
+        o.n_embd = 4096, o.n_ff = 2048, o.n_expert = 128, o.top_k = 6;
+        o.share_max_tokens = 2048, o.share_stride = 5 * kMiB;
+        o.share_combine = o.share_sums16 = true;
+        const prefill::PeerShare::Dims k = core::ExpertTier::share_dims(o), plain;
+        count("another tier's launches", k.launch_experts == plain.launch_experts && k.launch_rows == plain.launch_rows && !k.v70 && !k.f16, 1);
+        count("another tier's sums", k.combine && k.sums16 && k.acc_fused && !k.sums10 && k.pieces == 1, 1);
+        same("another tier's staging", k.group_bytes, (uint64_t) plain.launch_experts * 5 * kMiB);
+        same("another tier's activations", k.act_bytes, prefill::mmq::q8_bytes(2048, 4096));
     }
     std::printf("%s (%d checks, %d failed)\n", g_fail ? "FAILURES" : "ok", g_checks, g_fail);
     return g_fail ? 1 : 0;

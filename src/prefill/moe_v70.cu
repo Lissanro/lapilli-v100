@@ -7,6 +7,7 @@
 // before it, and goes to the other of two stages after them.
 #include "basalt/prefill/moe_v70.hpp"
 #include "basalt/ggml/ggml.h"
+#include "basalt/kernels/f16_bits.hpp"
 #include "basalt/kernels/mma884.cuh"
 #include "basalt/log.hpp"
 #include "moe_v70_rows.cuh"
@@ -230,6 +231,10 @@ __global__ void activations_kernel(const uint8_t* __restrict__ q8, uint16_t* __r
     *reinterpret_cast<uint2*>(out + ((int64_t) r * bpr + b) * 128 + 4 * lane) = v;
 }
 
+__global__ void rows_f16_kernel(const float* __restrict__ x, uint16_t* __restrict__ h, int64_t n) {
+    for (int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x; i < n; i += (int64_t) gridDim.x * blockDim.x) h[i] = kernels::f16_row(x[i]);
+}
+
 template <bool DOWN>
 void launch(const Args& a, unsigned blocks, cudaStream_t s) {
     const auto go = [&](auto k) { k<<<blocks, TILE, SMEM, s>>>(a); };
@@ -266,6 +271,12 @@ void activations(const void* q8, int64_t rows, int64_t cols, uint16_t* out, void
     if (blocks <= 0) return;
     activations_kernel<<<(unsigned) ((blocks + 7) / 8), 256, 0, (cudaStream_t) stream>>>((const uint8_t*) q8, out, (int) rows, (int) (cols / 128));
     ck("activations");
+}
+
+void rows_f16(const float* x, uint16_t* h, int64_t n, void* stream) {
+    if (n <= 0) return;
+    rows_f16_kernel<<<(unsigned) std::min<int64_t>((n + 255) / 256, 65535), 256, 0, (cudaStream_t) stream>>>(x, h, n);
+    ck("fp16 rows");
 }
 
 void experts(const Group& g, const uint16_t* x, const int32_t* src, uint16_t* h, float* out, void* stream) {

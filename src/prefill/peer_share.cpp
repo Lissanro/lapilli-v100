@@ -21,6 +21,7 @@
 #include "basalt/kernels/elementwise.hpp"
 #include "basalt/prefill/moe_mmq.hpp"
 #include "basalt/prefill/moe_v70.hpp"
+#include "peer_share_parts.hpp"
 
 #include <cuda_runtime.h>
 
@@ -35,43 +36,7 @@
 namespace basalt::prefill {
 namespace {
 
-// The main card quantizes a layer's activations this many rows at a time into its own memory and its copy engine moves
-// them to the host: a kernel writing to mapped host memory would hold the main card's SMs for the whole transfer.
-constexpr int64_t kQuantRows = 2048;
-// (Lapilli) blocks of the kernel that reads the sums out of mapped host memory while the main card's other kernels run: enough to
-// fill a x16 link, some 16 KB on their way, and no more. Every request past that waits in the card's memory system, and all the
-// other kernels' behind it: beside 1,600 blocks a product took twice its time, a pass over memory four times.
-constexpr int kReadBlocks = 16;
-// (Lapilli) The activations cross two links on their way to the second card, the sums two on their way back: in up to this many
-// parts, of kPartTokens tokens at least, the second link carries one while the first brings the next. Whole, each link waited for the
-// other to be done. BASALT_PEER_PARTS sets the most (1: whole).
-constexpr int kMaxParts = 8, kPartTokens = 64;
-int link_parts(int n_tokens) {
-    static const int most = [] {
-        const char* e = std::getenv("BASALT_PEER_PARTS");
-        return e != nullptr ? std::clamp(std::atoi(e), 1, kMaxParts) : kMaxParts;
-    }();
-    return std::clamp(n_tokens / kPartTokens, 1, most);
-}
-
-// the type a layer's activations cross for
-int act_type(const PeerShare::Layer& L) { return L.v70 ? v70::kActType : L.gu_type; }
-
-// the sums of `n` tokens as they cross: FP32, FP16 rows with a power of two each, or 10 bits a value
-bool packed(const PeerShare::Dims& d) { return d.sums16 || d.sums10; }
-size_t sums_bytes(const PeerShare::Dims& d, int n) {
-    return (size_t) n * (d.sums10 ? kernels::b10_row_bytes(d.n_embd) : (size_t) d.n_embd * (d.sums16 ? 2 : 4) + (d.sums16 ? 4 : 0));
-}
-void pack_sums(const PeerShare::Dims& d, const float* acc, void* out, int n, void* s) {
-    if (d.sums10) kernels::rows_to_b10(acc, out, n, d.n_embd, s);
-    else kernels::rows_to_f16_scaled(acc, (uint16_t*) out, (float*) ((uint8_t*) out + (size_t) n * (size_t) d.n_embd * 2), n, d.n_embd, s);
-}
-void unpack_sums(const PeerShare::Dims& d, float* dst, const void* src, int n, void* s, int max_blocks) {
-    if (d.sums10) kernels::rows_from_b10_mapped(dst, src, n, d.n_embd, s, max_blocks);
-    else
-        kernels::rows_from_f16_scaled_mapped(dst, src, (const float*) ((const uint8_t*) src + (size_t) n * (size_t) d.n_embd * 2), n, d.n_embd,
-                                             s, max_blocks);
-}
+using namespace peer_parts;
 
 int64_t max_launches(const PeerShare::Dims& d) {
     // a launch closes at its rows, at its experts, or splits an expert: at most one launch more per expert
@@ -229,10 +194,15 @@ struct PeerShare::Impl {
         const size_t kb = (size_t) mmq::q8_blocks(d.n_embd);
         return (mmq::q8_bytes(1, d.n_embd) - mmq::q8_bytes(0, d.n_embd)) / kb * (size_t) n;
     }
+    // Where part k of `parts` of those n rows starts in hxq and act_dev: some block columns each, or some rows of fp16.
+    size_t part_at(int n, int k, int parts) const {
+        return d.f16 ? f16_part(d, n, k, parts) : (size_t) mmq::q8_blocks(d.n_embd) * (size_t) k / (size_t) parts * column_bytes(n);
+    }
     // A layer's activations x [n][n_embd] in q8_1 into mapped host memory, on s_main, ev_xq behind them. (Lapilli) Rows that fit dxq
     // have the same layout there: they leave some columns at a time, each part with its event. Returns how many parts (1: whole).
     int x_out(const float* x, int n, int type, cudaError_t& e) {
         const auto take = [&](cudaError_t r) { if (e == cudaSuccess) e = r; };
+        if (d.f16) return f16_out(d, x, n, dxq, hxq, ev_x_part, ev_xq, s_main, e);
         const size_t kb = (size_t) mmq::q8_blocks(d.n_embd), col = column_bytes(n), bb = col / (size_t) n;
         const int parts = n <= kQuantRows ? link_parts(n) : 1;
         for (int64_t r0 = 0; r0 < n; r0 += kQuantRows) {
@@ -244,7 +214,7 @@ struct PeerShare::Impl {
                                    cudaMemcpyDeviceToHost, s_main));
         }
         for (int k = 0; parts > 1 && k < parts; ++k) {
-            const size_t a = kb * (size_t) k / (size_t) parts * col, z = kb * (size_t) (k + 1) / (size_t) parts * col;
+            const size_t a = part_at(n, k, parts), z = part_at(n, k + 1, parts);
             take(cudaMemcpyAsync((uint8_t*) hxq + a, (const uint8_t*) dxq + a, z - a, cudaMemcpyDeviceToHost, s_main));
             take(cudaEventRecord(ev_x_part[k], s_main));
         }
@@ -255,9 +225,8 @@ struct PeerShare::Impl {
     }
     // Those n rows from the host into act_dev, each part once it is there. Issued by the second card's thread.
     void x_in(int n, int parts, cudaStream_t s) {
-        const size_t kb = (size_t) mmq::q8_blocks(d.n_embd), col = column_bytes(n);
         for (int k = 0; k < parts; ++k) {
-            const size_t a = kb * (size_t) k / (size_t) parts * col, z = kb * (size_t) (k + 1) / (size_t) parts * col;
+            const size_t a = part_at(n, k, parts), z = part_at(n, k + 1, parts);
             note_err(cudaStreamWaitEvent(s, parts > 1 ? ev_x_part[k] : ev_xq, 0));
             note_err(cudaMemcpyAsync((uint8_t*) act_dev + a, (const uint8_t*) hxq + a, z - a, cudaMemcpyHostToDevice, s));
         }
@@ -316,6 +285,7 @@ struct PeerShare::Impl {
             g.gu_type = L.gu_type;
             g.up_type = L.up_type;
             g.d_type = L.d_type;
+            g.relu2_cap = L.relu2_cap;
             g.embd = (int) d.n_embd;
             g.ff = (int) d.n_ff;
             g.up_at = L.v70_up;
@@ -323,7 +293,7 @@ struct PeerShare::Impl {
             g.tail_at = L.v70_factors;
             for (int q = 0; q < l.n; ++q) g.add(l.blobs[q].first, l.bounds_host[q], l.bounds_host[q + 1] - l.bounds_host[q]);
             cudaStreamWaitEvent(ps, ev_out[b], 0);   // the last rows out of this buffer have left
-            v70::experts(g, x16, l.tok, (uint16_t*) h, l.out, ps);
+            v70::experts(g, d.f16 ? (const uint16_t*) act_dev : x16, l.tok, (uint16_t*) h, l.out, ps);
             return;
         }
         mmq::gather_q8(l.act, l.n_tokens, l.tok, xq[b], l.rows, d.n_embd, ps);
@@ -454,11 +424,11 @@ static void layout(const PeerShare::Dims& d, Peer&& peer, Host&& host) {
         if (!d.combine) host((size_t) R * (size_t) d.n_embd * 4);    // hrows
     }
     peer(d.v70 ? 256 : (size_t) R * (size_t) d.n_ff * 2 * 4);        // gu
-    peer((size_t) R * (size_t) d.n_ff * 4);                          // h
+    peer((size_t) R * hidden_row(d));                                // h
     peer(d.v70 ? 256 : mmq::q8_bytes(R, d.n_ff));                    // hq
     peer((size_t) R * 4);                                            // ident
     peer(d.act_bytes);                                               // act_dev
-    peer((size_t) d.max_tokens * (size_t) d.n_embd * 2);             // x16
+    peer(d.f16 ? 256 : (size_t) d.max_tokens * (size_t) d.n_embd * 2);   // x16
     if (d.combine) {
         peer((size_t) d.max_tokens * (size_t) d.n_embd * 4);         // acc
         peer((size_t) d.max_rows * 4);                               // w_dev
@@ -493,7 +463,7 @@ uint64_t PeerShare::peer_bytes(const Dims& d) {
 }
 
 uint64_t PeerShare::main_bytes(const Dims& d) {
-    return core::cuda_malloc_bytes(mmq::q8_bytes(kQuantRows, d.n_embd));
+    return core::cuda_malloc_bytes(outgoing_bytes(d));
 }
 
 uint64_t PeerShare::host_bytes(const Dims& d) {
@@ -511,6 +481,7 @@ bool PeerShare::open(int main_device, int peer_device, const Dims& d, std::strin
         err = "peer share: pieces need the sums in FP16 or in 10 bits, a launch's rows summed in one kernel";
         return false;
     }
+    if (!f16_fits(d, err)) return false;
     auto m = std::make_unique<Impl>();
     m->d = d;
     if (d.combine) {
@@ -601,7 +572,7 @@ bool PeerShare::open(int main_device, int peer_device, const Dims& d, std::strin
             for (Impl::PieceSet& q : m->piece_set)
                 for (cudaEvent_t* e : {&q.x_out, &q.sums_read})
                     ok = ok && cudaEventCreateWithFlags(e, cudaEventDisableTiming) == cudaSuccess;
-        ok = ok && cudaMalloc(&m->dxq, mmq::q8_bytes(kQuantRows, d.n_embd)) == cudaSuccess;
+        ok = ok && cudaMalloc(&m->dxq, outgoing_bytes(d)) == cudaSuccess;
         layout(d, [](size_t) {}, [&](size_t b) {
             void* p = nullptr;
             if (ok && cudaHostAlloc(&p, b, cudaHostAllocPortable | cudaHostAllocMapped) == cudaSuccess)
@@ -671,7 +642,7 @@ bool PeerShare::run(const Layer& L, const float* x, int n_tokens, const std::vec
         return run_pieces(L, x, n_tokens, experts, dst, main_stream, err);
     if (!m.settle(false, err)) return false;
     if ((!L.stage && !L.v70 && (L.blob_bytes > L.stride || L.stride * (size_t) d.launch_experts > d.group_bytes)) ||
-        n_tokens > d.max_tokens) {
+        n_tokens > d.max_tokens || (d.f16 && !L.v70)) {
         err = "peer share: a layer does not fit the share's buffers";
         return false;
     }
@@ -811,7 +782,7 @@ bool PeerShare::run(const Layer& L, const float* x, int n_tokens, const std::vec
             }
             if (act_copy && !sent) m.x_in(n_tokens, x_parts, ps);   // the layer's activations, then gathered on the card (unless already sent)
             else m.note_err(cudaStreamWaitEvent(ps, m.ev_xq, 0));
-            if (L.v70) v70::activations(m.act_dev, n_tokens, d.n_embd, m.x16, ps);
+            if (L.v70 && !d.f16) v70::activations(m.act_dev, n_tokens, d.n_embd, m.x16, ps);
         }
         // each launch's tokens and their rows in expert order (CSR), copied once for the layer
         std::vector<std::pair<int32_t, int32_t>> csr_of;   // per launch, in issue order: its first token entry and how many
@@ -917,8 +888,8 @@ bool PeerShare::run(const Layer& L, const float* x, int n_tokens, const std::vec
             cudaEventRecord(m.ev_acc, ps);
             m.note_err(cudaStreamWaitEvent(so, m.ev_acc, 0));
             m.note_err(cudaStreamWaitEvent(so, m.ev_hacc_free, 0));   // the main card has read the previous sums
-            // (Lapilli) whole rows of 10 bits a value: in parts (link_parts), one read while the next ones cross
-            const int parts = d.sums10 ? link_parts(n_tokens) : 1;
+            // (Lapilli) whole rows of 10 bits a value: in parts (link_parts), one read while the next ones cross; and FP32 rows with Dims::f16
+            const int parts = d.sums10 || (d.f16 && !packed(d)) ? link_parts(n_tokens) : 1;
             for (int k = 0; k < parts; ++k) {
                 const int a = (int) ((int64_t) n_tokens * k / parts), n = (int) ((int64_t) n_tokens * (k + 1) / parts) - a;
                 const size_t at = k > 0 ? sums_bytes(d, a) : 0;
@@ -933,7 +904,7 @@ bool PeerShare::run(const Layer& L, const float* x, int n_tokens, const std::vec
                 m.note_err(cudaStreamWaitEvent(mr, m.ev_sums_part[k], 0));
                 float* const to = dst + (size_t) a * (size_t) d.n_embd;
                 if (packed(d)) unpack_sums(d, to, (const uint8_t*) m.hacc + at, n, mr, blocks);
-                else kernels::copy_from_mapped(to, m.hacc, (int64_t) n * d.n_embd, mr);
+                else kernels::copy_from_mapped(to, m.hacc + at / 4, (int64_t) n * d.n_embd, mr);
             }
             const core::OnDevice om(m.main);
             m.note_err(cudaEventRecord(m.ev_hacc_free, mr));

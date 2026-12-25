@@ -4,7 +4,8 @@
 // sum, three or four float operations for 32 products. A V100 has no integer tensor cores, and with those operations its fp16
 // ones stay near a third of their speed. Here the weights leave their blocks as fp16 on the way to the product (read in
 // place, nothing is copied or kept), so a whole row of K is one chain of fp16 products into an fp32 sum, as in a dense GEMM.
-// The activations are the fp16 values of the q8_1 rows MMQ multiplies, so a card that gets q8_1 rows computes the same.
+// The activations are the fp16 values of the q8_1 rows MMQ multiplies, so a card that gets q8_1 rows computes the same; or a model's
+// rows rounded to fp16 and nothing more (rows_f16).
 //
 // A row's output depends on its own activations and on its expert, not on the rows beside it, the launch, the tile or the
 // card: every value is one chain over k, in order, from zero.
@@ -48,6 +49,8 @@ bool supported_gateless(int up_type, int d_type, int embd, int ff, float relu2_c
 constexpr int kActType = 12;   // GGML_TYPE_Q4_K: a scale in fp16 every 32 values
 /// Those rows ([rows, cols], mmq::quantize's layout, all of them) as the fp16 values they stand for.
 void activations(const void* q8, int64_t rows, int64_t cols, uint16_t* out, void* stream);
+/// Or n fp32 values as they are, each its kernels::f16_row (f16_bits.hpp).
+void rows_f16(const float* x, uint16_t* h, int64_t n, void* stream);
 
 /// For the rows of `g`: h = silu(gate x) * (up x), or up's squared ReLU alone, then out[row] = down h (fp32, [row, embd]).
 /// `x`: the chunk's activations [token, embd] (above); `src`: a row's token; `h`: scratch, [rows of the group, ff] fp16.

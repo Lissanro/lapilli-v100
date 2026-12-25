@@ -703,7 +703,9 @@ int main() {
     }
     // (Lapilli, V100) a tier told to keep its homes (TierAsk::keep_homes), over the figures of Mistral 5 Nano on two 32 GiB cards
     // without virtual memory: 28 layers of 512 experts of 3,264 KiB, a start at 32K, 262K and 1M tokens. However much RAM there
-    // is, every expert is homed on a card, the RAM holds none, and the main card opens no slot more: nothing is left to copy
+    // is, every expert is homed on a card, the RAM holds none, and the main card opens no slot more: nothing is left to copy.
+    // Each card computes the experts it holds: no staging of the others beside the homes, and on the second card the buffers of
+    // its share of a prompt chunk before its slots (214 MiB)
     {
         std::vector<CardRoom> rooms;
         const GpuCards gc = gpu_cards(basalt::program::GpuMode::Peer, {31.2, 31.2}, rooms);
@@ -712,7 +714,7 @@ int main() {
         t.n_expert = 512;
         t.top_k = 10;
         t.modules = 256 * kMiB;
-        t.per_off = 2 * 3264 * 1024;
+        t.per_off = 0;
         t.vram_floor = 512 * kMiB;
         t.ram_reserve = 4 * kGiB;
         t.host_total = 96 * kGiB;
@@ -720,7 +722,7 @@ int main() {
         TierPeers peers;
         peers.cards = &gc;
         peers.rooms = rooms;
-        peers.keep = 200 * kMiB;
+        peers.keep = (200 + 214) * kMiB;
         peers.reserve = 600 * kMiB;
         CardMemory c;
         c.weights = 4309 * kMiB;
@@ -736,21 +738,27 @@ int main() {
             settle(p);
             return p;
         };
-        for (const auto& [need, room] : {std::pair<uint64_t, int>{675, 243}, {1867, 229}, {5951, 179}}) {
+        for (const auto& [need, room] : {std::pair<uint64_t, int>{675, 262}, {1867, 249}, {5951, 203}}) {
             const MemoryPlan p = plan(need, 31.2, true);
             CHECK(p.why.empty() && p.cards.size() == 2);
-            CHECK(p.cards[0].experts == 28 * 163 && p.cards[0].experts_full == 28 * 163 && p.cards[1].experts == 28 * 349);
+            CHECK(p.cards[0].experts == 28 * 166 && p.cards[0].experts_full == 28 * 166 && p.cards[1].experts == 28 * 346);
             CHECK(p.host.experts == 0 && p.host.expert_bytes == 0 && p.verdict == "fits");
             t.free = c.free - c.weights;
             CHECK(plan_tier(t).room == room);   // the homes the main card has room for
             // the other models' answer to the same figures: the RAM has room for every expert, so the main card holds copies
             const MemoryPlan q = plan(need, 31.2, false);
-            CHECK(q.why.empty() && q.cards[0].experts > 28 * 163 && q.host.expert_bytes > 0);
+            CHECK(q.why.empty() && q.cards[0].experts > 28 * 166 && q.host.expert_bytes > 0);
         }
-        // two 16 GiB cards: 49 homes and 168, the 295 others in RAM, and the extra slots a start opens for copies of those
+        // two 16 GiB cards: 82 homes and 166, the 264 others in RAM, and no room for a slot more
         const MemoryPlan p = plan(675, 15.5, true);
-        CHECK(p.why.empty() && p.cards[1].experts == 28 * 168 && p.cards[0].experts == 28 * (49 + 33) && p.verdict == "ram");
-        CHECK(p.host.expert_bytes == (uint64_t) 295 * 28 * 3264 * 1024);
+        CHECK(p.why.empty() && p.cards[1].experts == 28 * 166 && p.cards[0].experts == 28 * 82 && p.verdict == "ram");
+        CHECK(p.host.expert_bytes == (uint64_t) 264 * 28 * 3264 * 1024);
+        // with a staging kept for each expert off the main card (a model that copies them in), fewer homes, and the slots a
+        // start opens beside them for copies of the RAM's experts
+        t.per_off = 2 * 3264 * 1024;
+        const MemoryPlan k = plan(675, 15.5, true);
+        CHECK(k.why.empty() && k.cards[1].experts == 28 * 166 && k.cards[0].experts == 28 * (49 + 33));
+        CHECK(k.host.expert_bytes == (uint64_t) 297 * 28 * 3264 * 1024);
     }
     // the KV floor (--kv-pool): "on" backs what the start backs; "full" the slots' whole contexts; N tokens whole conversations
     // and the rest in one; a floor the card cannot hold is refused as the start refuses it, with the count that fits

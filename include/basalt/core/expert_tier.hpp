@@ -156,6 +156,9 @@ struct ExpertTierSpec {
     /// (Lapilli) the second card's prompt share sends one row per token, the sum of its rows times their weights
     /// (prefill::PeerShare::Dims::combine), not one row per (token, expert) pair; `share_sums16`: as FP16 rows
     bool share_combine = false, share_sums16 = false;
+    /// (Lapilli, V100) that share on Volta's own kernels and from fp16 rows (prefill::PeerShare::Dims::v70, f16): its experts are read in place,
+    /// so nothing is staged, and a launch takes as many as those kernels do. Every card of the model must be a V100
+    bool share_v70 = false;
     /// --route-tail-skip R and --route-prior LAMBDA (basalt/model/route_flags.hpp; 0 = off): the tier keeps the device
     /// table of the experts the GPUs hold that the model's decode windows route with (ExpertTier::publish_held).
     int route_tail_skip = 0;
@@ -258,6 +261,9 @@ public:
     uint64_t fetch_scratch_bytes() const;
     /// The same from a spec, before the tier exists (a model's Reserve, or the tier_reserve a model plans).
     static uint64_t fetch_scratch_bytes(const ExpertTierSpec& s);
+    /// (Lapilli) The buffers of a second card's prompt share, for its dry run too (prefill::PeerShare::peer_bytes). From the spec's experts and
+    /// its `share_` fields only.
+    static prefill::PeerShare::Dims share_dims(const ExpertTierSpec& s);
 
     /// The tier's size is planned once, at the start (`attach`); nothing reads the free VRAM afterwards. A prompt
     /// borrows slots inside that total and gives the same number back.

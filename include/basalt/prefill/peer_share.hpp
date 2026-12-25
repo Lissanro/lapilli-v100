@@ -53,6 +53,9 @@ public:
         int pieces = 1;
         /// (Lapilli, V100) every layer runs with Layer::v70: no staging and no buffers of the MMQ products
         bool v70 = false;
+        /// (Lapilli, V100) With `v70`, the activations cross as fp16 rows (v70::rows_f16, two bytes a value: `act_bytes`), which the products
+        /// read as they came, not in q8_1.  Not with `pieces`
+        bool f16 = false;
     };
     /// Device bytes on each card, and pinned host bytes, `open` takes.
     static uint64_t main_bytes(const Dims& d);
@@ -101,6 +104,7 @@ public:
         bool v70 = false;
         size_t v70_up = 0, v70_down = 0;
         size_t v70_factors = 0;   ///< where the blob holds its {gate, up, down} fp32 factors (0: it has none)
+        float relu2_cap = 0.0f;   ///< > 0: experts without a gate, `gu_type` is up's (v70::Group::relu2_cap)
         /// Optional fused step between the MMQ products: gu [rows][2 n_ff] -> hq (q8_1 for d_type).
         /// When set, replaces `act` + `mmq::quantize`.
         std::function<void(const float* gu, void* hq, const Launch& l, void* stream)> act_quant;

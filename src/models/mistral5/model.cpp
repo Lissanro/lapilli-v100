@@ -92,16 +92,43 @@ uint64_t expert_slot(const std::vector<ExpertLayer>& layers) {
 }
 
 core::ExpertTier::Reserve tier_reserve(const Geometry& g, const Sizing& sizing, int64_t context, uint64_t slot) {
+    return tier_reserve(g, sizing, context, slot, basalt::volta::card());
+}
+
+core::ExpertTier::Reserve tier_reserve(const Geometry& g, const Sizing& sizing, int64_t context, uint64_t slot, bool v100) {
     core::ExpertTier::Reserve res;
     res.copies = sizing.need - sizing.lendable;
     // Prompt buffers for at least an 8K-row chunk and staging for a layer's two-ahead copies of off-card experts.
     res.homes = sizing.need + PromptPath::reserve_bytes(g, context);
-    res.per_off = 2 * slot;
+    res.per_off = v100 ? 0 : 2 * slot;   // (Lapilli) a V100 stages none (sizing.hpp)
     // attach() still needs the full sum for plan_ext(). On reclaim the session is already
     // backed, so a copies-only tier needs just the module allowance above its free floor.
     res.beside_homes = res.homes - kModuleRoom;
     res.modules = kModuleRoom;
     return res;
+}
+
+// (Lapilli, V100) see sizing.hpp
+bool share_prompt(const Geometry& g, const model::GpuCards& gpus, core::ExpertTierSpec& s) {
+    bool v100s = !gpus.cards.empty();
+    for (const model::GpuCards::Card& c : gpus.cards) {   // (asked without making it the current card)
+        int major = 0, minor = 0;
+        v100s = v100s && cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, c.device) == cudaSuccess &&
+                cudaDeviceGetAttribute(&minor, cudaDevAttrComputeCapabilityMinor, c.device) == cudaSuccess && major == 7 && minor < 5;
+    }
+    return share_prompt(g, gpus, v100s, s);
+}
+
+bool share_prompt(const Geometry& g, const model::GpuCards& gpus, bool v100s, core::ExpertTierSpec& s) {
+    if (!v100s || gpus.mode != program::GpuMode::Peer || gpus.cards.size() != 2) return false;
+    s.n_expert = g.n_expert;
+    s.top_k = g.n_used;
+    s.n_embd = g.n_latent;
+    s.n_ff = g.n_ff_exp;
+    s.share_max_tokens = PromptPath::kHomeChunk;   // the chunk the experts' homes leave the main card room for
+    s.share_combine = true;                        // its rows come back summed, one a token, as fp32: 24 MiB a layer cross in 2 ms
+    s.share_v70 = true;
+    return true;
 }
 
 uint64_t vhead_bytes(const Geometry& g, const std::vector<ExpertLayer>& experts, const Sizing& sizing, int64_t context,
@@ -641,6 +668,9 @@ bool Mistral5Model::open_tier(const model::LoadRequest& req, const Sizing& sizin
     // a machine with RAM for every expert would read its long prompts in decode windows. The experts stay homed on the cards
     // however much RAM there is, with the prompt's buffers and staging left free beside them (tier_reserve), as gemma4's do.
     s.keep_homes = !core::vmm::supported();
+    if (share_prompt(g, req.gpus, s))
+        basalt::log::info(s.area.c_str(), "the second card computes its experts' rows of a prompt chunk: %.0f MiB of buffers there",
+                          (double) prefill::PeerShare::peer_bytes(core::ExpertTier::share_dims(s)) / (double) kMiB);
     s.sparse_down = true;
     // The final layer is the drafter. Its weights keep the pack layout.
     if (slots_ == 1 && mtp_ && req.gpus.cards.size() <= 1 && g.n_moe == 28 && layers == g.n_moe + 1 &&
@@ -719,7 +749,7 @@ model::Result Mistral5Model::attach(const model::LoadRequest& req, std::vector<s
     if (tier_->main_card_homes() > 0) {
         int max_off = 0;
         const int layers = (int) pack_.experts.size();
-        for (int l = 0; l < layers; ++l) {
+        for (int l = 0; l < layers && !basalt::volta::card(); ++l) {   // (Lapilli) a V100 stages none, as in tier_reserve
             int off = 0;
             for (int e = 0; e < pack_.geo.n_expert; ++e)
                 off += tier_->locate(l, e).dev == nullptr;

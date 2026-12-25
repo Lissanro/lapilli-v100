@@ -6,6 +6,8 @@
 #include "basalt/core/exact_slots.hpp"
 #include "basalt/core/vmm.hpp"
 #include "basalt/log.hpp"
+#include "basalt/prefill/moe_mmq.hpp"
+#include "basalt/prefill/moe_v70.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -954,5 +956,31 @@ uint64_t ExpertTier::closed_wanted(uint64_t free_bytes) const {
 }
 
 void ExpertTier::set_free_floor(int64_t mib) { free_floor_ = mib < 0 ? start_floor_ : (uint64_t) mib << 20; }
+
+// see expert_tier.hpp
+prefill::PeerShare::Dims ExpertTier::share_dims(const ExpertTierSpec& s) {
+    prefill::PeerShare::Dims d;
+    d.n_embd = s.n_embd;
+    d.n_ff = s.n_ff;
+    d.max_tokens = s.share_max_tokens;
+    d.max_rows = (int64_t) s.share_max_tokens * s.top_k;
+    d.n_expert = s.n_expert;
+    if (s.share_v70) {   // (Lapilli, V100)
+        d.v70 = d.f16 = true;
+        d.launch_experts = prefill::v70::kMaxExperts;
+        // 128 MiB of hidden rows a launch: 16,384 rows of 4,096 values, some 100 experts of a chunk of 8,192 tokens. Its products take 80 and
+        // 15 rounds of the card's multiprocessors: a wider launch would gain little, and its buffers would take the place of experts
+        d.launch_rows = std::min<int64_t>(d.max_rows, (128ll << 20) / (2 * d.n_ff));
+        d.group_bytes = 256;
+        d.act_bytes = (size_t) d.max_tokens * (size_t) d.n_embd * 2;
+    } else {
+        d.group_bytes = (size_t) s.share_stride * (size_t) d.launch_experts;
+        d.act_bytes = prefill::mmq::q8_bytes(d.max_tokens, d.n_embd);
+    }
+    d.combine = s.share_combine;   // (Lapilli) the model asks for one summed row per token
+    d.sums16 = d.combine && s.share_sums16;
+    d.acc_fused = d.combine;
+    return d;
+}
 
 }  // namespace basalt::core

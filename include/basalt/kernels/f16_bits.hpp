@@ -89,6 +89,13 @@ F16_HD inline uint32_t f16_from_bf16_two(uint32_t two) {
     return out;
 }
 
+/// (Lapilli, V100) A value of the rows Volta's fp16 tensor cores multiply, the same on every card: to nearest even, +-65504 past it, and
+/// a zero of its sign below fp16's normal numbers (what an mma makes of a subnormal one is not specified: PTX ISA, mma).  A NaN stays one.
+F16_HD inline uint16_t f16_row(float v) {
+    const uint32_t h = f16_from_f32(v), mag = h & 0x7FFFu;
+    return (uint16_t) ((h & 0x8000u) | (mag < 0x0400u ? 0u : mag == 0x7C00u ? 0x7BFFu : mag));
+}
+
 /// Exact fp16 bits -> f32.  No rounding, no exceptions: every one of the 65,536 inputs maps to a value f32
 /// represents exactly, including the subnormals (which is why the `ex == 0` case cannot be skipped).
 F16_HD inline float f32_from_f16(uint16_t h) {

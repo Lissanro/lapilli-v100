@@ -16,6 +16,7 @@
 #include "basalt/platform/memory.hpp"
 #include "basalt/program/flag_rules.hpp"
 #include "models/mistral5/session_internal.hpp"
+#include "models/mistral5/sizing.hpp"
 
 #include <algorithm>
 
@@ -446,6 +447,14 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
     }
     const uint64_t phys = platform::total_physical_memory();
     t.host_total = hm.capacity(phys).shared_room(true);
+    // (Lapilli, V100) the second card's share of a prompt chunk: its buffers come before that card's slots, as in open_tier
+    core::ExpertTierSpec share;
+    uint64_t shared = 0;
+    if (share_prompt(g, req.gpus, share)) {
+        const prefill::PeerShare::Dims d = core::ExpertTier::share_dims(share);
+        shared = prefill::PeerShare::peer_bytes(d);
+        p.host.pinned += prefill::PeerShare::host_bytes(d);
+    }
     t.host_buffers = p.host.pinned;
     t.ram_reserve = platform::ram_reserve();
     t.v100 = volta::card();
@@ -453,7 +462,7 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
     peers.cards = &req.gpus;
     peers.rooms = ask.cards;
     core::PeerExperts::set_capacity((sz.batch_rows ? sz.batch_rows : sz.verify_rows) * g.n_used);   // a second card takes a whole window's pairs in one launch
-    peers.keep = core::PeerExperts::device_overhead_bytes(g.n_latent, g.n_ff_exp) + kContextBytes;
+    peers.keep = core::PeerExperts::device_overhead_bytes(g.n_latent, g.n_ff_exp) + kContextBytes + shared;
     peers.reserve = (uint64_t) req.peer_reserve_mib << 20;
     for (size_t i = 0; i < req.peer_reserves_mib.size(); ++i) peers.reserves.push_back((uint64_t) std::max(req.peer_reserves_mib[i], 0) << 20);
     c.runtime = kContextBytes;
