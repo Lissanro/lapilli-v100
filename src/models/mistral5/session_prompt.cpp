@@ -4,11 +4,13 @@
 #include "basalt/core/device_copy.hpp"
 #include "basalt/core/expert_tier.hpp"
 #include "basalt/core/gpu_mem_info.hpp"
+#include "basalt/kernels/volta_card.hpp"
 #include "models/mistral5/experts.hpp"
 #include "models/mistral5/pass_plan.hpp"
 #include "models/mistral5/prompt.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <cstring>
 
 namespace basalt::models::mistral5 {
@@ -114,8 +116,10 @@ bool Session::prompt_end(std::string& err) { return m_.tp2() ? tp_prompt_->end(e
 
 // The rows from which a read runs as a chunk rather than windows: a chunk copies in every expert the card lacks (about
 // a second when most are off it, the time of some 300 rows in windows), so with experts off the card from kCopiedFrom.
+// (Lapilli) A V100 reads every prompt in windows: a chunk's kernels need FP8 tensor cores and cp.async.
 int Session::chunk_from() const {
     constexpr int kCopiedFrom = 320;
+    if (basalt::volta::card()) return INT_MAX;
     return m_.experts_off() ? kCopiedFrom : 2 * kRows;
 }
 

@@ -13,6 +13,7 @@
 #include "basalt/kernels/row_norm.hpp"
 #include "basalt/kernels/sampler.hpp"
 #include "basalt/kernels/sampler_compact.hpp"
+#include "basalt/kernels/volta_card.hpp"
 #include "models/mistral5/experts.hpp"
 #include "models/mistral5/prompt.hpp"
 #include "models/mistral5/residency.hpp"
@@ -117,6 +118,10 @@ void Session::mx8(Work& w, const Mx8& m, const float* x, int rows, float* y) {
         return;
     }
     if (x) bk::native_quantize_q8_1(x, w.xq, (int) m.K, rows, stream_);
+    if (basalt::volta::card()) {   // (Lapilli) no 16 x 8 x 16 tensor-core products: FP32 ones, a row's the same whatever the rows beside it
+        bk::iq_mmvq(46, m.w, w.xq, y, (int) m.K, (int) m.rows, rows, stream_);
+        return;
+    }
     if (rows == 32 && bk::native_mxfp8_full32(m.w, w.xq, y, (int) m.K, (int) m.rows, m.paired, w.scores,
                                               (size_t) w.score_cap * sizeof(float), stream_))
         return;
@@ -385,7 +390,7 @@ void Session::glu(Work& w, float* h, int64_t n) {
 }
 
 void Session::window_mlp(Work& w, const Mx8& up, const Mx8& down, int rows, bool xq) {
-    if (!up.paired && rows <= 16 && up.K % 128 == 0 && up.rows % 16 == 0) {
+    if (!basalt::volta::card() && !up.paired && rows <= 16 && up.K % 128 == 0 && up.rows % 16 == 0) {   // (Lapilli) a V100: the three steps below
         if (!xq) bk::native_quantize_q8_1(w.xf, w.xq, (int) up.K, rows, stream_);
         bk::native_mxfp8_mmvq_relu2_q8_1(up.w, w.xq, w.ffh, (int) up.K, (int) up.rows, rows, g_.clamp, stream_);
         if (down.paired) bk::native_mxfp8_paired_mmvq(down.w, w.ffh, w.upd, (int) down.K, rows, stream_);

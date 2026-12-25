@@ -1,7 +1,9 @@
 // Mistral 5 adapter: registers the architecture, validates and describes the file from its `mistral5.*` metadata, and
 // loads the pack into a Mistral5Model.
 #include "basalt/artifact/gguf_reader.hpp"
+#include "basalt/core/cuda_cc.hpp"   // (Lapilli) kCudaCC
 #include "basalt/kernels/window_segs.hpp"
+#include "basalt/log.hpp"
 #include "basalt/model/flag_table.hpp"
 #include "basalt/model/flags.hpp"
 #include "basalt/program/options.hpp"
@@ -89,6 +91,15 @@ public:
     }
     std::optional<int> finish_flags(program::CommonOptions& o) const override {
         if (const auto code = model::check_kv(kv_formats(), o.kv, "basalt mistral5")) return code;
+        // (Lapilli) the MTP block's draws have no V100 kernels yet: no drafts there, and a clear refusal rather than a stop
+        if (basalt::core::kCudaCC == 70) {
+            if (o.spec_given && o.spec != 0) {
+                basalt::log::error("basalt mistral5", "--spec %d: this model does not draft on a V100 yet: use --spec 0 (the default there)", o.spec);
+                return 2;
+            }
+            o.spec = 0;
+            return std::nullopt;
+        }
         // the MTP block drafts its depth of tokens after the anchor unless --spec caps it
         if (!o.spec_given) o.spec = 4;
         return std::nullopt;

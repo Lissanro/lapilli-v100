@@ -11,6 +11,7 @@
 #include "basalt/kernels/expert_plan.hpp"
 #include "basalt/kernels/iq_kernels.hpp"
 #include "basalt/kernels/router.hpp"
+#include "basalt/kernels/volta_card.hpp"
 #include "basalt/log.hpp"
 #include "basalt/prefill/moe_mxfp8.hpp"
 #include "basalt/prefill/mx8_dense.hpp"
@@ -818,6 +819,7 @@ bool PromptPath::prepare_idx_panels(const SdsaCache& c, int64_t pos_end, const f
                                     uint32_t*& k_panels, float*& q_panels, cudaStream_t st) {
     k_panels = nullptr;
     q_panels = nullptr;
+    if (basalt::volta::card()) return false;   // (Lapilli) panels are for FP8 tensor cores: idx_scores takes every row there
     const Geometry& g = m_.geo();
     const int n_panel = (rows / 32) * 32;
     if (!began_ || heads != 4 || g.idx_dim != kIdxDim || n_panel <= 0 || pos_end <= g.top_k || pos_end > INT32_MAX)

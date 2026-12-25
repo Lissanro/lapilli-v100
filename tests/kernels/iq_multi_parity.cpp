@@ -80,10 +80,11 @@ const char* name_of(int t) {
         case 13: return "Q5_K";
         case 7: return "Q5_1";
         case 8: return "Q8_0";
+        case 46: return "MXFP8";
         default: return "?";
     }
 }
-int block_values(int t) { return t == 20 || t == 7 || t == 8 || t == 39 ? 32 : t == 42 || t == 40 ? 64 : 256; }
+int block_values(int t) { return t == 20 || t == 7 || t == 8 || t == 39 ? 32 : t == 42 || t == 40 ? 64 : t == 46 ? 128 : 256; }
 // A UE4M3 sub-block scale byte.  Profile 0: exponent 1..4 (small blocks).  Profile 1: exponent 6..14, block values in
 // the hundreds as the packs' are (their tails are 1e-5..1e-4).  Profile 2: profile 1 with the odd bytes mixed in: 0x7F
 // (the NaN code, decoded as 0), the sign bit set (ignored), zero and subnormals.
@@ -125,6 +126,11 @@ std::vector<uint8_t> random_rows(int t, int64_t rows, int64_t n, std::mt19937& r
     for (size_t o = 0; o < w.size(); o += bs) {
         if (t == 39) {
             w[o] = (uint8_t) (118 + rng() % 6);   // MXFP4: an E8M0 scale byte, 2^-10 .. 2^-5 like the packs'
+        } else if (t == 46) {
+            // MXFP8: four UE8M0 scale bytes, 2^-14 .. 2^-7, then E4M3 codes without its NaNs, 0x7F and 0xFF (no pack has any)
+            for (int j = 0; j < 4; ++j) w[o + j] = (uint8_t) (113 + rng() % 8);
+            for (size_t j = 4; j < bs; ++j)
+                if ((w[o + j] & 0x7F) == 0x7F) w[o + j] ^= 0x01;
         } else if (t == 40) {
             // NVFP4: four UE4M3 sub-block scales (profiles in nvfp4_scale_byte)
             const int prof = g_nv_profile >= 0 ? g_nv_profile : (int) (rng() % 3);
@@ -912,7 +918,7 @@ int main(int argc, char** argv) {
     cudaStream_t s;
     ck(cudaStreamCreate(&s), "stream");
     std::mt19937 rng(18);
-    for (int t : {16, 17, 18, 20, 21, 22, 23, 29, 42, 39, 40, 12, 13, 7, 8}) {
+    for (int t : {16, 17, 18, 20, 21, 22, 23, 29, 42, 39, 40, 12, 13, 7, 8, 46}) {
         check_mmvq(t, 2560, 67, s, rng);   // the model's n_embd; 67 rows: a partial block of 4 rows
         check_mmvq(t, 1024, 5, s, rng);
     }
