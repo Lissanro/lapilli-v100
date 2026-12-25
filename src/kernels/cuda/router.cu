@@ -727,8 +727,7 @@ void router_logits_impl(const float* x, const W* gate, int n_tokens, const Route
     constexpr int kXregBigMinTok = 4096;  // from which the 16-token blocks still fill the card (a block takes all experts)
     const bool xreg3 = a.n_embd == 4 * 3 * kLogitThreads;
     const bool xreg5 = a.n_embd == 4 * 5 * kLogitThreads;
-    // (Lapilli, V100) Basalt 0.11.0's launches of a 3072-wide gate (Hy4-flash, Mistral 5): the same bits, not timed on a V100, which
-    // keeps the launches it had
+    // (Lapilli, V100) Basalt 0.11.0's launches of a 3072-wide gate: the same bits, not timed on a V100, which keeps the launches it had
     const bool new_3072 = xreg3 && !basalt::volta::card();
     const bool rows2_2304 = n_tokens >= 2 && a.n_embd == 2304 && a.n_expert % 2 == 0;
     for (int t0 = 0; t0 < n_tokens; t0 += kLaunchTok) {
