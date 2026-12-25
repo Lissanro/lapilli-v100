@@ -727,6 +727,9 @@ void router_logits_impl(const float* x, const W* gate, int n_tokens, const Route
     constexpr int kXregBigMinTok = 4096;  // from which the 16-token blocks still fill the card (a block takes all experts)
     const bool xreg3 = a.n_embd == 4 * 3 * kLogitThreads;
     const bool xreg5 = a.n_embd == 4 * 5 * kLogitThreads;
+    // (Lapilli, V100) Basalt 0.11.0's launches of a 3072-wide gate (Hy4-flash, Mistral 5): the same bits, not timed on a V100, which
+    // keeps the launches it had
+    const bool new_3072 = xreg3 && !basalt::volta::card();
     const bool rows2_2304 = n_tokens >= 2 && a.n_embd == 2304 && a.n_expert % 2 == 0;
     for (int t0 = 0; t0 < n_tokens; t0 += kLaunchTok) {
         const int nt = n_tokens - t0 < kLaunchTok ? n_tokens - t0 : kLaunchTok;
@@ -735,7 +738,7 @@ void router_logits_impl(const float* x, const W* gate, int n_tokens, const Route
             const int e_per_block = (a.n_expert + blocks_e - 1) / blocks_e;
             const int gx = (a.n_expert + e_per_block - 1) / e_per_block;
             const dim3 grid(gx, (nt + kXregTok - 1) / kXregTok);
-            if (xreg3 && nt >= kXregBigMinTok) {
+            if (new_3072 && nt >= kXregBigMinTok) {
                 router_logits_xreg_kernel<W, 3, kXregBigTok><<<dim3(1, (nt + kXregBigTok - 1) / kXregBigTok), kLogitThreads, 0, st>>>(
                     x + (size_t) t0 * a.n_embd, gate, a.n_embd, a.n_expert, nt, a.n_expert, logits + (size_t) t0 * a.n_expert);
                 continue;
@@ -751,12 +754,12 @@ void router_logits_impl(const float* x, const W* gate, int n_tokens, const Route
             continue;
         }
         if constexpr (std::is_same_v<W, uint16_t>) {
-            if (a.n_embd == 3072 && nt >= 2 && a.n_expert % 4 == 0) {
+            if (new_3072 && nt >= 2 && a.n_expert % 4 == 0) {
                 launch_pdl(router_logits_3072_bf16_kernel<4>, dim3(a.n_expert / 4, (nt + kMaxTok - 1) / kMaxTok), dim3(kLogitThreads), 0, st,
                            x + (size_t) t0 * a.n_embd, gate, a.n_expert, nt, logits + (size_t) t0 * a.n_expert);
                 continue;
             }
-            if (a.n_embd == 3072 && nt == 1 && a.n_expert % 2 == 0) {
+            if (new_3072 && nt == 1 && a.n_expert % 2 == 0) {
                 launch_pdl(router_logits_3072_bf16_kernel<2>, dim3(a.n_expert / 2, 1), dim3(kLogitThreads), 0, st,
                            x + (size_t) t0 * a.n_embd, gate, a.n_expert, nt, logits + (size_t) t0 * a.n_expert);
                 continue;
@@ -778,7 +781,7 @@ void router_logits_impl(const float* x, const W* gate, int n_tokens, const Route
         }
         auto kernel = window ? router_logits_kernel<W, 0, true> : router_logits_kernel<W, 0, false>;
         if constexpr (std::is_same_v<W, uint16_t>) {
-            if (xreg3 && !basalt::volta::card()) kernel = router_logits_kernel<W, 3>;   // (Lapilli) a V100 keeps the window's hint
+            if (new_3072) kernel = router_logits_kernel<W, 3>;   // (Lapilli) a V100 keeps the window's hint
         }
         launch_pdl(kernel, dim3(a.n_expert, (nt + kMaxTok - 1) / kMaxTok), dim3(kLogitThreads), 0, st,
                    x + (size_t) t0 * a.n_embd, gate, a.n_embd, a.n_expert, nt, logits + (size_t) t0 * a.n_expert);
