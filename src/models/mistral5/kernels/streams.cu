@@ -7,6 +7,8 @@
 
 #include "basalt/kernels/bf16_bits.hpp"
 #include "basalt/kernels/pdl.hpp"
+#include "basalt/kernels/volta_card.hpp"
+#include "basalt/kernels/volta_compat.cuh"   // (Lapilli) BASALT_CLUSTER_*: a V100 compiles the cluster kernel, never launches it
 #include "basalt/prefill/mxfp8_scale.cuh"
 #include "q8_1_put.cuh"
 
@@ -21,7 +23,6 @@ namespace basalt::models::mistral5 {
 namespace {
 
 namespace bk = basalt::kernels;
-namespace cg = cooperative_groups;
 
 constexpr int kSplit = 8;      // blocks a row: a cluster, their norms' sums through each other's shared memory
 constexpr int kThreads = 128;
@@ -111,7 +112,7 @@ __device__ __forceinline__ void step(const StepArgs& a, int r, int slice) {
         ss[1] += __shfl_xor_sync(0xffffffffu, ss[1], o2);
     }
     if ((threadIdx.x & 31) == 0) part[threadIdx.x >> 5] = make_float2(ss[0], ss[1]);
-    cg::cluster_group cl = cg::this_cluster();
+    BASALT_CLUSTER_T cl = BASALT_THIS_CLUSTER();   // (Lapilli) cooperative_groups' from sm_90
     // Every destination must have started before its first remote write. Send this
     // slice to each block once so all its warps can sum the slices locally.
     cl.sync();
@@ -140,7 +141,7 @@ __device__ __forceinline__ void step(const StepArgs& a, int r, int slice) {
 }
 
 template <int Width>
-__global__ void __cluster_dims__(kSplit, 1, 1) __launch_bounds__(kThreads) step_kernel(const StepArgs a) {
+__global__ void BASALT_CLUSTER_DIMS(kSplit, 1, 1) __launch_bounds__(kThreads) step_kernel(const StepArgs a) {   // (Lapilli) the macro
     step<Width>(a, blockIdx.y, blockIdx.x);
 }
 
@@ -281,7 +282,7 @@ void stream_step(float* streams, const float* update, const float* update2, cons
     const bool gdp = n_reads && reads[n_reads - 1].out_bf16;
     if (!gdp && n_reads == 1 && reads[0].out_mx)
         bk::launch_pdl(step_rows_kernel<true>, dim3((unsigned) rows), dim3(kSplit * kThreads), 0, (cudaStream_t) stream, a);
-    else if (gdp || rows >= kStepRowsFrom)   // a block a row, the same sums in the same order
+    else if (gdp || rows >= kStepRowsFrom || basalt::volta::card())   // a block a row, the same sums in the same order (Lapilli: every window of a V100, which has no clusters)
         bk::launch_pdl(step_rows_kernel<false>, dim3((unsigned) rows), dim3(kSplit * kThreads), 0, (cudaStream_t) stream, a);
     else {
         auto kernel = width == 3072 ? step_kernel<3072> : step_kernel<0>;

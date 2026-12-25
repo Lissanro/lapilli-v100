@@ -3,6 +3,8 @@
 // its bits do not depend on the rows beside it.
 #include "basalt/models/mistral5/kernels.hpp"
 #include "basalt/kernels/pdl.hpp"
+#include "basalt/kernels/volta_card.hpp"
+#include "basalt/kernels/volta_never.hpp"
 #include "sdsa_attend.cuh"
 #include "sdsa_attend_tc.cuh"
 #include "sdsa_sampled.cuh"
@@ -155,6 +157,7 @@ __global__ void idx_prepare_kernel(const float* __restrict__ q, const float* __r
     idx_prepare_stage(q, kw, ld_kw, kn, kb, eps, pos, heads, head_scale, idx, cs, qf, qw);
 }
 
+#define asm BASALT_ASM_NEVER_ON_VOLTA   // (Lapilli) FP8 tensor cores and cp.async: a V100 has sdsa_v70.cuh
 __device__ __forceinline__ void mma_e4m3(float (&c)[4], const uint32_t (&a)[4], uint32_t b0, uint32_t b1) {
     constexpr unsigned short z = 0;
     asm volatile("mma.sync.aligned.kind::mxf8f6f4.block_scale.scale_vec::1X.m16n8k32.row.col.f32.e4m3.e4m3.f32.ue8m0 "
@@ -210,6 +213,7 @@ __device__ __forceinline__ void cp_async16(void* dst, const void* src, int bytes
 }
 __device__ __forceinline__ void cp_async_commit() { asm volatile("cp.async.commit_group;\n" ::); }
 __device__ __forceinline__ void cp_async_wait_all() { asm volatile("cp.async.wait_group 0;\n" ::); }
+#undef asm
 
 // Branch-free, div-free tile issue: 16 B cp.async.cg for 16 B-aligned caches (pooled), uniform 4 B cp.async otherwise.
 __device__ __forceinline__ void score_tile_issue(uint8_t (*sb)[kScoreLd], float* sks, const uint8_t* __restrict__ idx, int64_t cs,
@@ -764,6 +768,7 @@ void launch_sdsa_attend(const float* q, int64_t ld_q, const int32_t* pos, const 
     check(Q8 ? "sdsa_attend_q8_1" : "sdsa_attend");
 }
 
+#include "sdsa_v70.cuh"
 }  // namespace
 
 void kv_store(const float* k, const float* v, int64_t ld, const int32_t* pos, int rows, const SdsaCache& c, void* stream) {
@@ -826,7 +831,9 @@ void idx_scores(const float* qf, const float* qw, const int32_t* pos, int rows, 
     if (heads != kIdxHeads) throw std::runtime_error("mistral5 idx_scores: the indexer has 4 heads");
     const cudaStream_t st = (cudaStream_t) stream;
     const int64_t cs = idx_stride(c);
-    if (rows <= 8) {
+    if (basalt::volta::card()) {   // (Lapilli) one kernel for every number of rows
+        idx_scores_v70(qf, qw, pos, rows, top_k, c.idx, cs, max_keys, scores, ld, score_sm_count(), st);
+    } else if (rows <= 8) {
         const dim3 grid((unsigned) ((max_keys + kDecScoreKeys - 1) / kDecScoreKeys),
                         (unsigned) ((rows + kDecScoreRows - 1) / kDecScoreRows));
         bk::launch_pdl(idx_scores_decode_kernel, grid, dim3(kDecScoreWarps * 32), 0, st, qf, qw, pos, rows, top_k, c.idx, cs,
@@ -954,6 +961,7 @@ void sdsa_attend_rows(const float* q, int64_t ld_q, const int32_t* pos, const in
     const cudaStream_t st = (cudaStream_t) stream;
     const int64_t cs = kv_stride(c);
     const bool h8 = heads <= 8;
+    if (basalt::volta::card()) return attend_rows_v70(q, ld_q, pos, sel, rows, heads, top_k, scale, c, cs, out, st);   // (Lapilli)
     switch (c.fmt) {
         case KvFmt::Fp8:
             if (h8) launch_attend_rows_tc<KvFmt::Fp8, 8>(q, ld_q, pos, sel, rows, heads, top_k, scale, c.kv, cs, out, st);

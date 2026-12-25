@@ -2,6 +2,7 @@
 // block-scaled FP8 sliced-AR stream_step_fp8_halves and rms_norm_fp8_halves_kshard).
 #include "basalt/models/mistral5/kernels.hpp"
 #include "basalt/kernels/pdl.hpp"
+#include "basalt/kernels/volta_never.hpp"
 #include "models/mistral5/kernels/prefill_tp2_ops.hpp"
 #include "q8_1_put.cuh"
 
@@ -15,6 +16,8 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+
+#define asm BASALT_ASM_NEVER_ON_VOLTA   // (Lapilli) the TMA: the tensor pair's prompt, refused on a V100
 
 namespace basalt::models::mistral5 {
 namespace {

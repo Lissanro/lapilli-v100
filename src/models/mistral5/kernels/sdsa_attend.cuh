@@ -3,6 +3,7 @@
 #pragma once
 
 #include "basalt/kernels/q8_1_fm.cuh"
+#include "basalt/kernels/volta_compat.cuh"   // (Lapilli) ldmatrix and mma.sync, or a V100's equivalents
 #include "basalt/models/mistral5/kernels.hpp"
 #include "kernels/cuda/fp4_cvt.cuh"
 
@@ -31,29 +32,38 @@ __device__ __forceinline__ uint32_t pack_bf16(float lo, float hi) {
     return *reinterpret_cast<const uint32_t*>(&v);
 }
 __device__ __forceinline__ uint32_t smem_u32(const void* p) { return (uint32_t) __cvta_generic_to_shared(p); }
+// (Lapilli) through volta_compat.cuh: the same instructions above Volta, a V100's equivalents of ldmatrix (sm_75) and of the bf16 mma
+// (sm_80, FP32 products there) on it
 __device__ __forceinline__ void ldsm_x2(uint32_t& r0, uint32_t& r1, const void* p) {
-    asm volatile("ldmatrix.sync.aligned.m8n8.x2.shared.b16 {%0,%1}, [%2];\n" : "=r"(r0), "=r"(r1) : "r"(smem_u32(p)));
+    ::basalt::volta::ldmatrix_x2<false>(r0, r1, smem_u32(p));
 }
 __device__ __forceinline__ void ldsm_x2_t(uint32_t& r0, uint32_t& r1, const void* p) {
-    asm volatile("ldmatrix.sync.aligned.m8n8.x2.trans.shared.b16 {%0,%1}, [%2];\n" : "=r"(r0), "=r"(r1) : "r"(smem_u32(p)));
+    ::basalt::volta::ldmatrix_x2<true>(r0, r1, smem_u32(p));
 }
 __device__ __forceinline__ void ldsm_x4(uint32_t (&r)[4], const void* p) {
-    asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0,%1,%2,%3}, [%4];\n"
-                 : "=r"(r[0]), "=r"(r[1]), "=r"(r[2]), "=r"(r[3])
-                 : "r"(smem_u32(p)));
+    ::basalt::volta::ldmatrix_x4<false>(r[0], r[1], r[2], r[3], smem_u32(p));
 }
 __device__ __forceinline__ void mma_bf16(float (&c)[4], const uint32_t (&a)[4], uint32_t b0, uint32_t b1) {
-    asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
-                 : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
-                 : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
+    ::basalt::volta::mma_16816_f32_bf16(c[0], c[1], c[2], c[3], a[0], a[1], a[2], a[3], b0, b1, c[0], c[1], c[2], c[3]);
 }
 
 __device__ __forceinline__ uint2 e4m3x4_to_bf16x4(uint32_t c4) {
+#ifdef BASALT_VOLTA_ASM
+    // (Lapilli) no E4M3 conversion on a V100: a code's exponent and mantissa under the FP16 exponent are its value times 2^-8, exactly,
+    // subnormals included (kv_store saturates: no code is a NaN), and a value of four significant bits is a bf16 without rounding
+    const uint32_t o4 = c4 >> 8;
+    const uint32_t h02 = ((c4 & 0x00800080u) << 8) | ((c4 & 0x007F007Fu) << 7);
+    const uint32_t h13 = ((o4 & 0x00800080u) << 8) | ((o4 & 0x007F007Fu) << 7);
+    const float2 e = __half22float2(*reinterpret_cast<const __half2*>(&h02)), o = __half22float2(*reinterpret_cast<const __half2*>(&h13));
+    const auto two = [](float lo, float hi) { return __byte_perm(__float_as_uint(256.f * lo), __float_as_uint(256.f * hi), 0x7632); };
+    return make_uint2(two(e.x, o.x), two(e.y, o.y));
+#else
     uint32_t h0, h1;
     ::basalt::kernels::e4m3x4_f16x2(c4, h0, h1);
     const float2 f0 = __half22float2(*reinterpret_cast<const __half2*>(&h0));
     const float2 f1 = __half22float2(*reinterpret_cast<const __half2*>(&h1));
     return make_uint2(pack_bf16(f0.x, f0.y), pack_bf16(f1.x, f1.y));
+#endif
 }
 
 // Each signed code c as the float 2^23 + (c + 128) (its biased byte under the exponent of 2^23), less 2^23 + 128: exact

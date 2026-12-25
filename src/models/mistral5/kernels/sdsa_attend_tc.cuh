@@ -4,6 +4,7 @@
 // half-warp parallel softmax, and in-register 4x4 warp V transpose.
 #pragma once
 
+#include "basalt/kernels/volta_never.hpp"
 #include "basalt/models/mistral5/kernels.hpp"
 
 #include <cuda_fp8.h>
@@ -12,6 +13,8 @@
 #include <atomic>
 #include <cstdint>
 #include <stdexcept>
+
+#define asm BASALT_ASM_NEVER_ON_VOLTA   // (Lapilli) int8 and FP8 tensor cores, cp.async: not launched on a V100
 
 namespace basalt::models::mistral5 {
 namespace {
@@ -769,3 +772,5 @@ inline void launch_attend_rows_tc_only(const float* q, int64_t ld_q, const int32
 
 }  // namespace
 }  // namespace basalt::models::mistral5
+
+#undef asm

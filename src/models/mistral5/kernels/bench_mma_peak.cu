@@ -2,11 +2,15 @@
 // (mma.sync.aligned.kind::mxf8f6f4.block_scale.scale_vec::1X.m16n8k32 ... e4m3.e2m1 ... ue8m0).
 #include "bench_mma_peak.hpp"
 
+#include "basalt/kernels/volta_never.hpp"
+
 #include <cuda_runtime.h>
 
 #include <cstdio>
 #include <stdexcept>
 #include <string>
+
+#define asm BASALT_ASM_NEVER_ON_VOLTA   // (Lapilli) the block-scaled FP8 tensor cores this probe measures: not on a V100
 
 namespace basalt::models::mistral5::mma_peak_detail {
 namespace {

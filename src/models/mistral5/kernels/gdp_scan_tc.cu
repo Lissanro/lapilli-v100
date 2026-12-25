@@ -19,6 +19,7 @@
 //     - SM120 invariant: fence.proxy.async.shared::cta + __syncwarp() before every mbar_arrive(empty).
 #include "basalt/models/mistral5/kernels.hpp"
 #include "basalt/kernels/pdl.hpp"
+#include "basalt/kernels/volta_never.hpp"
 
 #include <cuda_bf16.h>
 #include <cuda_runtime.h>
@@ -28,6 +29,8 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+
+#define asm BASALT_ASM_NEVER_ON_VOLTA   // (Lapilli) bf16 tensor cores and the TMA: only the tensor pair launches it, a V100 has none
 
 namespace basalt::models::mistral5 {
 namespace {
