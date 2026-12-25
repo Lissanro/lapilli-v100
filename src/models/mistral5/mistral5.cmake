@@ -1,6 +1,7 @@
 # src/models/mistral5/mistral5.cmake - the Mistral 5 model: its kernels, its library and its tests.
 add_library(mistral5_kernels STATIC src/models/mistral5/kernels/ops.cu src/models/mistral5/kernels/moe_ring.cu src/models/mistral5/kernels/peer.cu
   src/models/mistral5/kernels/sdsa.cu
+  src/models/mistral5/kernels/prompt_v70.cu
   src/models/mistral5/kernels/streams.cu src/models/mistral5/kernels/vision.cu
   src/models/mistral5/kernels/tp_ops.cu src/models/mistral5/kernels/prefill_tp2_ops.cu
   src/models/mistral5/kernels/gdp_scan_tc.cu)
@@ -52,6 +53,11 @@ if(BUILD_TESTING)
   add_executable(mistral5_vision_test src/models/mistral5/vision_test.cpp)
   target_link_libraries(mistral5_vision_test PRIVATE model_mistral5)
   basalt_cpu_test(NAME mistral5_vision_test COMMAND mistral5_vision_test)
+  add_executable(mistral5_prompt_v70_parity tests/models/mistral5/prompt_v70_parity.cpp)   # (Lapilli, V100) a prompt chunk's small kernels
+  target_include_directories(mistral5_prompt_v70_parity PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_link_libraries(mistral5_prompt_v70_parity PRIVATE mistral5_kernels kernels ${_gpu_runtime_target})
+  basalt_gpu_test(NAME mistral5_prompt_v70_parity COMMAND mistral5_prompt_v70_parity)
+  set_tests_properties(mistral5_prompt_v70_parity PROPERTIES SKIP_RETURN_CODE 77)
   add_executable(mistral5_sizing_test tests/models/mistral5/sizing_test.cpp)   # (Lapilli, V100) the start's memory without a card
   target_link_libraries(mistral5_sizing_test PRIVATE model_mistral5)
   basalt_cpu_test(NAME mistral5_sizing_test COMMAND mistral5_sizing_test)
