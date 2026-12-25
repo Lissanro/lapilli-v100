@@ -6,6 +6,7 @@
 #include "models/mistral5/experts.hpp"
 #include "models/mistral5/prompt.hpp"
 #include "models/mistral5/session_internal.hpp"
+#include "models/mistral5/sizing.hpp"
 
 #include "basalt/core/alloc_granule.hpp"
 #include "basalt/core/expert_tier.hpp"
@@ -15,6 +16,7 @@
 #include "basalt/core/ram_load.hpp"
 #include "basalt/core/start_refusal.hpp"
 #include "basalt/core/tier_policy.hpp"
+#include "basalt/core/vmm.hpp"
 #include "basalt/kernels/elementwise.hpp"
 #include "basalt/kernels/mx_screen.hpp"
 #include "basalt/kernels/mx_vhead.hpp"
@@ -54,6 +56,10 @@ uint64_t mx8_bytes(int64_t rows, int64_t K) { return (uint64_t) rows * (uint64_t
 }  // namespace
 
 Sizing size_start(const Geometry& g, KvFmt kv, bool mtp, int drafts, int64_t context, const model::LoadRequest& req) {
+    return size_start(g, kv, mtp, drafts, context, req, core::vmm::supported());
+}
+
+Sizing size_start(const Geometry& g, KvFmt kv, bool mtp, int drafts, int64_t context, const model::LoadRequest& req, bool vmm) {
     Sizing z;
     z.slots = std::max(1, req.sessions);
     z.batch_rows = z.slots > 1 ? std::max(kRows, model::batch_window_rows(z.slots, drafts + 1, kBatchCap)) : 0;
@@ -61,15 +67,20 @@ Sizing size_start(const Geometry& g, KvFmt kv, bool mtp, int drafts, int64_t con
     if (z.slots == 1 && drafts == kMaxDrafts &&
         (req.gpus.mode == program::GpuMode::One || req.gpus.mode == program::GpuMode::Tensor))
         z.verify_rows = kSoloRows;
-    z.cells = cell_bytes(g, kv, mtp) * (uint64_t) context + (uint64_t) z.slots * (4ull << 20);
+    // (Lapilli, V100) Without virtual memory management core::ElasticArray takes an array whole when it opens: each slot holds the
+    // whole context's cells and its own state from its start. The sessions open after the tier has taken its slots (attach), so
+    // the tier leaves the room of them all, and none of it is lendable.
+    const uint64_t contexts = vmm ? 1 : (uint64_t) z.slots;
+    z.cells = contexts * cell_bytes(g, kv, mtp) * (uint64_t) context + (uint64_t) z.slots * (4ull << 20);
     // Admission and the pool still count the whole context. A single card's automatic copies can use
     // the unbacked tail past the default context. Session::ensure returns segments as the cells map.
-    if (context > kDefaultContext && z.slots == 1 && req.gpus.mode == program::GpuMode::One && req.expert_cache <= 0 &&
+    if (vmm && context > kDefaultContext && z.slots == 1 && req.gpus.mode == program::GpuMode::One && req.expert_cache <= 0 &&
         !req.resident_budget && !req.diag_tier_frozen && req.diag_tier_vram < 0 && req.diag_tier_ram < 0)
         z.lendable = cell_bytes(g, kv, mtp) * (uint64_t) (context - kDefaultContext);
     const uint64_t state = slot_bytes(g, mtp, z.verify_rows);
     z.pool = z.cells + (uint64_t) z.slots * state;
-    z.need = z.cells + core::policy::slot_state_room(state, z.slots, req.diag_tier_frozen) + batch_bytes(g, z.batch_rows, z.verify_rows, context) + kModuleRoom;
+    z.need = z.cells + core::policy::slot_state_room(state, z.slots, req.diag_tier_frozen || !vmm) +
+             batch_bytes(g, z.batch_rows, z.verify_rows, context) + kModuleRoom;
     return z;
 }
 

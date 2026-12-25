@@ -1,0 +1,15 @@
+// src/models/mistral5/sizing.hpp - (Lapilli, V100) size_start (model.hpp) told whether the main card has the driver's virtual memory
+// management, so that a CPU test reads both answers on any machine. The start and its dry run ask the card (core::vmm::supported).
+#pragma once
+
+#include "models/mistral5/model.hpp"
+
+namespace basalt::models::mistral5 {
+
+/// With `vmm`, a slot's cells are backed as its conversation grows: the pool holds one whole context, a tier that learns keeps one
+/// slot's state free, and one card's copies may use the context's unbacked tail (`lendable`). Without (a V100 under Windows), every
+/// slot takes the whole context's cells and its own state when its session opens: `cells`, `pool` and `need` count them all, and
+/// nothing is lendable. The same bytes both ways for one slot, `lendable` aside.
+Sizing size_start(const Geometry& g, KvFmt kv, bool mtp, int drafts, int64_t context, const model::LoadRequest& req, bool vmm);
+
+}  // namespace basalt::models::mistral5
