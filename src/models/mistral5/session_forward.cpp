@@ -5,7 +5,7 @@
 #include "basalt/core/window_sync.hpp"
 #include "basalt/kernels/bf16_gemv.hpp"
 #include "basalt/kernels/expert_plan.hpp"
-#include "basalt/kernels/iq_kernels.hpp"
+#include "basalt/kernels/mx8_v70.hpp"
 #include "basalt/kernels/mx_vhead.hpp"
 #include "basalt/kernels/native_mmvq.hpp"
 #include "basalt/kernels/pdl.hpp"
@@ -118,8 +118,9 @@ void Session::mx8(Work& w, const Mx8& m, const float* x, int rows, float* y) {
         return;
     }
     if (x) bk::native_quantize_q8_1(x, w.xq, (int) m.K, rows, stream_);
-    if (basalt::volta::card()) {   // (Lapilli) no 16 x 8 x 16 tensor-core products: FP32 ones, a row's the same whatever the rows beside it
-        bk::iq_mmvq(46, m.w, w.xq, y, (int) m.K, (int) m.rows, rows, stream_);
+    if (basalt::volta::card()) {   // (Lapilli) no 16 x 8 x 16 tensor-core products: its own, a row's the same whatever the rows beside it
+        if (!m.v70) throw std::runtime_error("mistral5 decode: an MXFP8 matrix is not in a V100's order");
+        bk::mx8_v70::mmvq(m.w, w.xq, y, (int) m.K, (int) m.rows, m.rows, rows, stream_);
         return;
     }
     if (rows == 32 && bk::native_mxfp8_full32(m.w, w.xq, y, (int) m.K, (int) m.rows, m.paired, w.scores,

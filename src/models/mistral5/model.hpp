@@ -44,6 +44,7 @@ struct Mx8 {
     const uint8_t* w = nullptr;
     int64_t rows = 0, K = 0;
     bool paired = false;
+    bool v70 = false;   ///< (Lapilli) in a V100's order (kernels::mx8_v70)
 };
 /// A BF16 matrix [rows][K] on the card.
 struct Bf16 {
@@ -212,6 +213,7 @@ private:
     bool moe(const std::string& b, int layer, core::LoadPlan& reads, int file, MoeWeights& w, std::string& err);
     void* device_buf(uint64_t bytes, int rank = 0);
     bool pack_paired_downs(int rank, std::string& err);
+    bool arrange_v70(std::string& err);   ///< (Lapilli) model_v70.cpp: every MXFP8 matrix in a V100's order, once
     bool draft_vocab(std::string& err);
     bool open_tier(const model::LoadRequest& req, const Sizing& sizing, core::LoadPlan& reads, std::string& err);
 

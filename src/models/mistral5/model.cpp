@@ -20,6 +20,7 @@
 #include "basalt/kernels/mx_vhead.hpp"
 #include "basalt/kernels/iq_kernels.hpp"
 #include "basalt/kernels/native_mmvq.hpp"
+#include "basalt/kernels/volta_card.hpp"
 #include "basalt/prefill/mx8_dense.hpp"
 #include "basalt/log.hpp"
 #include "basalt/model/batch_rows.hpp"
@@ -724,6 +725,8 @@ model::Result Mistral5Model::attach(const model::LoadRequest& req, std::vector<s
         basalt::kernels::mx_vproxy_pack(head_[0].w, (int) pack_.geo.n_embd, head_[0].rows, vproxy_[0], nullptr);
         if (cudaDeviceSynchronize() != cudaSuccess || !zeroed) return {model::Status::Error, "mistral5: the verify head's copy failed"};
     }
+    // (Lapilli) after the copies above, which read the matrices as the pack has them
+    if (basalt::volta::card() && !arrange_v70(err)) return {model::Status::Error, "mistral5: " + err};
     if (!shared_init(err)) return {model::Status::Error, "mistral5: " + err};
     for (int i = 0; i < slots_; ++i) {
         auto s = make_session(*this, err);
