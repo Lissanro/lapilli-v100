@@ -232,7 +232,7 @@ struct Tiers {
             }
     }
     bool give_back(LoanReturn& r, Card& card) {
-        card.reset();
+        if (!r.active()) card.reset();   // a refused second return leaves the card to the first, whose thread already copies
         order_loan_return(lent, use, {});
         std::vector<const uint8_t*> from;
         for (const auto& [e, s] : lent) from.push_back(blob(e));
