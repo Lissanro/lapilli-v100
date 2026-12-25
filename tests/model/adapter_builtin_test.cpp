@@ -251,13 +251,15 @@ int main(int argc, char** argv) {
         std::vector<std::string> supported;
         std::vector<std::string> experimental;
     };
-    // (Lapilli, V100) the Qwen4 has neither the NVFP4 cache nor K8V5 there, the dense models no K8V5 (their adapters and
-    // flags.cpp)
+    // (Lapilli, V100) the Qwen4 has neither the NVFP4 cache nor K8V5 there, the dense models no K8V5, Inkling no NVFP4 cache (their
+    // adapters and flags.cpp)
     const bool v100 = basalt::core::kCudaCC == 70;
     const std::vector<std::string> q4_kv = v100 ? std::vector<std::string>{"fp16", "int8", "k8v4"}
                                                 : std::vector<std::string>{"fp16", "int8", "nvfp4", "k8v4", "k8v5"};
     const std::vector<std::string> dense_kv = v100 ? std::vector<std::string>{"fp16", "int8", "nvfp4"}
                                                    : std::vector<std::string>{"fp16", "int8", "nvfp4", "k8v5"};
+    const std::vector<std::string> ink_kv = v100 ? std::vector<std::string>{"fp16", "fp8", "int8"}
+                                                 : std::vector<std::string>{"fp16", "fp8", "int8", "nvfp4"};
     const std::vector<std::string> k8v5 = v100 ? std::vector<std::string>{} : std::vector<std::string>{"k8v5"};
     const std::vector<KvExpect> kv_expect = {
         {"qwen4exp", q4_kv, k8v5},
@@ -265,7 +267,7 @@ int main(int argc, char** argv) {
         {"qwen35moe", dense_kv, k8v5},
         {"deepseek41", {"fp8", "fp16"}, {}},
         {"hy4flash", {"fp16", "fp8", "f32"}, {}},
-        {"inkling2", {"fp16", "fp8", "int8", "nvfp4"}, {}},
+        {"inkling2", ink_kv, {}},
         {"ernie55", {"fp8", "fp16"}, {}},
         {"gemma4", {"fp16", "fp8"}, {}},
         {"glm5next", {}, {}},

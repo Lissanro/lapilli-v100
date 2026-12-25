@@ -3,6 +3,7 @@
 #include "models/inkling2/adapter.hpp"
 
 #include "basalt/artifact/gguf_reader.hpp"
+#include "basalt/core/cuda_cc.hpp"   // (Lapilli) kCudaCC
 #include "basalt/log.hpp"
 #include "basalt/kernels/window_segs.hpp"
 #include "basalt/model/flag_table.hpp"
@@ -72,9 +73,17 @@ public:
         return true;
     }
 
-    model::KvFormats kv_formats() const override { return {{"fp16"}, {"fp8"}, {"int8"}, {"nvfp4"}}; }
+    // (Lapilli, V100) the NVFP4 cache needs a newer card (InklingModel::plan says why): not listed there, and refused at the start
+    model::KvFormats kv_formats() const override {
+        if (basalt::core::kCudaCC == 70) return {{"fp16"}, {"fp8"}, {"int8"}};
+        return {{"fp16"}, {"fp8"}, {"int8"}, {"nvfp4"}};
+    }
 
     std::optional<int> finish_flags(program::CommonOptions& o) const override {
+        if (basalt::core::kCudaCC == 70 && o.kv == "nvfp4") {   // (Lapilli) why, rather than the bare refusal
+            basalt::log::error("basalt inkling2", "--kv nvfp4 needs a card newer than a V100 (its windows' attention): use fp16 (the default), fp8 or int8");
+            return 2;
+        }
         if (const auto code = model::check_kv(kv_formats(), o.kv, "basalt inkling2")) return code;
         dspark_finish_flags(o);   // DSPARK HOOK
         return std::nullopt;
