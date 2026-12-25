@@ -5,6 +5,7 @@
 
 #include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/kernels/pdl.hpp"
+#include "basalt/kernels/volta_card.hpp"
 #include "basalt/kernels/volta_never.hpp"   // (Lapilli) the TMA's ring of gdp_scan_prompt_kernel: never launched on a V100
 #include "basalt/prefill/mxfp8_scale.cuh"
 #include <cuda_pipeline.h>
@@ -14,7 +15,6 @@
 #include <cuda_runtime.h>
 
 #include <algorithm>
-
 #include <stdexcept>
 #include <string>
 
@@ -489,7 +489,6 @@ __global__ void __launch_bounds__(kScanWarps * 32) gdp_scan_segs_kernel(int64_t 
                  heads, out + (size_t) sg.row0 * heads * kGdpV);
 }
 
-
 // MV values summed over the warp together (MV a power of two at most 16): each stage swaps half of a lane's values with its
 // partner's, so a stage costs half the shuffles of the one before, then the last sums over the lanes left; value j ends in
 // every lane as the sum of all lanes' x[j]. The values' sums associate in this order, not warp_sum's.
@@ -720,6 +719,7 @@ gdp_scan_prompt_kernel(const float* __restrict__ conv, int64_t ld, const float* 
     for (int c = 0; c < 4; ++c)
         *reinterpret_cast<float4*>(orow + (c * 8 + part) * 4) = make_float4(s[4 * c], s[4 * c + 1], s[4 * c + 2], s[4 * c + 3]);
 }
+#include "gdp_scan_v70.cuh"   // (Lapilli) the same without the TMA, for a V100
 
 // A warp per (row, head): kGdpV values, 2 a lane.
 template <bool MX>
@@ -962,7 +962,7 @@ void gdp_gram(const float* conv, int64_t ld, float* ab, int64_t ld_ab, int rows,
 
 void gdp_scan_prompt(const float* conv, int64_t ld, const float* ab, int64_t ld_ab, const float* state, float* state_out, int rows,
                      const GdpShape& s, float* out, void* stream) {
-    if (rows <= 0) return;
+    if (rows <= 0 || gdp_scan_prompt_v70(conv, ld, ab, ld_ab, state, state_out, rows, s, out, stream)) return;   // (Lapilli) a V100's
     const cudaStream_t st = (cudaStream_t) stream;
     // Share each staged query, key and record across twice as many values when two blocks per head fill the device.
     int dev = 0, sms = 0;

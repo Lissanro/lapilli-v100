@@ -2,6 +2,7 @@
 #pragma once
 
 #include "basalt/models/mistral5/kernels.hpp"
+#include "../../../../tests/models/mistral5/v100_cases.hpp"   // (Lapilli) a V100's own bits
 #include "kernel_test.hpp"
 
 namespace basalt::models::mistral5::kernel_test {
@@ -36,8 +37,9 @@ inline bool test_conv_prompt() {
         ok &= host(ar, ab.size()) == prepared;
         if (taps == 4) {
             // Frozen from the contiguous prompt kernel, before the inner products fill the records.
-            ok &= fnv1a64(cv.data(), cv.size() * sizeof(float)) == 0x2449f7ec1c0500b6ull;
-            ok &= fnv1a64(prepared.data(), prepared.size() * sizeof(float)) == 0x5e548009239e2cdbull;
+            // (Lapilli) The last argument: a V100's, where they differ (0: not recorded yet).
+            ok &= v100::bits_ok(fnv1a64(cv.data(), cv.size() * sizeof(float)), 0x2449f7ec1c0500b6ull, 0, "gdp_conv_prompt rows");
+            ok &= v100::bits_ok(fnv1a64(prepared.data(), prepared.size() * sizeof(float)), 0x5e548009239e2cdbull, 0, "gdp_conv_prompt records");
         }
         gdp_gram(ref, c, ar, a, r, s, nullptr);
         gdp_gram(proj, p, at, a, r, s, nullptr);

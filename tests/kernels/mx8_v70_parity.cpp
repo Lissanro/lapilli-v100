@@ -216,8 +216,8 @@ struct Dense {
     const char* name;
     int rows, K, count;   // count: of them in a model whose tables the total below stands for
 };
-constexpr Dense kDense[] = {{"mixer in", 18432, 3072, 32}, {"mixer out", 3072, 1536, 32}, {"shared up", 4096, 3072, 29}, {"shared down", 3072, 4096, 29},
-                            {"mlp up", 12288, 3072, 3},    {"mlp down", 3072, 12288, 3},  {"attention in", 4608, 3072, 8}, {"attention out", 3072, 4096, 8},
+constexpr Dense kDense[] = {{"mixer in", 18432, 3072, 32}, {"mixer out", 3072, 1536, 32}, {"shared up", 4096, 3072, 28}, {"shared down", 3072, 4096, 28},
+                            {"mlp up", 12288, 3072, 4},    {"mlp down", 3072, 12288, 4},  {"attention in", 4608, 3072, 8}, {"attention out", 3072, 4096, 8},
                             {"index", 512, 3072, 8},       {"head", 262144, 3072, 1}};
 
 void bench(bool plans) {
