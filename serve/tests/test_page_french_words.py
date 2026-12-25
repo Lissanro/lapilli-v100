@@ -89,16 +89,15 @@ class FrenchPageWords(unittest.TestCase):
         self.assertSaidByOneForm("the engine restarted during the request", "the engine restarted during the request")
         self.assertSaidByOneForm(restart_hint("the engine restarted during the request"), "the next request restarts it")
 
-    def test_an_image_job_with_several_models_loaded_at_once(self):
-        # (v0.17) the Images tab refuses a job when --max-loaded-models is above 1: the sentence its own _run gives the job
-        from serve import images as I
-        for keep in (2, 4):
-            im = I.Images.__new__(I.Images)
-            im.router = types.SimpleNamespace(max_loaded=keep, multi=True)
-            job = I.Job(id="1", params={})
-            im._run(job)
-            self.assertEqual(job.state, "failed")
-            self.assertSaidByOneForm(job.error, "one model loaded at a time")
+    def test_a_load_on_the_card_of_the_image_being_made(self):
+        # (v0.18) an engine started without a turn of the router (its settings applied, an adapter placed): give_cards refuses it
+        from serve.images_cards import give_cards
+        svc = types.SimpleNamespace(gpu_indices=[1])
+        images = types.SimpleNamespace(cfg=types.SimpleNamespace(card=1))
+        give_cards(types.SimpleNamespace(images=images, voice=None, lent=lambda s: s is svc), svc)
+        with self.assertRaises(R.GpuBusy) as e:
+            svc.release_gpu()
+        self.assertSaidByOneForm(str(e.exception), "working for the Images tab")
 
     def test_the_engines_refusals_stay_as_the_engine_writes_them(self):
         """v0.16's rule: no form of the page takes an engine line; with the handler's hint around it, only the hint is said in

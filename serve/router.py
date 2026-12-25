@@ -39,6 +39,7 @@ from serve.page_extras import page_extras
 from serve.parking import ModelCache
 from serve.pool_load import load_replicas_parallel, parallel_loads_admitted
 from serve.prometheus import Peaks, note_peaks
+from serve.router_loans import CardLoans
 from serve.router_status import RouterStatus
 from serve.service_core import Outcome
 from serve.service_sleep import available_ram_mib
@@ -96,7 +97,7 @@ def load_failure(name: str, e: Exception) -> Exception:
     return (type(e) if isinstance(e, (GpuBusy, EngineStuck)) else EngineDied)(text)
 
 
-class Router(RouterStatus):
+class Router(CardLoans, RouterStatus):
     clock = staticmethod(time.time)                     # when a request arrived and how long it waited (tests set it)
 
     def __init__(self, services: list, cache_mib: int = 0, ram_floor_mib: int = 0, shared=None, registry=None, *, pools=None,
@@ -191,16 +192,16 @@ class Router(RouterStatus):
         return out
 
     def _held_back(self, svc) -> bool:
-        """Whether turns for `svc` wait rather than go: it is not loaded, being unloaded or swapped out, or the first
-        waiting request for a model not loaded, queued before any of its own, needs it gone. Caller holds the lock."""
-        if svc not in self.active or self._unloading is svc:
+        """Whether turns for `svc` wait rather than go: it is not loaded, being unloaded or swapped out, its card is lent, or
+        the first waiting request for a model not loaded, queued before any of its own, needs it gone. Caller holds the lock."""
+        if svc not in self.active or self._unloading is svc or self._lent(svc):
             return True
         if self.swap is not None and svc in self.swap["victims"]:
             return True
         for turn in self.queue:
             if turn.svc is svc:                         # its own waiting request is ahead of any swap
                 return False
-            if turn.svc not in self.active:
+            if turn.svc not in self.active and not self._lent(turn.svc):
                 return svc in self._victims(turn.svc)
         return False
 
@@ -327,9 +328,9 @@ class Router(RouterStatus):
         return None
 
     def shown(self):
-        """The status routes show a swap target, an externally held model, the current model, or the first."""
+        """The status routes show a swap target, an externally held model, the current model (or the one an image sent away), or the first."""
         with self.cv:
-            target = self.swap["svc"] if self.swap else self.external_sleep or self.current
+            target = self.swap["svc"] if self.swap else self.external_sleep or self._away() or self.current
         return target or self.front
 
     def models(self) -> list[dict]:
@@ -635,7 +636,7 @@ class Router(RouterStatus):
         with self.cv:
             if self.swap is not None and (self.swap["svc"] is svc or svc in self.swap["victims"] and svc in self.active):
                 return "busy"
-            if self._unloading or any(t.svc is svc for t in self.queue):
+            if self._unloading or self._asked(svc):
                 return "busy"
             if svc in self.active:
                 if self.busy[svc] > 0:
@@ -658,22 +659,21 @@ class Router(RouterStatus):
                 self.prune()
                 if svc in self.cache:
                     with self.cv:
-                        if (self.swap is not None and self.swap["svc"] is svc) or any(t.svc is svc for t in self.queue):
+                        if (self.swap is not None and self.swap["svc"] is svc) or self._asked(svc):
                             return "busy"
                     if idle_for is not None and time.time() - (svc.last_request_at or svc.started_at) < idle_for:
                         return "busy"
                     self._evict(svc, "unloaded" if idle_for is None else f"idle {idle_for:.0f} s")
                     return "unloaded"
         with self.cv:
-            if (self.swap is not None and self.swap["svc"] is svc) or any(t.svc is svc for t in self.queue):
+            if (self.swap is not None and self.swap["svc"] is svc) or self._asked(svc):
                 return "busy"
         return "not loaded"
 
     def _unload_pool(self, primary, svc, idle_for) -> str:
         replicas = (svc,) if idle_for is not None else self.pools[primary]
         with self.cv:
-            if self.swap or self._unloading or (primary in self.active and self.busy[primary]) or any(
-                    t.svc is primary for t in self.queue):
+            if self.swap or self._unloading or (primary in self.active and self.busy[primary]) or self._asked(primary):
                 return "busy"
             if idle_for is not None and primary not in self.active:
                 return "not loaded"
@@ -703,7 +703,7 @@ class Router(RouterStatus):
         The answer is the shown model's; with several loaded, `models` has each one's."""
         active = self.shown()
         with self.cv:
-            others = [s for s in self.active if s is not active] if len(self.active) > 1 else []
+            others = [s for s in self.active if s is not active] if len(self.active) > 1 or self.away else []
         replicas = [r for s in (active, *others) for r in self.replicas_for(s)]
         for svc in self.engines:
             if svc not in replicas:
@@ -735,7 +735,7 @@ class Router(RouterStatus):
         models that answered; `models` has each one's figures, or the reason it did not answer."""
         active = self.shown()
         with self.cv:
-            others = [s for s in self.active if s is not active] if len(self.active) > 1 else []
+            others = [s for s in self.active if s is not active] if len(self.active) > 1 or self.away else []
         rows, totals = [], {"conversations": 0, "ram_mib": 0, "disk_conversations": 0, "disk_mib": 0}
         for svc in (active, *others):
             for r in self.replicas_for(svc):
@@ -765,7 +765,7 @@ class Router(RouterStatus):
         """The speeds the hardware history records: the shown model's, summed with every other loaded model's."""
         shown = self.shown()
         with self.cv:
-            others = [s for s in self.active if s is not shown] if len(self.active) > 1 else []
+            others = [s for s in self.active if s is not shown] if len(self.active) > 1 or self.away else []
         sample = shown.telemetry_extra()
         if shown in self.pools:
             sample["slot_tok_s"] = [*sample["slot_tok_s"],
@@ -841,7 +841,7 @@ class Router(RouterStatus):
             self.in_flight[turn.replica] += 1
             if turn.forced:
                 self.forced_in_flight[turn.svc] += 1
-        turn.state = GRANTED
+        turn.state, self.away = GRANTED, None
         self.running += bool(turn.holds)
         self.busy[turn.svc] += bool(turn.holds)
         if turn.svc in self.active:
@@ -905,7 +905,7 @@ class Router(RouterStatus):
         for svc in dict.fromkeys(t.svc for t in self.queue):
             if not self._held_back(svc):
                 self._grant_batch(svc)
-        head = next((t.svc for t in self.queue if t.svc not in self.active), None)
+        head = next((t.svc for t in self.queue if t.svc not in self.active and not self._lent(t.svc)), None)
         if head is None or self._unloading:
             return None
         victims = self._victims(head)

@@ -1,13 +1,21 @@
-"""(Lapilli) The Images tab and the models loaded at once (--max-loaded-models), in v0.17. With one model loaded at a time (the
-default, even with several models registered) a job runs as before (Images._run): it takes the shown model's turn and its fifo,
-and ends its engine. With several at once it is refused at the start with a sentence the page says in French
-(ONE_MODEL_AT_A_TIME, serve/web/lapilli-langue.js), and nothing ends: the cards are shared in v0.18."""
+"""(Lapilli) The Images tab and the chat models' cards. With one model loaded at a time (the default, even with several registered) a job
+runs as it always did (Images._run): it takes the shown model's turn and its fifo, and ends its engine. (v0.18) With several loaded at
+once (--max-loaded-models), it borrows its own card from the router, and that one only (serve/images_cards.py, on_lent_cards;
+serve/router_loans.py): the other models go on serving and loading."""
 from __future__ import annotations
 
+import threading
+import time
 import unittest
 
 from serve import images as I
-from serve.tests.test_co_resident import CoResident
+from serve.engine.errors import EngineDied, GpuBusy, ServerPaused
+from serve.router import Router
+from serve.service import Service
+from serve.tests.images_beside import ME, Beside
+from serve.tests.test_co_resident import CardEngine, CoResident
+
+PAUSED = "the server is paused; POST /wake to serve requests again"
 
 
 class ImageJob:
@@ -36,28 +44,6 @@ class ImageJob:
         self.wait_until(self.idle)
         self.assertEqual(self.loaded(), list(names))
         del self.events[:]
-
-
-class SeveralAtOnce(ImageJob, CoResident):
-    NAMES = ("A", "B")
-    CARDS = {"A": [0], "B": [1]}
-    MAX = 2
-
-    def test_a_job_is_refused_and_nothing_ends(self):
-        self.fresh("A", "B")
-        job, seen = self.image(0)
-        said = getattr(I, "ONE_MODEL_AT_A_TIME", "")
-        self.assertEqual((job.state, job.error), ("failed", said.format(n=2)))
-        self.assertTrue(job.done.is_set())
-        self.assertEqual(seen, {})                      # it never generated
-        self.assertEqual(self.order(), [])              # nothing ended, nothing loaded
-        self.assertEqual(self.loaded(), ["A", "B"])     # the router's books as they were
-        self.assertEqual({n: self.engines[n].alive() for n in self.NAMES}, {"A": True, "B": True})
-        with self.router.cv:
-            self.assertEqual((self.router.running, sum(self.router.busy.values()), list(self.router.queue)), (0, 0, []))
-        self.assertEqual(self.chat("A")[0], 200)        # the models go on serving
-        self.assertEqual(self.chat("B")[0], 200)
-        self.assertEqual(self.order(), [])
 
 
 class OneAtATimeSeveralRegistered(ImageJob, CoResident):
@@ -99,9 +85,488 @@ class OneModel(ImageJob, CoResident):
         self.assertEqual(self.order(), [("end", "A"), ("start", "A")])
 
 
-class OneModelSeveralAllowed(OneModel):
-    """A router of one model with --max-loaded-models 2: it cannot load two, so the job runs as before."""
-    MAX = 2
+class SeveralAllowed(Beside):
+    """--max-loaded-models 2 and one model registered: a job takes its card only, as with several."""
+    NAMES = ("A",)
+    CARDS = {"A": [1]}
+
+    def test_a_model_on_another_card_goes_on(self):
+        self.assertEqual((self.router.multi, self.router.max_loaded), (False, 2))
+        self.fresh("A")
+        self.making()
+        self.assertEqual(self.chat("A")[0], 200)        # card 1 answers while card 0 makes the image
+        self.assertEqual(self.story(), [("start", ME), ("image", "1")])
+
+    def test_a_model_on_the_card_leaves_it_and_comes_back(self):
+        self.svcs["A"].gpu_indices = [0]
+        self.fresh("A")
+        job, replies = self.making(), {}
+        self.assertEqual(self.up(), [])
+        later = self.chat_later("A", replies)
+        self.wait_until(lambda: self.queued() == ["A"])
+        self.tab.free.set()
+        self.made(job)
+        later.join(10)
+        self.assertEqual(replies["A"][0], 200)
+        self.assertEqual(self.story(), [("end", "A"), ("start", ME), ("image", "1"), ("end", ME), ("start", "A")])
+
+
+class TwoCards(Beside):
+    """A on the card of the images, B on the other."""
+
+    def test_the_card_of_the_images_only(self):
+        self.fresh("A", "B")                            # B, on card 1, is the model shown
+        job = self.making()
+        self.assertEqual((self.up(), self.loaded()), (["B"], ["B"]))    # the engines, and the router's books
+        self.assertIn("[server] A unloaded: card 0 makes images", self.out.getvalue())
+        self.assertEqual(self.chat("B")[0], 200)        # card 1 answers during the image
+        replies = {}
+        later = self.chat_later("A", replies)           # card 0: this one waits
+        self.wait_until(lambda: self.queued() == ["A"])
+        self.assertEqual(self.chat("B")[0], 200)        # and holds nobody back
+        self.assertEqual((job.state, replies), ("generating", {}))
+        self.tab.free.set()
+        self.made(job)
+        later.join(10)
+        self.assertEqual(replies["A"][0], 200)
+        self.assertEqual(self.story(), [("end", "A"), ("start", ME), ("image", "1"), ("end", ME), ("start", "A")])
+        self.assertEqual(self.loaded(), ["B", "A"])
+
+    def test_no_model_on_the_card(self):
+        self.made(self.image())                         # nothing loaded: nothing ends, nothing loads
+        self.fresh("B")
+        self.made(self.image())
+        self.assertEqual((self.story(), self.loaded()), ([("image", "2")], ["B"]))
+
+    def test_a_load_on_the_other_card_leaves_the_image_server_alone(self):
+        self.made(self.image())
+        self.assertEqual(self.chat("B")[0], 200)
+        self.assertEqual(self.story(), [("start", ME), ("image", "1"), ("start", "B")])
+        self.made(self.image())                         # it is still there for the next one
+        self.assertEqual(self.chat("A")[0], 200)        # its own card: it leaves first
+        self.assertEqual(self.story()[3:], [("image", "2"), ("end", ME), ("start", "A")])
+
+    def test_a_running_answer_ends_first(self):
+        for n, slots in (("1", 0), ("2", 2)):           # an engine of several slots takes no fifo for an answer
+            with self.subTest(slots=slots):
+                self.engines["A"].batch = slots
+                self.assertEqual((self.chat("B")[0], self.chat("A")[0]), (200, 200))
+                self.wait_until(self.idle)
+                del self.events[:]
+                replies = {}
+                first = self.answering("A", replies)
+                job = self.image()
+                self.wait_until(lambda: self.router.loans)
+                late = self.chat_later("A", replies, key="late")
+                self.wait_until(lambda: self.queued() == ["A"])
+                time.sleep(0.3)
+                self.assertEqual((job.state, self.engines["A"].generating, self.up()), ("waiting", 1, ["A", "B"]))
+                self.engines["A"].release.set()
+                first.join(10)
+                late.join(10)
+                self.assertEqual((replies["A"][0], replies["late"][0]), (200, 200))
+                self.made(job)                          # between the two answers
+                self.assertEqual(self.story(), [("end", "A"), ("start", ME), ("image", n), ("end", ME), ("start", "A")])
+
+    def test_cancelled_while_it_waits(self):
+        self.fresh("A", "B")
+        replies = {}
+        running = self.answering("A", replies)
+        job = self.image()
+        self.wait_until(lambda: job.state == "waiting")
+        self.tab.cancel(job.id)
+        self.made(job, "cancelled", "cancelled while waiting for the cards")
+        self.engines["A"].release.set()
+        running.join(10)
+        self.assertEqual(replies["A"][0], 200)
+        self.wait_until(self.idle)
+        self.assertEqual((self.story(), self.loaded()), ([], ["B", "A"]))   # nothing ended
+        with self.router.cv:
+            self.assertEqual((self.router.running, sum(self.router.busy.values()), len(self.router.busy)), (0, 0, 2))
+
+    def test_a_model_that_cannot_leave_yet(self):
+        """Its settings are being applied, or an adapter placed: they hold the fifo with no turn of the router."""
+        self.fresh("A")
+        self.assertTrue(self.svcs["A"].fifo.acquire(timeout=1))
+        try:
+            job = self.image()
+            self.wait_until(lambda: job.state == "switching")
+            time.sleep(0.3)
+            self.assertEqual((self.up(), self.loaded(), self.story()), (["A"], ["A"], []))
+        finally:
+            self.svcs["A"].fifo.release()
+        self.made(job)
+        self.assertEqual(self.story(), [("end", "A"), ("start", ME), ("image", "1")])
+
+    def test_a_load_that_took_no_turn_is_refused_during_an_image(self):
+        self.fresh("B")
+        job = self.making()
+        with self.assertRaisesRegex(GpuBusy, "^card 0 is working for the Images tab: try again when it is done$"):
+            self.svcs["A"].load()
+        self.assertEqual((self.tab.up, self.up()), (True, ["B"]))
+        self.tab.free.set()
+        self.made(job)
+        self.svcs["A"].load()                           # the job is done: the image server leaves
+        self.assertEqual((self.tab.up, self.up()), (False, ["A", "B"]))
+
+
+class InService(Beside):
+    """The model in service, the one the page writes to, stays the same when an image makes it leave its card."""
+    NAMES = ("B", "A", "C")                             # B is the first of the list, on card 1
+    CARDS = {"A": [0], "B": [1], "C": [2]}
+    MAX = 3
+
+    def shown(self):
+        """The model /metrics describes to the page (its next message goes to it), whether /health says it loaded, what is loaded."""
+        health = self.get("/health")[1]
+        self.assertEqual(self.get("/metrics")[1]["engine"]["model"], health["model"])
+        return health["model"], health["loaded"], health["loaded_models"]
+
+    def test_it_stays_the_one_shown(self):
+        self.fresh("B", "A")
+        job = self.making()
+        self.assertEqual(self.shown(), ("A", False, ["B"]))
+        self.tab.free.set()
+        self.made(job)
+        self.made(self.image())                         # a second one: nothing left to end
+        self.assertEqual(self.shown(), ("A", False, ["B"]))
+        self.assertIs(self.router.service_for(None), None)      # several models, and a client that names none: still a 404
+        self.router.lenient = True                      # a server started for one model, its folder's others beside it
+        self.assertIs(self.router.service_for(None), self.svcs["A"])
+        self.assertEqual(self.chat("A")[0], 200)
+        self.assertEqual(self.shown(), ("A", True, ["B", "A"]))
+
+    def test_until_another_one_is_used(self):
+        self.fresh("B", "A")
+        self.making()
+        self.assertEqual(self.chat("B")[0], 200)
+        self.assertEqual(self.shown(), ("B", True, ["B"]))
+
+    def test_or_it_is_removed(self):
+        self.fresh("B", "A")
+        self.made(self.image())
+        self.assertEqual(self.router.remove(self.svcs["A"]), "removed")
+        self.assertEqual(self.shown(), ("B", True, ["B"]))
+
+    def test_a_job_that_did_not_get_the_card_changes_nothing(self):
+        self.fresh("B", "A")
+        self.assertTrue(self.svcs["A"].fifo.acquire(timeout=1))     # its settings are being applied: it cannot leave
+        job = self.image()
+        self.wait_until(lambda: job.state == "switching")
+        self.tab.cancel(job.id)
+        self.made(job, "cancelled", "cancelled while waiting for the cards")
+        self.svcs["A"].fifo.release()
+        self.assertEqual(self.shown(), ("A", True, ["B", "A"]))
+        self.assertEqual(self.router.unload(self.svcs["A"]), "unloaded")
+        self.assertEqual(self.shown(), ("B", True, ["B"]))
+
+    def test_the_vram_reserve_reaches_the_models_still_loaded(self):
+        self.fresh("B", "A")
+        self.making()
+        self.assertEqual([r["model"] for r in self.router.vram(512)["models"]], ["A", "B"])
+        self.assertEqual([e for e in self.events if e[0] == "vram"], [("vram", "B", 512)])
+        self.tab.free.set()
+        self.assertEqual(self.chat("A")[0], 200)        # it takes it as it loads
+        self.assertIn(("vram", "A", 512), self.events)
+
+
+class Line(Beside):
+    """The order of the requests and of a job, and what another card does meanwhile. A and C on the card of the images."""
+    NAMES = ("A", "B", "C", "D")
+    CARDS = {"A": [0], "B": [1], "C": [0], "D": [2]}
+
+    def test_first_come_first_served(self):
+        self.fresh("A", "B")
+        replies = {}
+        first = self.answering("A", replies)
+        before = self.chat_later("C", replies)          # queued before the job: it goes first
+        self.wait_until(lambda: self.queued() == ["C"])
+        job = self.image()
+        self.wait_until(lambda: self.router.loans)
+        after = [self.chat_later(n, replies, key=n + " after") for n in ("A", "C")]
+        self.wait_until(lambda: len(self.queued()) == 3)
+        self.engines["A"].release.set()
+        for t in (first, before, *after):
+            t.join(10)
+        self.made(job)
+        self.assertEqual({k: r[0] for k, r in replies.items()}, dict.fromkeys(("A", "C", "A after", "C after"), 200))
+        self.assertEqual(self.story()[:6], [("end", "A"), ("start", "C"), ("end", "C"), ("start", ME), ("image", "1"), ("end", ME)])
+        self.assertNotIn("B", [e[1] for e in self.story()])
+
+    def test_a_request_admitted_before_the_job_is_answered_before_it(self):
+        """Until this fix the job could end the engine between two requests that already had their turn, and the second one started it
+        again behind the router's back: a third engine beside the two allowed."""
+        self.fresh("A", "B")
+        replies = {}
+        first = self.answering("A", replies)
+        second = self.chat_later("A", replies, key="second")     # its turn is granted: it waits for the engine's fifo
+        self.wait_until(lambda: self.router.running == 2)
+        job = self.image()
+        self.wait_until(lambda: self.router.loans)
+        self.engines["A"].release.set()
+        first.join(10)
+        second.join(10)
+        self.made(job)
+        self.assertEqual((replies["A"][0], replies["second"][0]), (200, 200))
+        self.assertEqual(self.story(), [("end", "A"), ("start", ME), ("image", "1")])
+        self.assertEqual((self.up(), self.loaded()), (["B"], ["B"]))
+        self.assertEqual(self.chat("C")[0], 200)
+        self.assertEqual((self.up(), self.loaded()), (["B", "C"], ["B", "C"]))
+
+    def test_the_other_cards_go_on_loading(self):
+        """A request for the card of the image, loaded or not, never stops the router's worker."""
+        self.fresh("A", "B")
+        job, replies = self.making(), {}
+        waiting = [self.chat_later(n, replies) for n in ("A", "C")]
+        self.wait_until(lambda: sorted(self.queued()) == ["A", "C"])
+        self.assertEqual(self.chat("D")[0], 200)        # card 2: loaded and answered during the image
+        self.assertEqual((job.state, replies), ("generating", {}))
+        self.assertEqual((self.up(), self.loaded()), (["B", "D"], ["B", "D"]))
+        self.assertEqual((self.chat("B")[0], self.chat("D")[0]), (200, 200))    # nor holds back the two that are loaded
+        self.tab.free.set()
+        for t in waiting:
+            t.join(10)
+        self.made(job)
+        self.assertEqual((replies["A"][0], replies["C"][0]), (200, 200))
+
+    def test_two_jobs_let_a_request_through(self):
+        self.fresh("A", "B")
+        job, replies = self.making(), {}
+        waiting = self.chat_later("A", replies)
+        self.wait_until(lambda: self.queued() == ["A"])
+        second = self.image()
+        self.tab.free.set()
+        self.made(job)
+        self.made(second)
+        waiting.join(10)
+        self.assertEqual(replies["A"][0], 200)
+        self.assertEqual(self.story(), [("end", "A"), ("start", ME), ("image", "1"), ("end", ME), ("start", "A"), ("end", "A"),
+                                        ("start", ME), ("image", "2")])
+
+    def test_a_model_added_during_an_image_waits_too(self):
+        self.fresh("B")
+        job, replies = self.making(), {}
+        engine = self.engines["E"] = CardEngine(self.engines["A"].reply.tok, "E", self.events)
+        engine.model_path = "/packs/E.basalt"
+        svc = self.svcs["E"] = Service(engine, self.svcs["A"].tok, self.svcs["A"].template, model_name="E")
+        svc.gpu_indices = [0]
+        self.router.add(svc)                            # as About > Models does after a download
+        waiting = self.chat_later("E", replies)
+        self.wait_until(lambda: self.queued() == ["E"])
+        time.sleep(0.2)
+        self.assertEqual((job.state, engine.up), ("generating", False))
+        self.tab.free.set()
+        waiting.join(10)
+        self.made(job)
+        self.assertEqual(replies["E"][0], 200)
+
+
+class GivenAway(Beside):
+    """POST /pause, /sleep and /wake with a job at the same moment."""
+
+    def test_nothing_starts_on_a_paused_server(self):
+        self.fresh("A", "B")
+        self.assertEqual(self.router.pause(unload=True), "unloaded")
+        self.made(self.image(), "failed", PAUSED)
+        self.router.sleep_control(wake=True)
+        self.assertEqual(self.router.pause(), "paused")     # a pause alone too, the card empty
+        self.made(self.image(), "failed", PAUSED)
+        self.assertEqual(self.story(), [("end", "A"), ("end", "B")])
+        self.router.sleep_control(wake=True)
+        self.made(self.image())
+
+    def test_a_pause_ends_the_wait(self):
+        self.fresh("A", "B")
+        replies = {}
+        running = self.answering("A", replies)
+        job = self.image()
+        self.wait_until(lambda: self.router.loans)
+        self.assertEqual(self.router.pause(unload=True), "busy")    # an answer is being written
+        self.made(job, "failed", PAUSED)
+        self.engines["A"].release.set()
+        running.join(10)
+        self.assertEqual(replies["A"][0], 200)
+        self.wait_until(self.idle)
+        self.assertEqual(self.router.pause(unload=True), "unloaded")
+        self.assertEqual((self.story(), self.up()), ([("end", "B"), ("end", "A")], []))
+
+    def test_an_image_being_made_is_finished_first(self):
+        self.fresh("A", "B")
+        job = self.making()
+        self.assertEqual(self.router.pause(unload=True), "busy")
+        self.assertEqual((self.up(), self.tab.up), (["B"], True))
+        self.assertEqual(self.router.sleep_control(), "busy")
+        self.tab.free.set()
+        self.made(job)
+        self.assertEqual(self.router.pause(unload=True), "unloaded")
+        self.assertEqual((self.up(), self.tab.up), ([], False))
+
+    def test_the_other_model_sleeps_and_wakes_during_an_image(self):
+        self.fresh("A", "B")
+        job = self.making()
+        for what, want in ((False, "asleep"), (True, "awake")):
+            self.assertEqual(self.router.sleep_model(self.svcs["B"], wake=what), want)
+        self.assertEqual(self.router.sleep_model(self.svcs["A"], wake=True), "not loaded")
+        self.assertEqual((job.state, self.tab.up, self.engines["A"].up), ("generating", True, False))
+
+    def test_unload_during_a_job(self):
+        self.fresh("A", "B")
+        self.making()
+        self.assertEqual(self.router.unload(self.svcs["A"]), "not loaded")
+        self.assertEqual(self.router.unload(self.svcs["B"]), "unloaded")
+        self.assertEqual((self.up(), self.loaded(), self.tab.up), ([], [], True))
+
+    def test_a_server_that_stops(self):
+        self.fresh("A", "B")
+        running = self.answering("A", {})
+        job = self.image()
+        self.wait_until(lambda: self.router.loans)
+        self.router.stop()
+        self.made(job, "failed", "the server is stopping")
+        self.assertNotIn(("start", ME), self.events)
+        self.engines["A"].release.set()
+        running.join(10)
+
+    def test_a_job_is_refused_as_a_request_is(self):
+        """The same error, word for word, as the one Router.join gives."""
+        states = {"paused": True, "slept": [self.svcs["A"]], "_sleep_control": True, "stopping": True}
+        for name, value in states.items():
+            with self.subTest(name), self.router.cv:
+                before = getattr(self.router, name)
+                setattr(self.router, name, value)
+                try:
+                    turn = self.router.join(self.svcs["A"])
+                    with self.assertRaises((EngineDied, GpuBusy, ServerPaused)) as refused:
+                        self.router.lend({0})
+                finally:
+                    setattr(self.router, name, before)
+                self.assertEqual((type(refused.exception), str(refused.exception)), (type(turn.error), str(turn.error)))
+        self.assertEqual((self.router.loans, self.router.running), ((), 0))
+
+
+class Limits(Beside):
+    """max-queue: a request that waits for the card of an image waits like any other."""
+
+    def test_the_queue_is_full(self):
+        self.fresh("A", "B")
+        self.router.max_queue = 1
+        job, replies = self.making(), {}
+        waiting = self.chat_later("A", replies)
+        self.wait_until(lambda: self.queued() == ["A"])
+        self.assertEqual(self.chat("A")[0], 429)
+        self.assertEqual(self.chat("B")[0], 200)
+        self.tab.free.set()
+        waiting.join(10)
+        self.made(job)
+        self.assertEqual(replies["A"][0], 200)
+
+
+class Pool(Beside):
+    """A pool (--gpu-mode pool), a replica on card 0 and one on card 2, leaves them as one model: its replicas share their turns."""
+
+    def pools(self):
+        primary = self.svcs["A"]
+        second = self.engines["A2"] = CardEngine(primary.tok, "A2", self.events)
+        replica = Service(second, primary.tok, primary.template, model_name="A")
+        replica.gpu_index, replica.gpu_indices = 2, [2]
+        replica.share_model_state(primary)
+        return {primary: [primary, replica]}
+
+    def test_both_replicas_leave_and_come_back(self):
+        self.fresh("B", "A")
+        self.assertEqual(self.up(), ["A", "B", "A2"])
+        job, replies = self.making(), {}
+        self.assertEqual((self.up(), self.loaded()), (["B"], ["B"]))
+        waiting = self.chat_later("A", replies)
+        self.wait_until(lambda: self.queued() == ["A"])
+        self.tab.free.set()
+        waiting.join(10)
+        self.made(job)
+        self.assertEqual((replies["A"][0], self.up(), self.tab.up), (200, ["A", "B", "A2"], False))
+
+
+class Parked(Beside):
+    """With the model cache, a model asleep in RAM holds no card: a job leaves it there."""
+    CACHE = 10_000
+    NAMES = ("A", "B", "C")
+    CARDS = {"A": [0], "B": [1], "C": [2]}
+
+    def parked(self) -> list:
+        return [s.model for s in self.router.cache.keys()]
+
+    def park_a(self):
+        for name in ("A", "B", "C"):
+            self.chat(name)                             # C needs room: A, the least recently used, is parked
+        self.wait_until(self.idle)
+        self.assertEqual((self.parked(), self.up()), (["A"], ["B", "C"]))
+        del self.events[:]
+
+    def test_a_parked_model_stays_parked(self):
+        self.park_a()
+        self.made(self.image())
+        self.assertEqual((self.story(), self.up(), self.parked()), ([("start", ME), ("image", "1")], ["B", "C"], ["A"]))
+
+    def test_one_that_an_adapter_woke_leaves_the_card(self):
+        """Its engine runs, and no request loaded it: the books say it is parked still."""
+        self.park_a()
+        self.svcs["A"].lora_change(lambda engines: None)
+        self.assertEqual((self.up(), self.parked(), self.loaded()), (["A", "B", "C"], ["A"], ["B", "C"]))
+        replies = {}
+        self.svcs["A"].loading = True                   # as while it wakes
+        job = self.image()
+        self.wait_until(lambda: self.router.loans)
+        waiting = self.chat_later("A", replies)
+        self.wait_until(lambda: self.queued() == ["A"])
+        time.sleep(0.2)
+        self.assertEqual((job.state, self.up()), ("waiting", ["A", "B", "C"]))
+        self.svcs["A"].loading = False
+        self.made(job)
+        waiting.join(10)
+        self.assertEqual(replies["A"][0], 200)
+        self.assertEqual(self.story()[:4], [("wake", "A"), ("evict", "A"), ("start", ME), ("image", "1")])
+
+
+class Loans(unittest.TestCase):
+    """serve/router_loans.py on a bare router."""
+
+    def router(self, *cards):
+        """Its models, one on each of `cards`, none loaded."""
+        return Router([type("S", (), {"gpu_indices": [c], "model": f"M{c}", "loading": False, "loaded": lambda s: False,
+                                      "engine": None})() for c in cards], max_loaded=2)
+
+    def test_a_swap_or_an_unload_under_way_on_the_card_goes_first(self):
+        router = self.router(0, 1)
+        here, elsewhere = router.services
+        loan = router.lend({0})
+        for swap, unloading, idle in ((None, None, True), ({"svc": here, "victims": []}, None, False), (None, here, False),
+                                      ({"svc": elsewhere, "victims": [here]}, None, False), ({"svc": elsewhere, "victims": []}, None, True),
+                                      (None, elsewhere, True)):
+            router.swap, router._unloading = swap, unloading
+            self.assertEqual(router.wait_idle(loan, 0), idle, (swap, unloading))
+        router.swap = router._unloading = None
+
+    def test_the_cards_are_had_once_no_engine_runs_there(self):
+        """Whatever the books say: this one runs, and they do not have it."""
+        router = self.router(0, 1)
+        svc = router.services[0]
+        svc.engine, svc.loaded = type("E", (), {"unload": lambda e: None})(), lambda: True
+        loan = router.lend({0})
+        self.assertEqual((router.take(loan), loan.held, router.lent(svc)), (False, False, False))
+        svc.loaded = lambda: False
+        self.assertEqual((router.take(loan), loan.held, router.lent(svc)), (True, True, True))
+
+    def test_two_jobs_on_one_card_follow_each_other(self):
+        router = self.router(0)
+        first, second, other = router.lend({0}), router.lend({0, 1}), router.lend({2})
+        self.assertTrue(router.wait_idle(first, 0))
+        self.assertFalse(router.wait_idle(second, 0))
+        self.assertTrue(router.wait_idle(other, 0))
+        timer = threading.Timer(0.1, router.give_back, [first])
+        timer.start()
+        self.assertTrue(router.wait_idle(second, 5))
+        for loan in (second, other):
+            router.give_back(loan)
+        self.assertEqual((router.loans, router.running, dict(router.busy)), ((), 0, {}))
 
 
 if __name__ == "__main__":

@@ -6,7 +6,8 @@ server, on its port), on one card, without peer access between the cards, and ta
 (/sdcpp/v1/img_gen, /sdcpp/v1/jobs/{id}, .../cancel). The cards hold one engine at a time: an image job takes the shown
 model's turn and its fifo, like a chat request, unloads the chat engine and starts sd-server; it keeps the fifo until it ends.
 A chat request that comes next waits for it, then Service.ensure_loaded calls release_gpu (this module's stop) before it
-loads the chat engine again.
+loads the chat engine again. (v0.18) With several chat models loaded at once (--max-loaded-models), a job takes its own card
+only, and the models of the other cards go on serving (serve/images_cards.py, on_lent_cards).
 
 Jobs are this server's own (ids, states, progress, the newest preview, the images): the page polls them; the OpenAI route
 (POST /v1/images/generations) waits for its job. Requests are checked here: a model of this list, a size in multiples of 32
@@ -30,6 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from serve.engine import lifeline
+from serve.images_cards import on_lent_cards
 from serve.images_install import Installer, ffmpeg_path, sd_cli_next_to
 
 # The models the page and the API can ask for, in the order the page shows them. Each one: sd-server's recipe,
@@ -121,13 +123,6 @@ JOBS_KEPT = 40                      # finished jobs kept for polling, newest fir
 PREVIEW_MODE = "proj"               # a latent projection: a rough preview at almost no cost (the full VAE costs seconds)
 STATES_DONE = ("completed", "failed", "cancelled")
 DATA_URL = re.compile(r"^data:image/(png|jpeg|jpg|webp);base64,", re.I)
-
-
-# (Lapilli) v0.17: an image job takes the cards from the model shown, as when one model is loaded at a time; with several models
-# loaded at once (--max-loaded-models above 1) it would end the wrong one, so the job is refused at once with this sentence, and
-# nothing ends (Images._run). The page says it in French (serve/web/lapilli-langue.js, SERVEUR_FR). The cards are shared in v0.18.
-ONE_MODEL_AT_A_TIME = ("in v0.17 the Images tab works with one model loaded at a time, and this server can keep {n} at once "
-                       "(--max-loaded-models {n}): restart it with --max-loaded-models 1, the default")
 
 
 class ImagesError(ValueError):
@@ -531,8 +526,8 @@ class Images:
                         self._finish(job, "failed", str(e) or type(e).__name__)
 
     def _run(self, job: Job) -> None:
-        if getattr(self.router, "max_loaded", 1) > 1 and getattr(self.router, "multi", False):   # (Lapilli) ONE_MODEL_AT_A_TIME
-            return self._finish(job, "failed", ONE_MODEL_AT_A_TIME.format(n=self.router.max_loaded))
+        if getattr(self.router, "max_loaded", 1) > 1:   # (Lapilli, v0.18) several chat models at once: its own card only
+            return on_lent_cards(self, job)
         svc = self.router.shown()
         job.state = "waiting"                           # for the cards: a chat request or a load may hold them
         turn = self.router.join(svc)
