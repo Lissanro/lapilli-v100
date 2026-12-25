@@ -1,11 +1,12 @@
 // tests/models/qwen4exp/prefill/narrow_product_v70_parity.cpp - (Lapilli, V100) a prompt chunk's products by matrices of few rows
-// (narrow_product_v70.hpp), at the shapes of the Flash-Next and of the Qwen4-35B that cuBLAS has no one algorithm for:
+// (narrow_product_v70.hpp), at the shapes of the Flash-Next, of the Qwen4-35B and of Mistral 5 that cuBLAS has no one algorithm for:
 //   1. a row's outputs have the same bits at every width from 1 to 32,768 rows, wherever it lies and whatever the height of the blocks, and
 //      nothing is written beside them;
 //   2. their error against the exact product is no larger than cublasGemmEx's, which ran these shapes, or under 2^-21 of the product's size:
 //      of fp16 rows by fp16 weights only the fp32 sums' own error is left, a few of their last bits, less or more with the pieces K is cut in;
 //   3. the streams' sums, which the last of four blocks adds, are right over hundreds of launches, and the counters end at zero;
-//   4. Gemm's entries give those bits: native and native_pair, bf16 and bf16_w, hc_reads.
+//   4. Gemm's entries give those bits: native and native_pair, bf16 and bf16_w, hc_reads; bf16 rows read as they are (Mistral 5's) have no
+//      such entry: their scale and their sum with the values that lie there are exact.
 // Exit 77 without a V100, 1 on a difference.
 #include "basalt/core/diag.hpp"
 #include "basalt/kernels/dequant_bf16.hpp"
@@ -69,9 +70,15 @@ std::vector<uint16_t> normal_halves(size_t n, float scale) {
     for (uint16_t& v : x) v = bits[rng() & 0xFFFF];
     return x;
 }
+float bf16_value(uint16_t b) {
+    const uint32_t u = (uint32_t) b << 16;
+    float v;
+    std::memcpy(&v, &u, 4);
+    return v;
+}
 float a_scale() { return (0.0004f + 0.002f * (float) (rng() >> 8) / 16777216.0f) * (rng() % 53 == 3 ? 0.0002f : 1.0f); }   // a model's, some tiny
 
-enum class Form { Q8, Bf16, Copy };   // ggml blocks; bf16, whose image is multiplied by; an 8-bit copy
+enum class Form { Q8, Bf16, Copy, Rows };   // ggml blocks; bf16, whose image is multiplied by; an 8-bit copy; bf16 rows as they are
 struct Shape {
     const char* name;
     Form form;
@@ -84,6 +91,8 @@ const Shape kShapes[] = {
     {"low rank, 8-bit copy", Form::Copy, 320, 10240, 1, true}, {"low rank, bf16", Form::Bf16, 320, 10240, 1, true},
     {"35B: router", Form::Bf16, 256, 2048, 1, false},  {"35B: shared gate and up", Form::Q8, 512, 2048, 2, false},
     {"35B: low rank", Form::Copy, 256, 8192, 1, true},
+    {"Mistral 5: router", Form::Rows, 512, 3072, 1, false},  {"Mistral 5: latents down", Form::Rows, 768, 3072, 1, false},
+    {"Mistral 5: latents up", Form::Rows, 1536, 768, 2, false}, {"Mistral 5: mixer's steps", Form::Rows, 128, 3072, 1, false},
 };
 constexpr int64_t kBase = 4096, kMost = 32768;   // the distinct rows of X, which follow each other again and again up to the widest launch
 
@@ -99,7 +108,7 @@ void shape(const Shape& s) {
         auto& b = stored[(size_t) m];
         auto& e = exact[(size_t) m];
         e.resize(cells);
-        if (s.form == Form::Bf16) {
+        if (s.form == Form::Bf16 || s.form == Form::Rows) {
             const std::vector<uint16_t> f = normal_halves(cells, 0.03f);
             b.resize(cells * 2);
             image[(size_t) m].resize(cells);
@@ -110,7 +119,7 @@ void shape(const Shape& s) {
                 const uint16_t bf = (uint16_t) (u >> 16);
                 std::memcpy(b.data() + 2 * i, &bf, 2);
                 image[(size_t) m][i] = f16_from_bf16(bf);
-                e[i] = (double) f32_from_f16(image[(size_t) m][i]);
+                e[i] = s.form == Form::Rows ? (double) bf16_value(bf) : (double) f32_from_f16(image[(size_t) m][i]);
             }
         } else {
             const bool q8 = s.form == Form::Q8;
@@ -174,15 +183,16 @@ void shape(const Shape& s) {
     const Buffer<uint8_t> room(s.streams ? room_bytes : 1);
     const Buffer<unsigned> counts(v70::kNarrowCounts);
     ck(cudaMemset(counts.p, 0, v70::kNarrowCounts * 4), "counts");
-    const auto own = [&](int64_t r0, int64_t T, int64_t ldy) {
+    const auto own = [&](int64_t r0, int64_t T, int64_t ldy, float scale = 1.0f, bool add = false) {
         if (s.streams) {
             const v70::NarrowCopy copy{view.q, view.s, view.srow};
             v70::narrow_streams(x.p + r0 * s.K, s.form == Form::Copy ? &copy : nullptr, dimage.p, y.p, dfour.p, inj.p, T, s.N, s.K, room.p, room_bytes, counts.p, nullptr);
             return;
         }
-        const void* const ws[2] = {s.form == Form::Q8 ? (const void*) w.p : dimage.p, w.p + second};
+        const void* const ws[2] = {s.form == Form::Bf16 ? (const void*) dimage.p : w.p, w.p + second};
         float* const ys[2] = {y.p, y2.p};
-        v70::narrow_product(s.form == Form::Q8 ? v70::NarrowForm::Q8_0 : v70::NarrowForm::F16, x.p + r0 * s.K, ws, ys, s.count, T, s.N, s.K, ldy, nullptr);
+        const v70::NarrowForm form = s.form == Form::Q8 ? v70::NarrowForm::Q8_0 : s.form == Form::Rows ? v70::NarrowForm::BF16 : v70::NarrowForm::F16;
+        v70::narrow_product(form, x.p + r0 * s.K, ws, ys, s.count, T, s.N, s.K, ldy, nullptr, scale, add);
     };
     // one launch's outputs, the space around them checked: [matrix, or the injections last][T, its rows]
     size_t stray = 0;
@@ -287,7 +297,25 @@ void shape(const Shape& s) {
         failures += d != 0 || set != 0;
     }
 
-    // 4. the engine's entries
+    // 4. bf16 rows: times 2^-12, then joined to another launch's values
+    if (s.form == Form::Rows) {
+        d = n = 0;
+        for (const int64_t T : {1, 37, 64, 300, 513, 2049, 5000}) {
+            const int64_t r0 = somewhere(T), r1 = somewhere(T);
+            const auto got = run([&] { own(r1, T, s.N); own(r0, T, s.N, 0x1p-12f, true); }, T, s.N, true);
+            for (size_t p = 0; p < got.size(); ++p)
+                for (int64_t t = 0; t < T; ++t)
+                    for (int64_t f = 0; f < s.N; ++f, ++n) {
+                        const float want = ref[p][(size_t) ((r1 + t) % kBase * s.N + f)] + ref[p][(size_t) ((r0 + t) % kBase * s.N + f)] * 0x1p-12f;
+                        d += std::memcmp(&got[p][(size_t) (t * s.N + f)], &want, 4) != 0;
+                    }
+        }
+        std::printf("%-24s scaled and joined to what lies there: %zu of %zu values differ\n", s.name, d, n);
+        failures += d != 0;
+        return;
+    }
+
+    // or the engine's entries
     basalt::prefill::Gemm gemm;
     std::string err;
     if (!gemm.init(nullptr, 4 * s.N * s.K, err)) {

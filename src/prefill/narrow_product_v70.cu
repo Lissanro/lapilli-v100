@@ -43,6 +43,8 @@ struct Launch {
     int64_t ldy;
     int64_t eight, sixteen;  // bytes: eight rows of X (of fp16 weights too, and sixteen of an 8-bit copy's), and sixteen rows of scales
     int T, K, rows, tiles, srow, streams;
+    float scale;             // bf16 rows: what their outputs are multiplied by (their own factor in it),
+    int add;                 // and whether they join the values that lie there
 };
 
 // Two outputs side by side, in one store.
@@ -81,6 +83,23 @@ struct HalfRows {                        // fp16 rows: four lanes a row, a lane 
     __device__ __forceinline__ void put(int, int, unsigned char* side, int lane) const {
 #pragma unroll
         for (int g = 0; g < 8; ++g) *at(side, (lane >> 2) + 8 * g, lane & 3) = v[g];
+    }
+};
+// Two bf16 values of a word as fp16 ones, times 2^kUp: exact from 2^(-14 - kUp) on, zero below that (the products take no subnormal).  Each
+// half's bits less those of the smallest one kept: the bit put on top of it stays when there were as many.
+constexpr int kUp = 6;
+__device__ __forceinline__ unsigned bf16_up(unsigned two) {
+    const unsigned d = (two | 0x80008000u) - ((113u - kUp) << 7) * 0x10001u, k = d & 0x80008000u, keep = k - (k >> 15);
+    return (((d & keep) << 3) + (k >> 5)) | (two & 0x80008000u);
+}
+struct BrainRows {                       // bf16 rows, read as the fp16 ones are
+    HalfRows r;
+    __device__ __forceinline__ void start(const void* rows, const Launch& a, int row, int K, int k0, int lane) { r.start(rows, a, row, K, k0, lane); }
+    __device__ __forceinline__ void load(int i, const Launch& a, int lane, int n) { r.load(i, a, lane, n); }
+    __device__ __forceinline__ void put(int, int, unsigned char* side, int lane) const {
+#pragma unroll
+        for (int g = 0; g < 8; ++g)
+            *at(side, (lane >> 2) + 8 * g, lane & 3) = make_uint4(bf16_up(r.v[g].x), bf16_up(r.v[g].y), bf16_up(r.v[g].z), bf16_up(r.v[g].w));
     }
 };
 struct CopyRows {                        // an 8-bit copy's, int8 and an fp16 scale for 32: two lanes a row, a lane half of each of four
@@ -131,10 +150,11 @@ struct BlockRows {                       // ggml's Q8_0 blocks, 34 bytes, anywhe
     }
 };
 
-enum { BLOCKS, HALVES, COPY };           // what a kernel reads its matrix from
+enum { BLOCKS, HALVES, COPY, BRAIN };    // what a kernel reads its matrix from
 template <int FORM> struct Form { using Rows = BlockRows; };
 template <> struct Form<HALVES> { using Rows = HalfRows; };
 template <> struct Form<COPY> { using Rows = CopyRows; };
+template <> struct Form<BRAIN> { using Rows = BrainRows; };
 
 // A step's products: the lane's quad pair's X rows 16 i .. + 7 (i < NI) by its weight rows 16 j .. + 7, from `a` and `b` on, twisted by
 // `t`.  With `more`, the injections too, over eight of those rows: they lie from `ax` on, and the weights from `bx` on.
@@ -276,6 +296,14 @@ __global__ void __launch_bounds__(128, 2) narrow_kernel(const Launch q) {
     float* const y = (d.second ? q.Y[1] : q.Y[0]) + d.t0 * q.ldy + d.from + 8 * (2 * d.w + (d.p >> 1)) + (d.lane & 2);
     const auto out = [&](int i, int u, float4 v) {   // the weight rows 4 u .. + 3 of the warp's eight, rows 16 i and 16 i + 2 further
         const int r = row + 16 * i;
+        if constexpr (FORM == BRAIN) {
+            v = make_float4(v.x * q.scale, v.y * q.scale, v.z * q.scale, v.w * q.scale);
+            if (q.add) {
+                const float *const p = y + r * q.ldy + 4 * u, *const p2 = p + 2 * q.ldy;
+                if (r < d.n) v.x += p[0], v.y += p[1];
+                if (r + 2 < d.n) v.z += p2[0], v.w += p2[1];
+            }
+        }
         if (r < d.n) store2(y + r * q.ldy + 4 * u, v.x, v.y);
         if (r + 2 < d.n) store2(y + (r + 2) * q.ldy + 4 * u, v.z, v.w);
     };
@@ -366,12 +394,16 @@ bool narrow_takes(int64_t N, int64_t K, int64_t ldy) {
 }
 
 bool narrow_takes(NarrowForm form, const uint16_t* X, const void* W, const float* Y) {
-    return on(X, 16) && on(W, form == NarrowForm::F16 ? 16 : 2) && on(Y, 8);
+    return on(X, 16) && on(W, form == NarrowForm::Q8_0 ? 2 : 16) && on(Y, 8);
 }
 
 void narrow_product(NarrowForm form, const uint16_t* X, const void* const* W, float* const* Y, int count, int64_t T, int64_t N, int64_t K,
-                    int64_t ldy, void* stream) {
+                    int64_t ldy, void* stream, float scale, bool add) {
     if (T <= 0) return;
+    if (form != NarrowForm::BF16 && (scale != 1.0f || add)) {
+        basalt::log::error("basalt", "prompt product (V100, few rows): a scale or a sum is for bf16 rows");
+        std::exit(1);
+    }
     Launch q = {};
     q.X = reinterpret_cast<const uint4*>(X);
     for (int m = 0; m < count; ++m) {
@@ -383,7 +415,10 @@ void narrow_product(NarrowForm form, const uint16_t* X, const void* const* W, fl
     q.K = (int) K;
     q.tiles = (int) (count * N / FB);
     q.streams = 1;
+    q.scale = scale / (float) (1 << kUp);
+    q.add = add;
     if (form == NarrowForm::Q8_0) launch<BLOCKS, 1>(q, stream, "few rows, Q8_0 blocks");
+    else if (form == NarrowForm::BF16) launch<BRAIN, 1>(q, stream, "few rows, bf16");
     else launch<HALVES, 0>(q, stream, "few rows, fp16");
 }
 

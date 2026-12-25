@@ -11,18 +11,20 @@
 
 namespace basalt::prefill::v70 {
 
-/// What a matrix is stored as: ggml's Q8_0 blocks, or fp16 rows.
-enum class NarrowForm { Q8_0, F16 };
+/// What a matrix is stored as: ggml's Q8_0 blocks, fp16 rows, or bf16 rows (below kNarrowBf16Most; under 2^-20 a weight counts as zero).
+enum class NarrowForm { Q8_0, F16, BF16 };
+constexpr float kNarrowBf16Most = 1024.0f;
 
 /// The rows its matrices have at most, all together.
 constexpr int64_t kNarrowRows = 2048;
 /// Whether narrow_product takes the sizes: N a multiple of 64, K of 128 and at most 4,096 (one stream), ldy even.
 bool narrow_takes(int64_t N, int64_t K, int64_t ldy);
-/// The same for the addresses: X on 16 bytes, W on 16 (fp16 rows) or 2 (blocks), Y on 8.
+/// The same for the addresses: X on 16 bytes, W on 16 (rows) or 2 (blocks), Y on 8.
 bool narrow_takes(NarrowForm form, const uint16_t* X, const void* W, const float* Y);
-/// Y[m] [T, ldy] (fp32) = X [T, K] (fp16) . W[m] [N, K]^T for `count` matrices of one form (1 or 2), in one launch.
+/// Y[m] [T, ldy] (fp32) = X [T, K] (fp16) . W[m] [N, K]^T for `count` matrices of one form (1 or 2), in one launch.  X must hold no
+/// subnormal.  bf16 rows only: the product times `scale` (a power of two), and with `add` it joins the values Y holds.
 void narrow_product(NarrowForm form, const uint16_t* X, const void* const* W, float* const* Y, int count, int64_t T, int64_t N, int64_t K,
-                    int64_t ldy, void* stream);
+                    int64_t ldy, void* stream, float scale = 1.0f, bool add = false);
 
 /// A matrix's 8-bit copy: int8 codes [N, K], an fp16 scale for each 32 of a row, `srow` scales from one row to the next.
 struct NarrowCopy {
