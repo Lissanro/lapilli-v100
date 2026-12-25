@@ -10,6 +10,7 @@
 <link rel="icon" type="image/svg+xml" href="web/lapilli-logo.svg">
 <link rel="preload" href="fonts/geist-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="web/lapilli.css">
+<link rel="stylesheet" href="web/lapilli-apropos.css">
 <script>
   // the theme before the first paint: the saved choice, otherwise the system's
   try {
@@ -23,6 +24,7 @@
 <script defer src="web/marked.umd.js"></script>
 <script defer src="web/highlight.min.js"></script>
 <script defer src="web/lapilli-langue.js"></script>
+<script defer src="web/lapilli-refus.js"></script>
 <script defer src="web/lapilli-monitor.js"></script>
 <script defer src="web/lapilli-images.js"></script>
 <script defer src="web/lapilli-modeles.js"></script>
@@ -449,10 +451,8 @@
 
 </main>
 
-<!-- ================================ About (v0.16 : une fenêtre à elle, lapilli-apropos.js) ================================
-     Une colonne (l'identité, la recherche, les rubriques) et un panneau qui montre une rubrique à la fois. Les cartes d'avant y sont
-     telles quelles, avec leurs identifiants : le code qui les remplit n'a pas changé. Une rubrique dont toutes les cartes sont
-     cachées par ce code (un serveur sans voix…) cache aussi sa ligne de la colonne. -->
+<!-- ================================ About (v0.16: a window, lapilli-apropos.js and lapilli-apropos.css): a column (who it is, the search, the sections) and
+     a panel that shows one section at a time. The cards of before are in it with their ids; a section whose cards are all hidden (a server without a voice) hides its line of the column too. -->
 <dialog class="reglages" id="apropos" aria-labelledby="ap-titre">
   <div class="reglages__cadre">
     <div class="reglages__cote">

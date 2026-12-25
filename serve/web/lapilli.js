@@ -150,36 +150,6 @@ function entetes(json = false) {
   if (json) h["Content-Type"] = "application/json";
   return h;
 }
-// the server's refusal, in plain words when it is a known one; otherwise its own message, as is
-async function refus(r) {
-  let code = "", message = "";
-  try {
-    const j = await r.json();
-    const e = (j && j.error) || j || {};
-    code = e.code || e.type || ""; message = e.message || e.detail || j.detail || "";
-  } catch (e) { /* not JSON */ }
-  const connus = {
-    401: tr("This server requires an API key: add it under About.", "Ce serveur demande une clé d'API\u00a0: ajoute-la dans «\u00a0À propos\u00a0»."),
-    403: tr("The server refuses requests coming from this page's address.", "Le serveur refuse les requêtes qui viennent de l'adresse de cette page."),
-    503: tr("The engine is starting or restarting: try again in a moment.", "Le moteur démarre ou se relance\u00a0: réessaie dans un instant."),
-  };
-  let texte = connus[r.status] || "";
-  if (code === "context_length_exceeded" || /context/i.test(message) && r.status === 400) texte = tr("The message is too long for the model's context.", "Le message est trop long pour le contexte du modèle.");
-  if (code === "model_busy" || r.status === 409 && /busy/i.test(message)) texte = tr("The model is busy with another request.", "Le modèle est occupé par une autre requête.");
-  if (code === "not_thinking") texte = tr("Thinking has already finished.", "La réflexion est déjà terminée.");
-  if (code === "unknown_request") texte = tr("The server no longer knows this response.", "Le serveur ne connaît plus cette réponse.");
-  const err = new Error(texte || tr(`The server returned ${r.status}${message ? `: ${sansPoint(message)}` : ""}.`, `Le serveur a répondu ${r.status}${message ? `\u00a0: ${sansPoint(message)}` : ""}.`));
-  err.code = code; err.statut = r.status; err.detail = message;
-  err.generique = !texte;                         // (v0.16) the sentence is the server's own words (refusLu translates them)
-  return err;
-}
-
-// (v0.16) a refusal's sentence as refus() made it, with the server's own words in the page's language (SERVEUR_FR) when the
-// sentence is theirs: the reason is translated, not the sentence around it. The English page keeps the sentence as it was
-function refusLu(e) {
-  if (!e || LANGUE !== "fr" || !e.generique || !e.detail) return String((e && e.message) || e);
-  return `Le serveur a répondu ${e.statut}\u00a0: ${sansPoint(trServeur(sansPoint(e.detail)))}.`;
-}
 
 let sante = {model: "flash-next", max_context: 0, api_key: false, loaded: true};
 // (Lapilli) the first /health answer has come: until then `sante` holds the page's defaults, not this server's (About said
@@ -1021,7 +991,7 @@ $("d-etat-fermer").onclick = () => { etatDefauts = ""; genreDefauts = ""; dessin
 // compares the files it was given with the ones the server gives now: once at start (the reference), every five
 // minutes, when the tab comes back, and when the server restarts. When they differ, a notice offers to reload, never
 // while a response or a compaction is being written. Closed, it comes back only for a newer change.
-const FICHIERS_PAGE = ["./", "web/lapilli.js", "web/lapilli-monitor.js", "web/lapilli-images.js", "web/lapilli.css"];
+const FICHIERS_PAGE = ["./", ...[...document.querySelectorAll('script[src^="web/lapilli"], link[href^="web/lapilli"][rel="stylesheet"]')].map((e) => e.getAttribute("src") || e.getAttribute("href"))];
 let empreintePage = null, empreinteNeuve = null, empreinteFermee = null, verifPage = 0, verifEnVol = false, depuisServeur = null, avisPage = null;
 function empreinte(texte) {                       // FNV-1a on 32 bits: enough to tell two versions of the page apart
   let h = 0x811c9dc5;
@@ -1172,12 +1142,12 @@ function dessinerModeles(m) {
   if (carte.hidden) return;
   const live = (m && m.live) || {};
   const occupe = live.state === "generating" || live.state === "reading" || (live.queued || 0) > 0;
-  const enAction = !!geste && geste.apres == null;
+  const enAction = !!geste && geste.apres == null, pause = Pause.tenu(m);
   const bloque = enAction || !!bascule || !!attente || !!enCours || echecs >= 3;
   const pourquoi = enCours ? tr("Wait for the response being written to finish.", "Attends la fin de la réponse en cours.")
     : bascule || attente || enAction ? tr("A change of model is under way.", "Un changement de modèle est en cours.")
       : echecs >= 3 ? tr("The server cannot be reached.", "Le serveur est injoignable.") : "";
-  if (confirmation && (bloque || !liste.some((r) => r.id === confirmation.modele))) confirmation = null;
+  if (confirmation && (bloque || pause && confirmation.quoi === "use" || !liste.some((r) => r.id === confirmation.modele))) confirmation = null;
   const lignes = liste.map((row) => {
     const e = etatModele(row, m);
     const actuel = row.id === enService;
@@ -1187,9 +1157,9 @@ function dessinerModeles(m) {
         titre: pourquoi || (occupe ? tr("A response is being written: unload it when it has finished.", "Une réponse s'écrit\u00a0: décharge-le quand elle est finie.")
           : tr(`Unload ${row.id} and free its memory on the GPUs`, `Décharger ${row.id} et libérer sa mémoire sur les cartes`))};
     } else if (actuel && (e.cle === "unloaded" || e.cle === "failed")) {
-      b = {quoi: "load", libelle: tr("Load", "Charger"), interdit: bloque, titre: pourquoi || tr(`Load ${row.id}`, `Charger ${row.id}`)};
+      b = {quoi: "load", libelle: tr("Load", "Charger"), interdit: bloque || pause, titre: pourquoi || Pause.raison(m) || tr(`Load ${row.id}`, `Charger ${row.id}`)};
     } else if (!actuel && e.cle !== "loading") {
-      b = {quoi: "use", libelle: tr("Use", "Utiliser"), interdit: bloque, titre: pourquoi || tr(`Switch to ${row.id}`, `Passer à ${row.id}`)};
+      b = {quoi: "use", libelle: tr("Use", "Utiliser"), interdit: bloque || pause, titre: pourquoi || Pause.raison(m) || tr(`Switch to ${row.id}`, `Passer à ${row.id}`)};
     }
     // (v0.9) Remove: a pack this page may delete (Catalogue.suppression: its model folder's, no config names it), never the
     // model in service
@@ -1215,6 +1185,7 @@ function dessinerModeles(m) {
     boite.replaceChildren(...lignes.map((l) => ligneModele(l, enService)));
     if (ouvre) { const b = boite.querySelector(".modele__confirmer [data-geste='annuler']"); if (b) b.focus(); }
   }
+  Pause.dessiner(m);
   // the state line: a switch under way (this page's or another client's), a gesture waiting for its answer, then its result
   const pctEn = live.state === "loading" && live.load && live.load.percent != null ? ` ${nf(live.load.percent)}%` : "";
   const pctFr = pctEn ? ` ${nf(live.load.percent)}\u00a0%` : "";
@@ -1366,6 +1337,7 @@ async function relever() {
       if (depuis && depuisServeur && depuis !== depuisServeur) verifierPage();
       if (depuis) depuisServeur = depuis;
       if (geste && geste.apres != null && numero > geste.apres) geste = null;   // (v0.7) a reading after the answer: the server's own state
+      Pause.releve(numero);
       // (v0.9) "X was removed" no longer holds once X is in the list again (downloaded again, here or from another page)
       if (resultatModeles && resultatModeles.supprime && numero > resultatModeles.apres && (mesures.models || []).some((x) => x && x.id === resultatModeles.supprime)) resultatModeles = null;
       // (v0.9) the catalog changed (a download started or ended, a pack removed: here or from another page): About reads it
@@ -1461,6 +1433,7 @@ function dessinerPastille(m) {
     if (geste.apres != null && geste.quoi === "unload" && live.state !== "unloaded") { poserPastille("attente", tr("Not\u00a0loaded", "Pas\u00a0chargé")); return; }
     if (geste.apres != null && geste.quoi !== "unload" && live.state === "loading") { poserPastille("repos", tr("Idle", "Au\u00a0repos")); return; }
   }
+  if (Pause.pastille(m)) return;
   const e = etatDe(live);
   const pct = (live.load || {}).percent;
   const lu = partLue(live);
@@ -3699,7 +3672,7 @@ async function demander(c, rattrapage = false, suite = null) {
   if (reglages.graine !== "" && Number.isFinite(+reglages.graine)) corps.seed = +reglages.graine;
   m.limite = corps.max_tokens ? (avant ? avant.ecrits : 0) + corps.max_tokens : null;
 
-  let usage = null, timings = null, fin = null, refuse = null;
+  let usage = null, timings = null, fin = null, refuse = null, refusPause = false;
   try {
     const r = await fetch("v1/chat/completions", {method: "POST", headers: {...entetes(true), "x-client-request-id": enCours.idClient},
                                                     body: JSON.stringify(corps), signal: controleur.signal});
@@ -3773,7 +3746,7 @@ async function demander(c, rattrapage = false, suite = null) {
     // the request instead of ending it (src/dense/session.cpp). For the page it is a response the context cut.
     else if (/no room for a draft block/i.test(String(e.message || ""))) { fin = "length"; m.pleinMoteur = true; }
     else {
-      m.erreur = refusLu(e);
+      m.erreur = refusLu(e); refusPause = !!e.pause;
       // refused for lack of room with messages before this one: it is the conversation that no longer fits. What the
       // server says it weighs (its own count) is kept: a compaction can still make room and send the message again.
       if (e.statut === 400 && /context/i.test(`${e.code} ${e.detail}`) && vueModele(c.messages).filter((x) => !estNoeud(x) && x !== m).length > 1) {
@@ -3850,7 +3823,7 @@ async function demander(c, rattrapage = false, suite = null) {
   }
   // refused for lack of room: once, compact what the server's own count says must go, and send the message again
   if (refuse && !rattrapage && !suite && reglages.compactionAuto && await rattraper(c, m, refuse.lu)) return;
-  if (m.erreur) annonce("erreur", tr("The response failed", "La réponse a échoué"), m.erreur, 9000);
+  if (m.erreur) Pause.garder(annonce("erreur", tr("The response failed", "La réponse a échoué"), m.erreur, 9000), refusPause);
   garderConvs(); dessinerConvs();
   majLapilli(fini.el, m, false);
   // the "Regenerate" button lives on the last message only: redraw the meta lines of the others

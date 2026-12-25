@@ -412,6 +412,7 @@ class WebApp(unittest.TestCase):
                            ("/web/favicon.svg", "image/svg+xml"), ("/web/favicon-32.png", "image/png"),
                            ("/web/apple-touch-icon.png", "image/png"), ("/web/salty-card-wave.webp", "image/webp"),
                            ("/web/lapilli.js", "javascript"), ("/web/lapilli.css", "text/css"),
+                           ("/web/lapilli-refus.js", "javascript"), ("/web/lapilli-apropos.css", "text/css"),
                            ("/web/marked.umd.js", "javascript"), ("/web/lapilli-icons.svg", "image/svg+xml"),
                            ("/fonts/geist-latin-wght.woff2", "font/woff2"),
                            ("/fonts/geist-mono-latin-wght.woff2", "font/woff2")):

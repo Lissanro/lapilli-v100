@@ -19,6 +19,10 @@ Wait for outstanding requests to drain and retry until `unloaded` or `not loaded
 external GPU use. Send `POST /wake` with `{}` to resume admission. Weights reload on demand.
 Unloading discards live engine state.
 
+(Lapilli) The image server and the voice leave the cards too, and `unload` answers `unloaded` once their programs have ended. Until
+`/wake`, the voice works on the processor and an image request gets the same 503. The page says **Paused**, and About, **Models** has a
+**Resume** button: it sends `POST /wake`. `/metrics` carries `"given": "pause"` meanwhile, and `"given": "sleep"` after the `POST /sleep` below.
+
 ## Concurrent requests
 
 A model of several slots runs one request at a time unless `--max-running N` (config `"max-running"`) asks for more, up to its most
@@ -372,6 +376,7 @@ After explicit sleep, inference, automatic model swaps and `/load` return `503` 
 continues to wake on the next request. An external GPU owner must wait for sleep's `200` before taking the cards and
 release the cards before waking. `/wake` restores the model, its expert cache and its sidecar before replying
 `200 {"status": "awake"}`. It can reload if the process ended; a failed wake retains the external ownership hold.
+(Lapilli) The image server and the voice leave the cards with the model, and the voice works on the processor until `/wake`.
 With several configured models the hold covers the router, and wake returns to the model that was explicitly slept. With
 [several models loaded](configuration/models.md#several-models-loaded-at-once), `/sleep` and `/wake` cover every loaded model.
 

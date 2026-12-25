@@ -281,6 +281,7 @@ const Voix = (() => {
     no_ram: () => tr("This machine is short of memory for the voice.", "Cette machine manque de mémoire pour la voix."),
     no_room: () => tr("The card set for the ear has no room left.", "La carte choisie pour l'oreille n'a plus assez de place."),
     https: () => tr("This server cannot answer https.", "Ce serveur ne sait pas répondre en https."),
+    given: () => tr("Another program has the cards, and this voice needs one.", "Un autre programme a pris les cartes, et cette voix en demande une."),
     no_free_card: () => tr("Every card holds the model: choose the processor for the ear in About > Voice.", "Toutes les cartes tiennent le modèle\u00a0: choisis le processeur pour l'oreille dans À propos › Voix."),
   };
   const phrase = (m) => (CODES[m.code] ? CODES[m.code]() : trServeur(m.message));

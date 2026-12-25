@@ -339,6 +339,7 @@ const VoixCarte = (() => {
       no_free_card: () => tr("no card is free of the model", "aucune carte n'est libre du modèle"),
       missing: () => tr("to download", "à télécharger"),
       failed: () => tr("it stopped on its card", "elle s'est arrêtée sur sa carte"),
+      given: () => tr("another program has the cards", "un autre programme a pris les cartes"),
       no_ram: () => tr(`not enough memory in this machine${place}`, `pas assez de mémoire dans cette machine${place}`),
     }[p.reason]?.() ?? p.reason;
   }
@@ -358,12 +359,12 @@ const VoixCarte = (() => {
       return tr(`${nom} stopped on card ${x.card}: Monitor > Logs says why`, `${nom} s'est arrêté sur la carte ${x.card}\u00a0: Moniteur › Journal dit pourquoi`);
     };
     const reessayer = (x, cle) => (x && !fixe(cle) ? `<button type="button" class="btn btn--doux btn--petit" data-reessayer="${cle}">${tr("Try the card again", "Réessayer la carte")}</button>` : "");
-    const refusee = !p.extra ? "" : p.extra.failed ? panne(p.extra.failed) : tr(`Card ${p.extra.card} has no room for it.`, `La carte ${p.extra.card} n'a pas la place pour elle.`);
+    const refusee = !p.extra ? "" : p.extra.failed ? panne(p.extra.failed) : p.extra.given ? raison({reason: "given"}) : tr(`Card ${p.extra.card} has no room for it.`, `La carte ${p.extra.card} n'a pas la place pour elle.`);
     const nomVoix = (id) => (etat.voices.find((x) => x.id === id) || {name: id}).name, e = v.extra || {};
     const relais = e.instead_of ? tr(`${nomVoix(e.voice)} speaks for ${nomVoix(e.instead_of)}${e.failed ? "" : `: ${raison({...e, reason: e.refused})}`}`,
       `${nomVoix(e.voice)} remplace ${nomVoix(e.instead_of)}${e.failed ? "" : `\u00a0: ${raison({...e, reason: e.refused})}`}`) : "";
     const lignes = [
-      [tr("Ear in use", "Oreille en service"), [oreille(p.engine), ou(p)], [p.extra && p.extra.failed ? "" : raison(p), refusee], reessayer(p.extra && p.extra.failed, "ear_place")],
+      [tr("Ear in use", "Oreille en service"), [oreille(p.engine), ou(p)], [p.extra && (p.extra.failed || p.extra.given) ? "" : raison(p), refusee], reessayer(p.extra && p.extra.failed, "ear_place")],
       [tr("Voice in use", "Voix en service"), [MODELES[v.engine][0](), ou(v)], [v.where && !surCarte(v.engine) ? "" : raison(v, true), relais, panne(e.failed)], reessayer(e.failed, "voice_place")],
       [tr("In memory", "En mémoire"), vive ? [tr("yes", "oui"), n ? trN(n, "1 conversation open", `${n} conversations open`, "1 conversation ouverte", `${n} conversations ouvertes`) : ""]
         : [tr("no, a conversation loads them", "non, une conversation les charge")], [], ""],

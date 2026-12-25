@@ -348,11 +348,11 @@ const Moniteur = (() => {
   function apercu(m) {
     const live = m.live || {}, hw = m.hardware || {}, st = m.hardware_static || {}, eng = m.engine || {}, h = m.history || {};
     const req = m.requests || [], dern = req[0];
-    const e = etatDe(live);
+    const pause = Pause.auRepos(m), e = pause ? "attente" : etatDe(live);
     // the model's status
     const libelles = {connexion: tr("Connecting…", "Connexion…"), chargement: tr("Loading the model", "Chargement du modèle"), lecture: tr("Reading the message", "Lecture du message"), reflexion: tr("Thinking", "Réflexion"),
                       ecriture: tr("Writing", "Écriture"), repos: tr("Idle", "Au repos"), attente: live.state === "unloaded" ? tr("Not loaded", "Pas chargé") : live.state === "asleep" ? tr("Asleep", "En veille") : tr("Waiting", "En attente")};
-    $("etat-libelle").textContent = libelles[e] || tr("Idle", "Au repos");
+    $("etat-libelle").textContent = pause ? tr("Paused by another program", "En pause, par un autre programme") : libelles[e] || tr("Idle", "Au repos");
     for (const b of document.querySelectorAll("#etat-badges .badge")) b.classList.toggle("allume", b.dataset.b === e || (b.dataset.b === "attente" && live.queued > 0));
     let detail = [], part = 0, ton = null;
     if (e === "chargement") {
@@ -367,10 +367,10 @@ const Moniteur = (() => {
       const max = enCours && reglages.longueur > 0 ? reglages.longueur : 0;
       part = max ? (live.generated || 0) / max : 0;
       detail = [trN(live.generated, `${nf(live.generated)} token written`, `${nf(live.generated)} tokens written`, `${nf(live.generated)}\u00a0jeton écrit`, `${nf(live.generated)}\u00a0jetons écrits`), live.tok_s ? tr(`${nf(live.tok_s, 1)} tokens/s`, `${nf(live.tok_s, 1)}\u00a0jetons/s`) : null, live.elapsed_s != null ? tr(`${nf(live.elapsed_s, 1)} s`, `${nf(live.elapsed_s, 1)}\u00a0s`) : null];
-    } else if (dern) {
+    } else if (dern && !pause) {
       detail = [tr(`Last response: ${nf(dern.output_tokens)} ${trN(dern.output_tokens, "token", "tokens", "jeton", "jetons")}${dern.decode_tok_s ? ` at ${nf(dern.decode_tok_s, 1)} tokens/s` : ""}`, `Dernière réponse\u00a0: ${nf(dern.output_tokens)}\u00a0${trN(dern.output_tokens, "token", "tokens", "jeton", "jetons")}${dern.decode_tok_s ? ` à ${nf(dern.decode_tok_s, 1)}\u00a0jetons/s` : ""}`), ilYa(dern.time * 1000)];
     } else {
-      detail = [tr("Waiting for a question", "En attente d'une question")];
+      detail = [pause ? tr("Resume the server in About > Models", "Reprends le serveur dans À propos › Modèles") : tr("Waiting for a question", "En attente d'une question")];
     }
     $("etat-detail").innerHTML = morceaux(detail) || "&nbsp;";
     const b = $("etat-barre");

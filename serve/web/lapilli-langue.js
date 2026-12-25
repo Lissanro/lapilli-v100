@@ -280,12 +280,13 @@ const SERVEUR_FR = [
   [/^the engine is starting \(a minute or two\); try again shortly$/, () => "le moteur démarre (une minute ou deux)\u00a0: réessaie dans un instant"],
   [/^not kept for the next start \((.*)\)$/s, (e) => `pas gardé pour le prochain démarrage (${e})`],
   [/^a request is running or queued$/, () => "une requête est en cours ou en attente"],
+  [/^another model is swapping, unloading or serving a request$/, () => "un autre modèle change, se décharge ou répond"],
   [/^model not found$/, () => "modèle introuvable"],
   [/^the GPU is in use by another program: (\d+) MiB of VRAM free, the model needs (\d+) \(min_free_vram_mib\)(?:; held by (.+?))? - it stays unloaded until that is free$/s,
    (a, b, h) => `la carte sert à un autre programme\u00a0: ${Number(a).toLocaleString("fr-FR")}\u00a0Mo de VRAM libres, le modèle en demande ${Number(b).toLocaleString("fr-FR")} (min_free_vram_mib)${h ? `, elle est tenue par ${h}` : ""}\u00a0; il reste déchargé tant qu'elle n'est pas libre`],
   [/^GPU control is held; POST \/wake before (loading a model|using the model)$/,
-   (q) => `un autre outil tient les cartes\u00a0: réveille le serveur (POST /wake) avant ${q === "using the model" ? "de te servir du modèle" : "de charger un modèle"}`],
-  [/^the model was put to sleep externally; POST \/wake before using it$/, () => "le modèle a été mis en veille par un autre outil\u00a0: réveille-le (POST /wake) avant de t'en servir"],
+   (q) => `un autre programme a pris les cartes\u00a0: reprends le serveur dans À propos › Modèles avant ${q === "using the model" ? "de te servir du modèle" : "de charger un modèle"}`],
+  [/^the model was put to sleep externally; POST \/wake before using it$/, () => "le modèle a été mis en veille par un autre programme\u00a0: reprends le serveur dans À propos › Modèles avant de t'en servir"],
   [/^the model cannot wake: (.*)$/s, (e) => `le modèle ne se réveille pas\u00a0: ${e}`],
   [/^the server is stopping$/, () => "le serveur s'arrête"],
   // (v0.17) Basalt 0.8.0 to 0.10.0: a server paused by another tool (POST /pause; the page's Load and a message get the second
@@ -293,7 +294,7 @@ const SERVEUR_FR = [
   // solo session's engine restarted under a request (serve/router.py, serve/engine/process_solo.py; the handler adds "; the
   // next request restarts it")
   [/^the server is paused; POST \/wake (before loading a model|to serve requests again)$/,
-   (q) => `le serveur est en pause\u00a0: réveille-le (POST /wake) ${q === "before loading a model" ? "avant de charger un modèle" : "pour qu'il réponde de nouveau"}`],
+   (q) => `le serveur est en pause\u00a0: reprends-le dans À propos › Modèles ${q === "before loading a model" ? "avant de charger un modèle" : "pour qu'il réponde de nouveau"}`],
   [/^the request waited ([\d.]+(?:e[+-]?\d+)?) s for (.+) \(queue-timeout\); try again shortly$/s,
    (n, m) => `la requête a attendu ${n.replace(".", ",")}\u00a0s pour ${m} (queue-timeout)\u00a0: réessaie dans un instant`],
   [/^(\d+) requests are waiting already \(max-queue\); try again shortly$/,
