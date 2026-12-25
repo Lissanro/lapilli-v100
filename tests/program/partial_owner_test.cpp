@@ -223,6 +223,26 @@ void test_a_part_read_stays_while_a_slot_runs() {
     CHECK(h.pool.backed[1] == 200);
 }
 
+// (Lapilli) no other slot runs, whose end would give room back: without the part read's cells these two would end (`room`)
+void test_a_part_read_leaves_for_a_running_slot() {
+    PoolHarness h(/*room=*/500, /*read=*/400, /*total=*/470);
+    h.rt->bs[2].active = true;
+    h.rt->bs[2].p = 100;
+    h.pool.backed[2] = 30;
+    CHECK(h.rt->pool_back(2, 230, true).ok());   // its next window
+    CHECK(!h.rt->bs[1].partial && !h.rt->bs[1].cached && h.rt->bs[1].partial_owner == 0);
+    CHECK(h.pool.backed[1] == 0 && h.pool.backed[2] == 230);
+}
+
+void test_a_part_read_leaves_for_a_preempted_slot() {
+    PoolHarness h(/*room=*/500, /*read=*/400, /*total=*/470);
+    h.rt->bs[2].active = h.rt->bs[2].swapped = true;
+    h.rt->bs[2].p = 200;
+    CHECK(h.rt->pool_back(2, 230, true, /*force_yield=*/true).ok());   // its return
+    CHECK(!h.rt->bs[1].partial && !h.rt->bs[1].cached);
+    CHECK(h.pool.backed[1] == 0 && h.pool.backed[2] == 230);
+}
+
 void test_two_reads_that_gave_way_do_not_block_each_other() {
     PoolHarness h(/*room=*/500, /*read=*/300, /*total=*/470);
     h.pool.backed[1] = 300;
@@ -246,6 +266,8 @@ int main() {
     test_a_read_keeps_its_cells_while_the_pool_has_room();
     test_a_part_read_leaves_when_nothing_runs();
     test_a_part_read_stays_while_a_slot_runs();
+    test_a_part_read_leaves_for_a_running_slot();
+    test_a_part_read_leaves_for_a_preempted_slot();
     test_two_reads_that_gave_way_do_not_block_each_other();
     test_a_prompt_over_the_pool_is_refused();
     test_released_when_its_request_leaves();
