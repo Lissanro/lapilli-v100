@@ -254,12 +254,6 @@ no line when it parks (DeepSeek) shows them after its first restore, without evi
 
 ## The page on its own port: `--web-port`
 
-(Lapilli) Not yet: the server refuses `--web-port` and `--web-host` at start, on the command line and as `web-port` and
-`web-host` in a `--config` file. Lapilli's page calls all its routes on the server's port (the models, the chat, the voice,
-the images, the conversations), so on a port of its own it would not work, and those routes would stay on `--port`. The
-split comes in a later version. Until then, keep the server on this PC with `--host 127.0.0.1` (the default), or open it
-with a key, `--api-key`. The rest of this section is Basalt's, for when the page has a port of its own.
-
 `--web-port N` puts the page on a listener of its own (`--web-host`, default `127.0.0.1`), so the APIs
 can be published (a tunnel, `--host 0.0.0.0`) while the page stays on this PC. The page's port serves the page, `/web/*`,
 the fonts, `/api-monitor`, `/status`, the page's data (`/api/state/stream`, `/api/logs`, `/api/monitor`, the chat's routes) and
@@ -271,6 +265,15 @@ needs it. The chat, Salty and the Benchmark call `--port` at the host the browse
 that is one address other than `--web-host`), and the API port lets the page in through CORS without a `--cors-origin`.
 `--open` opens the page's port. A port in use stops the start, naming its flag, and so do `--web-port` equal to `--port`
 and `--web-host` without `--web-port`.
+
+(Lapilli) Lapilli's page is on the page's port with Basalt's console (`/dashboard`), and so is all that it keeps and changes:
+the conversations and the gallery (`/api/conversations/*`, `/api/galerie/*`), the models (`/api/models*`), the engine's
+settings (`/api/engine-settings`), the images (`/api/images*`), the voice (`/api/voice*`) and the look for a newer version
+(`/api/update-check`). `--port` answers 404 for all of them.
+
+The page sends the messages and reads the figures on `--port`, so a device that opens the page must reach both ports. For
+your phone, `--host 0.0.0.0 --web-host 0.0.0.0 --web-port 8081`, with `--api-key`. When the page opens and `--port` does not
+answer, the page says which address is silent.
 
 ## Parked conversations hold their RAM
 
@@ -341,11 +344,11 @@ Talk to the model and hear it answer, all on this machine: [the voice, step by s
 ## https on the same address: `--https`
 
 `--https` makes the server answer `https://` at the same address and port as `http://`: it tells the two apart by the first byte of each
-connection. Browsers give a page the microphone over https only (and on `localhost`), so a phone needs it to talk to the model. The page's
+connection. With [`--web-port`](#the-page-on-its-own-port---web-port) both ports do, with one certificate. Browsers give a page the microphone over https only (and on `localhost`), so a phone needs it to talk to the model. The page's
 switch is **Microphone of other devices**, in About > Voice.
 
 The server makes its own certificate (P-256, for this machine's names and addresses), keeps it in its cache and makes another before its 825
-days are over, so a browser warns once. `--https-cert FILE` and `--https-key FILE` give yours instead, in PEM (mkcert's, or `tailscale
+days are over, so a browser warns once (Firefox once for each port). `--https-cert FILE` and `--https-key FILE` give yours instead, in PEM (mkcert's, or `tailscale
 cert`'s); the first one alone turns https on. `http://` goes on answering: https adds nothing to it and takes nothing from it.
 
 ## Sleep: `--idle-sleep`

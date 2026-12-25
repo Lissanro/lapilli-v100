@@ -144,15 +144,18 @@ def settings_checks(argv: list[str]) -> list[Check]:
     if not checks:
         checks = [("model", True, f"model: {m.model}") for m, *_rest in settings if m.model]
     a = settings[0][0]
+    here = a.listen_fd is not None                      # may a server that runs with these settings hold the page's port?
     if a.listen_fd is not None:                         # the socket is passed in at start: no port to bind
         checks.append(("port", True, f"--listen-fd {a.listen_fd}: the socket is passed in, no port is bound"))
+        a.port = None                                   # the port is the socket's, not --port's default
     else:
         try:
             check_listener(a.host, a.port, "--port")
         except ValueError as e:
             checks.append(("port", False, str(e)))
         except OSError as e:
-            if serves_basalt(a.host, a.port):           # a Basalt server already runs there: the port is in the right hands
+            here = serves_basalt(a.host, a.port)        # a Basalt server already runs there: the port is in the right hands
+            if here:
                 checks.append(("port", True, f"port {a.port} on {a.host}: this server"))
             else:
                 checks.append(("port", False, f"port {a.port} on {a.host} is not free ({e.strerror or e}): stop what holds it, "
@@ -162,7 +165,11 @@ def settings_checks(argv: list[str]) -> list[Check]:
     try:
         web_host = check_web_listener(a)
     except ValueError as e:
-        checks.append(("web_port", False, str(e)))
+        web, web_host = a.web_port, a.web_host or "127.0.0.1"
+        if here and web not in (None, a.port) and 0 < web <= 65535 and serves_basalt(web_host, web):       # its page's port too
+            checks.append(("web_port", True, f"port {web} on {web_host}: this server"))
+        else:
+            checks.append(("web_port", False, str(e)))
     else:
         if a.web_port is not None:
             checks.append(("web_port", True, f"port {a.web_port} on {web_host} is free"))

@@ -538,8 +538,8 @@ web-host.flag = {by_hand = true}
 web-host.help = "the address the page listens on, with --web-port (default 127.0.0.1: this PC only)"
 web-host.doc = {type = "address", default = "`127.0.0.1`", text = "The page's listen address. Needs `web-port`."}
 web-port.flag = {type = "int", by_hand = false}
-web-port.help = "give the page a port of its own: the page, its data, /status and the model controls listen on --web-host/--web-port, the client APIs (/v1, Anthropic, Kobold, /metrics) on --host/--port, and each port answers 404 for the other's routes (/health answers on both). Must differ from --port. Omitted: one port serves everything"
-web-port.doc = {type = "integer, not `port`", default = "none (one port)", text = "The page's own port. The page, its data, `/status` and the model controls listen on `web-host`/`web-port` and the client APIs (`/v1/*`, Anthropic, Kobold, `/metrics`) on `host`/`port`; each answers 404 for the other's routes, `/health` answers on both, and `api-key` guards both. Omitted: one port serves everything. [running](../running.md#the-page-on-its-own-port---web-port)"}
+web-port.help = "give the page a port of its own: the page, its data, /status and the model controls listen on --web-host/--web-port, the client APIs (/v1, Anthropic, Kobold, /metrics) on --host/--port, and each port answers 404 for the other's routes (/health answers on both). The page calls the APIs on --port: a device that opens it must reach both. Must differ from --port. Omitted: one port serves everything"
+web-port.doc = {type = "integer, not `port`", default = "none (one port)", text = "The page's own port. The page, its data, `/status` and the model controls listen on `web-host`/`web-port` and the client APIs (`/v1/*`, Anthropic, Kobold, `/metrics`) on `host`/`port`; each answers 404 for the other's routes, `/health` answers on both, and `api-key` guards both. The page calls the APIs on `port`: a device that opens it must reach both. Omitted: one port serves everything. [running](../running.md#the-page-on-its-own-port---web-port)"}
 gpu.flag = {scope = "entry"}
 gpu.help = "the GPUs to use, as nvidia-smi numbers them: a number (0), a list whose first is the main card (0,1), or all (default: GPU 0 alone)"
 gpu.doc = {type = "`\"0\"`, `\"0,1\"`, `\"all\"`", default = "GPU 0 alone", text = "Cards, numbered as `nvidia-smi`. The first is the main card; `all` is every visible card in order. Unset with more cards visible: one warning at start. `basalt` and `basalt-bench` take it too. [GPUs](gpus.md)"}
@@ -736,7 +736,7 @@ images-port.help = "the image server's port, on 127.0.0.1 only (default 8099)"
 images-cap-gib.flag = {value = "GIB", type = "int", default = 40}
 images-cap-gib.help = "Windows: the hard cap of the image server's working set, from its start (default 40)"
 https.flag = {action = "on-off"}
-https.help = "answer https:// on this same address too, for the microphone of a phone or another PC: browsers give it to a secure page only (default: the switch of the page's Voice card, off at first)"
+https.help = "answer https:// on this same address too (with --web-port, on both), for the microphone of a phone or another PC: browsers give it to a secure page only (default: the switch of the page's Voice card, off at first)"
 https-cert.flag = {value = "FILE", default = "", by_hand = true}
 https-cert.help = "the certificate https uses, in PEM, like mkcert's or Tailscale's (default: one this server makes, which a browser warns about once)"
 https-key.flag = {value = "FILE", default = "", by_hand = true}

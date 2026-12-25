@@ -133,7 +133,7 @@ def check_web_listener(a) -> str:
     """Check the page's own listener when configured and return its bind address, for both serve and doctor."""
     if a.web_host is not None and a.web_port is None:
         raise ValueError("--web-host needs --web-port N")
-    if a.web_port == a.port:
+    if a.web_port is not None and a.web_port == a.port:
         raise ValueError("--web-port must differ from --port")
     web_host = a.web_host or "127.0.0.1"                # the page stays on this PC unless --web-host says otherwise
     if a.web_port is not None:

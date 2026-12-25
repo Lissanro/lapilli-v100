@@ -22,8 +22,8 @@ import time
 import unittest
 from pathlib import Path
 
-from serve import web_port as W
-from serve.handler import V1_V1_ALIASES, request_path, unimplemented_family
+from serve import doctor, web_port as W
+from serve.handler import V1_V1_ALIASES, unimplemented_family
 from serve.util import websocket
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -370,6 +370,92 @@ class ThePage(unittest.TestCase):
             door = json.loads(s.ask(s.web, "GET", "/api/voice", host="127.0.0.3", **self.key)[2])["door"]
             self.assertEqual((door["hosts"], door["port"]), (["127.0.0.3"], s.web))
             self.assertIn(f'("127.0.0.2" || location.hostname) + ":{s.api}/"'.encode(), s.ask(s.web, "GET", "/", host="127.0.0.3")[2])
+
+
+class Starts(unittest.TestCase):
+    """Each way to give the page its port: what the server does with it, and that the doctor says the same beforehand."""
+
+    def doctor(self, *argv) -> dict:
+        return {name: (ok, text) for name, ok, text in doctor.settings_checks(["--mock-engine", *argv]) if name != "model"}
+
+    def start(self, *argv, ports=(), **how) -> str | None:
+        """Start a server: the error it stops with, or None once it answers on every one of `ports`."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d, open(Path(d) / "log.txt", "w+b") as log:
+            p = subprocess.Popen([sys.executable, "-B", "-m", "serve.server", "--mock-engine", *argv], cwd=ROOT,
+                                 env={**os.environ, "HOME": d, "USERPROFILE": d}, stdin=subprocess.DEVNULL, stdout=log, stderr=log, **how)
+            try:
+                silent, end = set(ports), time.monotonic() + 60
+                while silent and p.poll() is None:
+                    self.assertLess(time.monotonic(), end, f"nothing answers on {silent}")
+                    for port in sorted(silent):
+                        with contextlib.suppress(OSError):
+                            silent -= {port} if Served(Path(d), port, port).ask(port, "GET", "/health")[0] == 200 else set()
+                    time.sleep(0.05)
+                if not silent:
+                    return None
+                self.assertEqual(p.returncode, 2)
+                log.seek(0)
+                return re.search(r"\[server\] error: (.*)", log.read().decode(errors="replace"))[1].strip()
+            finally:
+                if p.poll() is None:
+                    p.terminate()
+                p.wait(timeout=20)
+
+    def test_the_doctor_says_what_the_server_does(self):
+        with tempfile.TemporaryDirectory() as d, socket.socket() as other:
+            other.bind(("127.0.0.1", 0))
+            other.listen()
+            taken = str(other.getsockname()[1])
+
+            def config(**server) -> list[str]:
+                at = Path(d) / f"{len(list(Path(d).iterdir()))}.json"
+                at.write_text(json.dumps({"version": 2, "server": server, "models": [{"model": "m.basalt"}]}), encoding="utf-8")
+                return ["--config", str(at)]
+            alone = "--web-host needs --web-port N"          # and with the flag it names, the server starts: the way after it
+            # page: True, on its own port; None, beside the API; else why the server does not start
+            for way, page in ((lambda p, w: ["--port", p, "--web-port", w], True),
+                              (lambda p, w: config(port=int(p), **{"web-port": int(w)}), True),
+                              (lambda p, w: [*config(port=int(p)), "--web-port", w], True),
+                              (lambda p, w: ["--port", p, "--web-host", "127.0.0.1"], alone),
+                              (lambda p, w: ["--port", p, "--web-host", "127.0.0.1", "--web-port", w], True),
+                              (lambda p, w: config(port=int(p), **{"web-host": "127.0.0.1"}), alone),
+                              (lambda p, w: ["--port", p, "--web-port", p], "--web-port must differ from --port"),
+                              (lambda p, w: ["--port", p, "--web-port", taken], f"port {taken} is in use (--web-port N)"),
+                              (lambda p, w: ["--port", p], None)):
+                port, web = str(free_port()), str(free_port())
+                argv = way(port, web)
+                with self.subTest(argv=argv):
+                    due = {"port": (True, f"port {port} on 127.0.0.1 is free")}
+                    if page is not None:
+                        due["web_port"] = (True, f"port {web} on 127.0.0.1 is free") if page is True else (False, page)
+                    self.assertEqual(self.doctor(*argv), due)
+                    ends = self.start(*argv, ports=[int(port), int(web)] if page is True else [int(port)])
+                    self.assertEqual(ends, page if isinstance(page, str) else None)
+
+    def test_the_doctor_of_a_server_that_runs(self):
+        """`basalt doctor` beside the server: its two ports are in the right hands. Another program on the page's is a problem."""
+        with served() as s, socket.socket() as other:
+            other.bind(("127.0.0.1", 0))
+            other.listen()
+            taken = other.getsockname()[1]
+            self.assertEqual(self.doctor("--port", str(s.api), "--web-port", str(s.web)),
+                             {"port": (True, f"port {s.api} on 127.0.0.1: this server"), "web_port": (True, f"port {s.web} on 127.0.0.1: this server")})
+            for web, why in ((taken, f"port {taken} is in use (--web-port N)"), (s.api, "--web-port must differ from --port"),
+                             (70000, "--web-port 70000 must be between 0 and 65535")):
+                self.assertEqual(self.doctor("--port", str(s.api), "--web-port", str(web))["web_port"], (False, why))
+            # a second server that wants the first one's page port does not get it
+            self.assertEqual(self.doctor("--port", str(free_port()), "--web-port", str(s.web))["web_port"], (False, f"port {s.web} is in use (--web-port N)"))
+
+    @unittest.skipUnless(sys.platform == "linux", "a listening socket on a descriptor is a Linux thing")
+    def test_a_socket_passed_in_leaves_port_to_the_page(self):
+        """--listen-fd replaces --host and --port: the page may have the port they name (8080 when they are left out)."""
+        with socket.socket() as api:
+            api.bind(("127.0.0.1", 0))
+            api.listen()
+            web, fd = str(free_port()), api.fileno()
+            argv = ["--listen-fd", str(fd), "--port", web, "--web-port", web]
+            self.assertEqual(self.doctor(*argv)["web_port"], (True, f"port {web} on 127.0.0.1 is free"))
+            self.assertIsNone(self.start(*argv, ports=[api.getsockname()[1], int(web)], pass_fds=[fd]))
 
 
 if __name__ == "__main__":
