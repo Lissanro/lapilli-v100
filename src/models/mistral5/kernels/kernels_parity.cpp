@@ -10,6 +10,7 @@
 #include "basalt/kernels/mx_screen.hpp"
 #include "basalt/kernels/native_mmvq.hpp"
 #include "basalt/kernels/row_norm.hpp"
+#include "../../../../tests/models/mistral5/v100_cases.hpp"   // (Lapilli) the cases a V100 leaves out, its own bits
 #include "bench_mma_peak.hpp"
 #include "conv_prompt_parity.hpp"
 #include "decode_bench.hpp"
@@ -71,6 +72,7 @@ void test_gdp_commit() {
     float* got = zeros<float>(layers * S);
     const size_t bytes = layers * S * sizeof(float);
     const uint64_t hashes[] = {0x92ca6fac71944a62ull, 0xb159d1125efe0031ull, 0xb4dc7fe8075fc122ull, 0x9e462745ae805510ull};
+    const uint64_t v100_hashes[] = {0, 0, 0, 0};   // (Lapilli) a V100's, where they differ (0: not recorded yet)
     int i = 0;
     for (int n : {1, 2, 3, kRows - 1}) {
         cudaMemcpy(ref, initial, bytes, cudaMemcpyDeviceToDevice);
@@ -79,7 +81,9 @@ void test_gdp_commit() {
         gdp_commit(conv, ab, got, layers, n, s, nullptr);
         const auto expected = host(ref, layers * S), actual = host(got, layers * S);
         expect(std::memcmp(actual.data(), expected.data(), bytes) == 0, "gdp_commit: the bits of separate layers");
-        expect(fnv1a64(actual.data(), bytes) == hashes[i++], "gdp_commit: frozen state");
+        expect(v100::bits_ok(fnv1a64(actual.data(), bytes), hashes[i], v100_hashes[i], ("gdp_commit state, rows " + std::to_string(n)).c_str()),
+               "gdp_commit: frozen state");
+        ++i;
         if (n <= 3) {
             const double before = time_us([&] { serial(n); });
             const double after = time_us([&] { gdp_commit(conv, ab, got, layers, n, s, nullptr); });
@@ -169,7 +173,8 @@ void test_gdp() {
         expect(host(f_ab, ab.size()) == host(p_ab, ab.size()), "gdp_conv_prep: decays and betas are bitwise");
         for (void* p : {(void*) f_conv, (void*) f_ab, (void*) f_in, (void*) p_conv, (void*) p_ab}) cudaFree(p);
     }
-    expect(test_conv_prompt(), "prompt convolution, gate, history and strided scan");
+    if (!v100::left_out(v100::kScanPrompt, "the prompt convolution and its strided scan"))
+        expect(test_conv_prompt(), "prompt convolution, gate, history and strided scan");
     {   // a batch window's segments in one launch each (gdp_conv_prep_segs, gdp_scan_segs): each segment the bits of its own
         // window's calls on its own buffers
         const int row0[2] = {0, 16}, rows[2] = {16, R - 16};
@@ -260,7 +265,8 @@ void test_gdp() {
     clear_results();
     gdp_scan(d_conv, d_ab, ABW, d_initial, d_S1, R, s, d_o1, nullptr);
     check_inplace(d_S, d_out, "gdp_scan in-place state and output match separate buffers");
-    {   // the prompt scan: the inner products of gdp_gram and one reduction a row, the same recurrence (the sums associate differently)
+    if (!v100::left_out(v100::kScanPrompt, "the prompt scan against FP64")) {
+        // the prompt scan: the inner products of gdp_gram and one reduction a row, the same recurrence (the sums associate differently)
         const int LW = ABW + H * s.rec_n();
         float* d_abw = zeros<float>((size_t) R * LW);
         cudaMemcpy2D(d_abw, (size_t) LW * 4, d_ab, (size_t) ABW * 4, (size_t) ABW * 4, R, cudaMemcpyDeviceToDevice);
@@ -271,7 +277,6 @@ void test_gdp() {
         clear_results();
         gdp_scan_prompt(d_conv, C, d_abw, LW, d_initial, d_S1, R, s, d_o1, nullptr);
         check_inplace(d_S2, d_o2, "gdp_scan_prompt in-place state and output match separate buffers");
-        cudaFree(d_initial);
         report_error("prompt scan output", host(d_o2, oref.size()), oref);
         report_error("prompt scan state", host(d_S2, S.size()), S);
         expect(rel_err(host(d_o2, oref.size()), oref, 1e-2) < 1e-3, "gdp_scan_prompt output");
@@ -281,6 +286,7 @@ void test_gdp() {
                     rel_err(host(d_S2, S.size()), S, 1e-2));
         cudaFree(d_abw), cudaFree(d_S2), cudaFree(d_o2);
     }
+    cudaFree(d_initial);
 
     // the gated group norm
     auto gate = rnd((size_t) R * ld, -2, 2, 28), gw = rnd((size_t) H * kGdpV, 0.5f, 1.5f, 29);
@@ -332,12 +338,14 @@ void test_gdp() {
         cudaMemcpy2D(b_abw, (size_t) LW * 4, b_ab, (size_t) AB * 4, (size_t) AB * 4, RB, cudaMemcpyDeviceToDevice);
         gdp_gram(b_conv, CB, b_abw, LW, RB, full, nullptr);
         const double gram = time_us([&] { gdp_gram(b_conv, CB, b_abw, LW, RB, full, nullptr); }, 5);
-        const double scan = time_us([&] { gdp_scan_prompt(b_conv, CB, b_abw, LW, b_S, b_S, RB, full, b_o, nullptr); }, 5);
         const int records = full.heads * full.rec_n();
         const double gram_bytes = 4. * RB * (full.q_cols() + full.k_cols() + records);
-        const double scan_bytes = 4. * (RB * (CB + records + full.out_cols()) + 2 * full.out_cols() * kGdpK);
         std::printf("bench gdp_gram 2048 rows x 24 heads: %.1f us, %.0f effective GB/s\n", gram, gram_bytes / (gram * 1000.));
-        std::printf("bench gdp_scan_prompt 2048 rows x 24 heads: %.1f us, %.0f effective GB/s\n", scan, scan_bytes / (scan * 1000.));
+        if (!v100::left_out(v100::kScanPrompt, "the prompt scan's bench")) {
+            const double scan = time_us([&] { gdp_scan_prompt(b_conv, CB, b_abw, LW, b_S, b_S, RB, full, b_o, nullptr); }, 5);
+            const double scan_bytes = 4. * (RB * (CB + records + full.out_cols()) + 2 * full.out_cols() * kGdpK);
+            std::printf("bench gdp_scan_prompt 2048 rows x 24 heads: %.1f us, %.0f effective GB/s\n", scan, scan_bytes / (scan * 1000.));
+        }
         cudaFree(b_abw);
     }
     for (void* p : {(void*) d_proj, (void*) d_w, (void*) d_st0, (void*) d_ab, (void*) d_al, (void*) d_dt, (void*) d_conv,
@@ -715,6 +723,7 @@ void test_vision() {
 
 // The head's 2-bit screen (mx_screen_top1) and its exact rows (native_mxfp8_mmvq_rows) against the full MXFP8 head.
 void test_head_screen() {
+    if (v100::left_out(v100::kMxfp8Products, "the head's 2-bit screen and its exact rows")) return;
     constexpr int K = 3072, N = 32768, kBlk = 132;
     std::mt19937 g(77);
     std::vector<uint8_t> head((size_t) N * (K / 128) * kBlk);
@@ -826,7 +835,7 @@ int main(int argc, char** argv) {
         expect(test_latent_combine(), "latent_combine: weighted rows, normalization and offset");
         expect(test_moe_ring(), "moe_ring host visibility, masks and abort");
         test_gdp();
-        expect(test_scan_bits(), "gdp_scan_prompt seeded state and output");
+        if (!v100::left_out(v100::kScanPrompt, "the prompt scan's frozen bits")) expect(test_scan_bits(), "gdp_scan_prompt seeded state and output");
         test_gdp_commit();
         test_sdsa(KvFmt::Fp8);
         test_sdsa(KvFmt::Int8);
@@ -835,8 +844,8 @@ int main(int argc, char** argv) {
         test_head_screen();
         if (do_bench) {
             decode_bench_detail::run_decode_grouped_bench();
-            mma_peak_detail::run_mma_peak_bench();
-            prefill_bench_detail::run_prompt_prefill_bench();
+            if (!v100::left_out(v100::kBlockScaledPeak, "the tensor cores' peak loops")) mma_peak_detail::run_mma_peak_bench();
+            if (!v100::left_out(v100::kPromptExperts, "the prompt's expert products")) prefill_bench_detail::run_prompt_prefill_bench();
         }
     } catch (const std::exception& e) {
         std::printf("FAIL %s\n", e.what());

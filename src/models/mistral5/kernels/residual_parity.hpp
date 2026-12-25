@@ -6,6 +6,7 @@
 #include "basalt/kernels/row_norm.hpp"
 #include "basalt/models/mistral5/kernels.hpp"
 #include "basalt/prefill/moe_mxfp8.hpp"
+#include "../../../../tests/models/mistral5/v100_cases.hpp"   // (Lapilli) the cases a V100 leaves out, its own bits
 #include "kernel_test.hpp"
 
 namespace basalt::models::mistral5::kernel_test {
@@ -63,10 +64,12 @@ inline void test_residual(void (*expect)(bool, const char*)) {
     const auto codes = host(d_q, qb);
     expect(codes == host(d_qref, qb), "stream_step q8_1 codes are native_quantize_q8_1's bits");
     // Frozen on the general cluster kernel at 3072 columns.
-    expect(fnv1a64(st_got.data(), st_got.size() * sizeof(float)) == 0x58ff585fd217c5fdull &&
-               fnv1a64(a0.data(), a0.size() * sizeof(float)) == 0x12e4cf128c3f5b52ull &&
-               fnv1a64(a1.data(), a1.size() * sizeof(float)) == 0xb9a129744a1fabd6ull &&
-               fnv1a64(codes.data(), qb) == 0xb8cc57ba337cdfdeull, "stream_step: frozen streams, reads and codes");
+    // (Lapilli) The last argument: a V100's, which has no cluster and adds in the same order (0: not recorded yet).
+    bool frozen = v100::bits_ok(fnv1a64(st_got.data(), st_got.size() * sizeof(float)), 0x58ff585fd217c5fdull, 0, "stream_step streams");
+    frozen &= v100::bits_ok(fnv1a64(a0.data(), a0.size() * sizeof(float)), 0x12e4cf128c3f5b52ull, 0, "stream_step read 0");
+    frozen &= v100::bits_ok(fnv1a64(a1.data(), a1.size() * sizeof(float)), 0xb9a129744a1fabd6ull, 0, "stream_step read 1");
+    frozen &= v100::bits_ok(fnv1a64(codes.data(), qb), 0xb8cc57ba337cdfdeull, 0, "stream_step codes");
+    expect(frozen, "stream_step: frozen streams, reads and codes");
     // a read alone (no write) of one row from the written streams: the same bits as in the call
     float* d_o1 = zeros<float>(W);
     StreamRead one = rd[0];

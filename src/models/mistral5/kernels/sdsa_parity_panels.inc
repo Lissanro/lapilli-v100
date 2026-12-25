@@ -55,6 +55,7 @@ void fill_sentinel_f32(float* dst, size_t n, float val, cudaStream_t st) {
 }
 
 void test_idx_panels_parity(cudaStream_t st) {
+    if (v100::left_out(v100::kIdxPanels, "the indexer's panels against idx_scores")) return;
     constexpr int kH = 4;
     constexpr int kMaxRows = 1024;
     constexpr int64_t kMaxKeys = 65536;
@@ -184,6 +185,7 @@ void test_idx_panels_parity(cudaStream_t st) {
 }
 
 void bench_idx_panels(cudaStream_t st) {
+    if (v100::left_out(v100::kIdxPanels, "the panels' bench")) return;
     constexpr int kH = 4, kTop = 2048;
     constexpr int kMaxR = 16384;
     constexpr int64_t kMaxK = 65536;
