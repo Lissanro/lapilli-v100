@@ -42,6 +42,7 @@ from serve.handler_chat import ChatRoutes
 from serve.handler_pages import CONTROL_BODY_MAX, page_routes
 from serve.handler_raw import RawRoutes
 from serve.api.openapi import docs_page, spec as openapi_spec
+from serve.web_port import serves                          # (Lapilli) with --web-port: which port answers a route
 
 
 # Routes that answer only a POST. A GET on one is a client that probed the address (a connectivity check from an
@@ -117,31 +118,6 @@ VOICE_HELLO_S = 10.0                        # (Lapilli) how long a voice connect
 # Anthropic clients add /v1/messages to their base URL themselves, so a base URL that already ends in /v1 makes them
 # post /v1/v1/messages. These two paths mean the same as the real ones; nothing else is aliased.
 V1_V1_ALIASES = {"/v1/v1/messages": "/v1/messages", "/v1/v1/messages/count_tokens": "/v1/messages/count_tokens"}
-# The page and its own data: with --web-port split from --port, these routes live on the web listener and the API
-# listener answers 404 for them (a client with the key through a tunnel must not open the monitor), while the web
-# listener answers 404 for the client APIs. The model controls (/load, /v1/load, /sleep, /wake, ...) belong to the
-# page: they stay on the web listener, and the page reaches the client APIs on the API origin it is given. The health
-# checks answer on both: a proxy in front of the API reads them as much as a watcher of the page does.
-WEB_PATHS = frozenset({
-    "", "/dashboard", "/api-monitor", "/status",            # (Lapilli) "/" is the Lapilli page, the shell is at /dashboard
-    "/api/state/stream", "/api/logs", "/api/logs/stream", "/api/monitor", "/api/monitor/clear",
-    "/api/pricing", "/api/totals-reset", "/api/docs/search", "/api/docs/read", "/api/salty/config",
-    "/api/salty/propose", "/api/salty/save", "/api/config/read", "/api/config/check",
-    "/api/config/merge", "/api/config/save",
-    "/load", "/unload", "/sleep", "/wake", "/pause", "/models/load", "/models/unload",
-    "/v1/load", "/v1/unload", "/v1/vram", "/v1/trace", "/v1/cache/clear",
-})
-WEB_PREFIXES = ("/web/", "/fonts/")
-BOTH_PATHS = frozenset({"/health", "/api/health", "/openapi.json", "/docs", "/redoc"})
-
-
-def _serves(path: str, surface) -> bool:
-    """Whether this listener answers `path`: one socket (surface None) answers everything; split, the page's own
-    routes answer on the web listener and the client APIs on the API listener, each 404ing the other's."""
-    if surface is None or path in BOTH_PATHS:
-        return True
-    web = path in WEB_PATHS or path.startswith(WEB_PREFIXES)
-    return web if surface == "web" else not web
 
 
 def request_path(target: str) -> str:
@@ -533,13 +509,15 @@ def make_handler(target: Service | Router, surface=None, web_port=None, api_scri
             return surface == "api" and page_origin(origin, self.headers.get("Host"), shared.host_names, web_port)
 
         def _cors(self):
-            """CORS headers, only for /v1/* and a listed origin or, with split ports, the server's own page."""
-            if not self.path.split("?")[0].startswith("/v1/"):
-                return
+            """CORS headers: for a listed origin on /v1/* only; with split ports, for the server's own page on all that the
+            API port answers ((Lapilli) its page reads /metrics, /props and /slots there too)."""
             origin = (self.headers.get("Origin") or "").rstrip("/")
-            if "*" in shared.cors_origins:
+            mine = self._split_page(origin)
+            if not mine and not self.path.split("?")[0].startswith("/v1/"):
+                return
+            if "*" in shared.cors_origins and not mine:
                 allow = "*"
-            elif origin and (origin in shared.cors_origins or self._split_page(origin)):
+            elif mine or origin and origin in shared.cors_origins:
                 allow = origin
                 self.send_header("Vary", "Origin")
             else:
@@ -556,7 +534,7 @@ def make_handler(target: Service | Router, surface=None, web_port=None, api_scri
 
         def do_OPTIONS(self):
             # preflights carry no credentials, so no API key check
-            if not _serves(request_path(self.path), surface):
+            if not serves(request_path(self.path), surface):
                 return self._json(404, {"error": {"message": "not found"}})
             self.send_response(204)
             self._cors()
@@ -656,7 +634,7 @@ def make_handler(target: Service | Router, surface=None, web_port=None, api_scri
         @starting_guard
         def do_GET(self):
             path = request_path(self.path)
-            if not _serves(path, surface):
+            if not serves(path, surface):
                 self._drain_body()
                 return self._json(404, {"error": {"message": "not found"}})
             if path.startswith("/fonts/"):
@@ -889,7 +867,7 @@ def make_handler(target: Service | Router, surface=None, web_port=None, api_scri
         @starting_guard
         def do_POST(self):
             path = request_path(self.path)   # clients post /v1/messages?beta=true
-            if not _serves(path, surface):
+            if not serves(path, surface):
                 self._drain_body()
                 return self._json(404, {"error": {"message": "not found"}})
             if not self._authorized():

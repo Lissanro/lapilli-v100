@@ -553,7 +553,7 @@ const Moniteur = (() => {
     if (creneaux.enVol || Date.now() - creneaux.quand < 400) return;
     creneaux.enVol = true;
     try {
-      const r = await fetch("slots", {cache: "no-store", headers: entetes()});
+      const r = await fetch(Api.vers("slots"), {cache: "no-store", headers: entetes()});
       if (!r.ok) throw await refus(r);
       creneaux.rangs = await r.json();
       creneaux.erreur = null;

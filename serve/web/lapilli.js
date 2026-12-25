@@ -176,7 +176,7 @@ async function lireSante() {
 }
 async function lireProps() {
   try {
-    const r = await fetch("props", {cache: "no-store", headers: entetes()});
+    const r = await fetch(Api.vers("props"), {cache: "no-store", headers: entetes()});
     if (!r.ok) return;
     const p = await r.json();
     const g = (p.default_generation_settings || {}).params || {};
@@ -1316,7 +1316,7 @@ async function relever() {
   clearTimeout(minuterieReleve);
   try {
     // the expert map's arrays only for the Experts tab (24,576 experts make hundreds of KB): a summary otherwise
-    const r = await fetch(vue === "experts" ? "metrics?experts=full" : "metrics", {cache: "no-store", headers: entetes()});
+    const r = await fetch(Api.vers(vue === "experts" ? "metrics?experts=full" : "metrics"), {cache: "no-store", headers: entetes()});
     if (r.status === 401) {
       poserPastille("horsligne", tr("API key required", "Clé d'API requise"));
       $("gpus-haut").hidden = true;                  // (v0.16) no reading: no card figure
@@ -1360,7 +1360,7 @@ async function relever() {
       // the card on About follows each reading: the load's percent, and the encoder's size once the engine is back
       if (reglagesMoteur && (Apropos.ouvert() || (reglagesMoteur.state || {}).status === "applying")) dessinerReglagesMoteur();
       if (echecs >= 3) annonce("succes", tr("Server reachable again", "Serveur de nouveau joignable"), "", 3000);
-      echecs = 0;
+      echecs = 0; Api.retrouvee();
       Voix.releve(mesures);                          // (v0.14) the microphone's button, when the voice mode is on
       VoixCarte.releve(mesures);
       dessinerMesures(mesures);
@@ -1368,7 +1368,7 @@ async function relever() {
     }
   } catch (e) {
     if (++echecs === 3) {
-      poserPastille("horsligne", tr("Server unreachable", "Serveur injoignable"));
+      poserPastille("horsligne", tr("Server unreachable", "Serveur injoignable")); Api.perdue(e);
       $("gpus-haut").hidden = true;                  // (v0.16) the last readings are no longer the cards' own
       if (enCours) activite();
     }
@@ -1678,7 +1678,7 @@ function dessinerApropos(m) {
     [tr("CPU", "Processeur"), st.cpu_name ? tr(`${nomProcesseur(st)}${st.cores ? `, ${nf(st.cores)} cores` : ""}${st.threads ? `, ${nf(st.threads)} threads` : ""}`, `${nomProcesseur(st)}${st.cores ? `, ${nf(st.cores)}\u00a0cœurs` : ""}${st.threads ? `, ${nf(st.threads)}\u00a0threads` : ""}`) : null],
     ["RAM", hw.ram_total ? tr(`${go(hw.ram_total)} GB`, `${go(hw.ram_total)}\u00a0Go`) : null],
   ]);
-  const base = location.origin;
+  const base = Api.base();
   faits($("faits-api"), [
     [tr("OpenAI URL", "Adresse OpenAI"), `${base}/v1`, true],
     [tr("Anthropic URL", "Adresse Anthropic"), base, true],
@@ -2487,7 +2487,7 @@ async function lireFlux(r, surObjet) {          // the objects of a streamed ans
 // COMPACTION.COMPTE_MAXI is estimated instead.
 async function compterJetons(texte, signal) {
   if (texte.length > COMPACTION.COMPTE_MAXI) return Math.ceil(texte.length / COMPACTION.CAR_PAR_JETON_MESURE);
-  const r = await fetch("tokenize", {method: "POST", headers: entetes(true), body: JSON.stringify({content: texte}), signal});
+  const r = await fetch(Api.vers("tokenize"), {method: "POST", headers: entetes(true), body: JSON.stringify({content: texte}), signal});
   if (!r.ok) return null;
   const j = await r.json();
   return Array.isArray(j.tokens) ? j.tokens.length : null;
@@ -2503,7 +2503,7 @@ async function mesurerGarde() {
   gardePour = modele; gardeReflexion = null;
   const pense = "The user greets me. A short greeting back is all that is needed here. ".repeat(4);
   const compte = async (avec) => {
-    const r = await fetch("v1/messages/count_tokens", {method: "POST", headers: entetes(true), body: JSON.stringify({model: modele, messages: [
+    const r = await fetch(Api.vers("v1/messages/count_tokens"), {method: "POST", headers: entetes(true), body: JSON.stringify({model: modele, messages: [
       {role: "user", content: "Hello."},
       {role: "assistant", content: [...(avec ? [{type: "thinking", thinking: pense, signature: ""}] : []), {type: "text", text: "Hello."}]},
       {role: "user", content: "And again."}]})});
@@ -2585,7 +2585,7 @@ async function compacter(c, attente = null, plan = planCompaction(c, "manuel")) 
       if (reglages.top_p != null) corps.top_p = reglages.top_p;
       if (reglages.top_k != null) corps.top_k = reglages.top_k;
     }
-    const r = await fetch("v1/chat/completions", {method: "POST", headers: entetes(true), body: JSON.stringify(corps), signal: controleur.signal});
+    const r = await fetch(Api.vers("v1/chat/completions"), {method: "POST", headers: entetes(true), body: JSON.stringify(corps), signal: controleur.signal});
     if (!r.ok) throw await refus(r);
     await lireFlux(r, (j) => {
       if (j.error) throw new Error(trServeur(j.error.message) || tr("The engine reported an error.", "Le moteur a signalé une erreur."));
@@ -3620,7 +3620,7 @@ async function repondreMaintenant() {
   en.maintenantDemande = true;
   activite();
   try {
-    const r = await fetch("v1/answer_now", {method: "POST", headers: entetes(true), body: JSON.stringify({request_id: en.idClient})});
+    const r = await fetch(Api.vers("v1/answer_now"), {method: "POST", headers: entetes(true), body: JSON.stringify({request_id: en.idClient})});
     if (!r.ok) throw await refus(r);
     annonce("info", tr("Answer requested", "Réponse demandée"), tr("Lapilli is wrapping up its thinking to answer.", "Lapilli termine sa réflexion pour répondre."), 3000);
   } catch (e) {
@@ -3674,7 +3674,7 @@ async function demander(c, rattrapage = false, suite = null) {
 
   let usage = null, timings = null, fin = null, refuse = null, refusPause = false;
   try {
-    const r = await fetch("v1/chat/completions", {method: "POST", headers: {...entetes(true), "x-client-request-id": enCours.idClient},
+    const r = await fetch(Api.vers("v1/chat/completions"), {method: "POST", headers: {...entetes(true), "x-client-request-id": enCours.idClient},
                                                     body: JSON.stringify(corps), signal: controleur.signal});
     if (!r.ok) throw await refus(r);
     enCours.phase = "lecture";

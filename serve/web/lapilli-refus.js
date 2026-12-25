@@ -5,8 +5,32 @@
  * is asked until it is resumed (POST /wake), and /metrics says so ("given"). The page said "Idle", offered Load, and answered a message
  * with "The engine is starting or restarting: try again in a moment." The pill and the Monitor now say Paused, and About > Models says why,
  * with a Resume button.
+ * Api (v0.18) is where the page finds the client APIs when it has a port of its own (--web-port), and what it says when they do not answer.
  */
 "use strict";
+
+/** Where the client APIs are: the chat, the figures, the tokenizer. With --web-port the page has its own port and they keep the server's,
+ *  whose address the server writes in the page (window.BT_API_ORIGIN); without it they are beside the page. The page's own routes stay
+ *  where it was opened: serve/web_port.py has the side of each. */
+const Api = (() => {
+  let avis = null;
+  const ailleurs = () => (typeof window !== "undefined" && window.BT_API_ORIGIN) || "";
+  const base = () => ailleurs().replace(/\/$/, "") || location.origin;
+  /** No answer at all from the API while the page's own port answers: the pill's "Server unreachable" is half the truth. Its address is
+   *  said, and what may keep it shut: a certificate this browser has not accepted there yet; else an address other devices cannot reach. */
+  async function perdue(e) {
+    if (!ailleurs() || avis || e.statut) return;
+    try { if (!(await fetch("health", {cache: "no-store"})).ok) return; } catch (x) { return; }      // the whole server is away
+    if (echecs < 3 || avis) return;
+    avis = annonce("alerte", tr("The model does not answer this device", "Le modèle ne répond pas à cet appareil"),
+      tr(`This page works, but messages go to ${base()}, which does not answer. `, `La page marche, mais les messages vont à ${base()}, qui ne répond pas. `) + (location.protocol === "https:"
+        ? tr("Open that address once: the browser may ask you to accept its certificate there too.", "Ouvre cette adresse une fois\u00a0: le navigateur demande peut-être d'y accepter aussi le certificat.")
+        : tr("The server may answer there on its own machine only, or a firewall is in the way.", "Le serveur n'y répond peut-être que sur sa propre machine, ou un pare-feu bloque.")),
+      0, {libelle: tr("Open this address", "Ouvrir cette adresse"), dessous: true, faire: () => window.open(`${ailleurs()}health`, "_blank", "noopener")});
+  }
+  function retrouvee() { if (avis) { avis.remove(); avis = null; } }
+  return { vers: (chemin) => ailleurs() + chemin, base, perdue, retrouvee };
+})();
 
 // the server's refusal, in plain words when it is a known one; otherwise its own message, as is
 async function refus(r) {

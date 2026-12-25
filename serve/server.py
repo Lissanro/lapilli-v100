@@ -57,7 +57,6 @@ from serve.security import (LOOPBACK_NAMES, allowed_hosts_of, api_key_from_file,
 from serve.router import Router  # noqa: E402
 from serve.startup import Registry, Shared  # noqa: E402
 from serve.images_cards import give_cards  # noqa: E402
-from serve.web_port import refuse_web_port  # noqa: E402
 from serve.api.lora import FOLDER as LORA_FOLDER, Adapters, LoraError, parse_alias, start_room  # noqa: E402
 from serve.service_sleep import meminfo_mib  # noqa: E402
 from serve.service import Service  # noqa: E402
@@ -859,11 +858,12 @@ def https_asked(a) -> bool | None:
     return a.https if a.https is not None else True if a.https_cert else None
 
 
-def door_of(a, router, port: int):
-    """(Lapilli, v0.14) https on the same address (serve/tls.py), closed until the Voice card, --https or --https-cert opens it."""
+def door_of(a, router, host: str, port: int):
+    """(Lapilli, v0.14) https on the same address (serve/tls.py), closed until the Voice card, --https or --https-cert opens it.
+    `host` and `port` are where the page is opened, which the Voice card says."""
     from serve.engine.modelfile import cache_root
     from serve.tls import Door
-    hosts = [] if a.host in LOOPBACK_NAMES else [a.host] if a.host not in ("0.0.0.0", "::") else lan_addresses()
+    hosts = [] if host in LOOPBACK_NAMES else [host] if host not in ("0.0.0.0", "::") else lan_addresses()
     door = Door(cache_root() / "lapilli-page" / "https", lambda: router.shared.host_names, a.https_cert, a.https_key, hosts, port)
     asked = https_asked(a)
     if asked or (asked is None and router.voice is not None and router.voice.settings["https"]):
@@ -995,7 +995,6 @@ def main() -> int:
         fail(f"port {a.port} is in use (--port N)")
     except ValueError as e:
         fail(str(e))
-    refuse_web_port(a, fail)                            # (Lapilli) after Basalt's checks of the two flags: serve/web_port.py
     split = a.web_port is not None
     if shared.allowed_hosts:
         print(tagged("warning", "Host check off, any name is accepted (--allowed-host *)") if "*" in shared.allowed_hosts
@@ -1060,8 +1059,9 @@ def main() -> int:
     if router.images is not None:
         router.images.on_completed = router.page_gallery.add_job
     httpd = serve(router, host=a.host, port=a.port, web_host=web_host, web_port=a.web_port, sock=listen)
-    router.door = httpd.door = door_of(a, router, a.port)
     page_host, page_port = (web_host, a.web_port) if split else (a.host, a.port)
+    router.door = httpd.door = door_of(a, router, page_host, page_port)
+    (httpd.web or httpd).door = router.door          # (Lapilli) the page's port too: opened by https, it calls the API by https
     here, page = url_host(a.host), f"http://{url_host(page_host)}:{page_port}/"
     # the one place the addresses and the APIs are printed: the server listens before the models are checked
     print(tagged("ready", f"http://{here}:{a.port}/v1  openai+anthropic  stats {page}"
@@ -1072,7 +1072,7 @@ def main() -> int:
     for host, port, path in [x for x in listeners if x[0] not in LOOPBACK_NAMES]:
         ips = lan_addresses()
         for ip in ips:
-            print(tagged("network", f"http{'(s)' if router.door.context and port == a.port else ''}://{url_host(ip)}:{port}{path}"), flush=True)
+            print(tagged("network", f"http{'(s)' if router.door.context else ''}://{url_host(ip)}:{port}{path}"), flush=True)
         if not ips:
             print(tagged("network", f"port={port}"), flush=True)
     if any(exposed_without_key(host, shared.api_key) for host, _, _ in listeners):
