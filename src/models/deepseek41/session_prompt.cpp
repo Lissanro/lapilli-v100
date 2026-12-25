@@ -333,6 +333,7 @@ bool Session::make_prefill_fit(int tokens, std::string& err) {
             return true;
         }
         prefill_.reset();
+        cudaGetLastError();   // nor is its error the next size's: the first kernel launched there would end the engine with it
         if (!e.empty()) err = e;
     }
     if (err.empty()) err = "deepseek41: not enough free device memory for the prompt workspaces";
