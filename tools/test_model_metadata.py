@@ -82,7 +82,8 @@ def source_max_gpus(arch):
 def source_kv(arch):
     """The --kv values the adapter takes, in the order it lists them (the default first); none for a model with no --kv."""
     path, text = adapters()[arch]
-    formats = re.search(r"kv_formats\(\) const override \{ return ([^;]*);", text)
+    # (Lapilli) a model may first give a V100 (compute 7.0) its shorter list: the docs describe the whole one, the last return
+    formats = re.search(r"kv_formats\(\) const override \{(?:\s*if \(basalt::core::kCudaCC == 70\) return [^;]*;)?\s*return ([^;]*);", text)
     if formats is None:
         return []
     body = formats.group(1)
@@ -156,20 +157,21 @@ def test_kv_flag_is_declared_for_the_architectures_that_take_it():
 
 
 def test_context_and_pack_follow_the_docs():
-    readme = readme_rows()
+    readme = readme_rows()   # (Lapilli) this README has its own table, without a row of that form: the index alone speaks then
     for m in MODELS:
-        context, pack = readme[m["guide"]]
-        size = re.match(r"(\d+)([KM])\b", context)
-        if size:  # README states the length as 262K or 1M; a model whose pack states its own length has no number
-            per = 1000 if size.group(2) == "K" else 1024 * 1024  # 262K is 262,144
-            assert round(m["maxContext"] / per) == int(size.group(1)), m["id"]
-        else:
-            assert "own" in context, (m["id"], context)
-        linked = re.findall(r"https://huggingface\.co/[^)\s]+", pack)
-        if m["pack"] is None:
-            assert not linked, m["id"]
-        else:
-            assert m["pack"] in linked, m["id"]
+        if readme:
+            context, pack = readme[m["guide"]]
+            size = re.match(r"(\d+)([KM])\b", context)
+            if size:  # README states the length as 262K or 1M; a model whose pack states its own length has no number
+                per = 1000 if size.group(2) == "K" else 1024 * 1024  # 262K is 262,144
+                assert round(m["maxContext"] / per) == int(size.group(1)), m["id"]
+            else:
+                assert "own" in context, (m["id"], context)
+            linked = re.findall(r"https://huggingface\.co/[^)\s]+", pack)
+            if m["pack"] is None:
+                assert not linked, m["id"]
+            else:
+                assert m["pack"] in linked, m["id"]
         numbers = re.findall(r"\bto (\d{1,3}(?:,\d{3})+)", index_columns()[m["guide"]]["Context"])
         if numbers:
             assert m["maxContext"] == int(numbers[-1].replace(",", "")), m["id"]
