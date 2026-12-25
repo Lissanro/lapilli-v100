@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from serve import voice_catalog as C
+from serve.images_cards import cards_given
 from serve.page_conversations import _write
 from serve.util import vram
 from serve.voice_companions import RATE_IN, RATE_OUT, CompanionError, Detectors, PocketServer, Speech
@@ -269,6 +270,10 @@ class Voice:
     def ears_here(self) -> set[str]:
         return {k for k in C.EARS if self.installer.installed(f"ear:{k}")}
 
+    def _given(self) -> bool:
+        """(v0.18) Whether another program has the cards: nothing of the voice starts on one until POST /wake."""
+        return bool(cards_given(self.router))
+
     def _held(self) -> set[int]:
         """The cards this server's engines hold or will want back: the chat model shown (loaded or not: it loads at the next
         question), any other that is loaded, and the images' card once an image model is there."""
@@ -320,6 +325,10 @@ class Voice:
             p = place_ear([], "auto", s["ear"], self.ears_here(), ram)
             p.extra = {"failed": failed}
             return p
+        if self._given():                                    # the same, until the cards are given back
+            p = place_ear([], "auto", s["ear"], self.ears_here(), ram)
+            p.extra = {"given": True}
+            return p
         return place_ear(self.cards() if cards is None else cards, s["ear_place"], s["ear"], self.ears_here(), ram)
 
     @staticmethod
@@ -333,6 +342,8 @@ class Voice:
             return Place(voice.partition(":")[0], None, "missing")
         if "voice" in self._failed and voice.partition(":")[0] not in C.ENGINES:
             return Place(voice.partition(":")[0], None, "failed", extra={"failed": self._failed["voice"]})
+        if voice.partition(":")[0] not in C.ENGINES and self._given():
+            return Place(voice.partition(":")[0], None, "given")
         return place(voice.partition(":")[0], self.cards() if cards is None else cards, self.settings["voice_place"],
                      None if self._mouth_key(lang, voice) in self.mouths else self.ram_free_mib())
 
@@ -342,7 +353,7 @@ class Voice:
         voice = self.settings["voice"][lang]
         if voice.partition(":")[0] in C.ENGINES:
             return voice                                     # the processor's: nothing to choose
-        basis, now = (voice, self.settings["voice_place"], frozenset(self._held()), self._failed.get("voice")), time.monotonic()
+        basis, now = (voice, self.settings["voice_place"], frozenset(self._held()), self._failed.get("voice"), self._given()), time.monotonic()
         kept, m = self._said_by.get(lang), self.mouths.get(self._mouth_key(lang, voice))
         if kept is None or kept[0] != basis or (now - kept[1] > 20 if kept[2] != voice else m is None or not m[2].alive()):
             kept = self._said_by[lang] = (basis, now, self.voice_now(lang)[0])
@@ -458,7 +469,8 @@ class Voice:
         with self._locks["ear"]:
             s = self.settings
             while True:
-                basis = (s["ear"], s["ear_place"], frozenset(self._held()), frozenset(self.ears_here()), self._failed.get("ear"), self._stifled)
+                basis = (s["ear"], s["ear_place"], frozenset(self._held()), frozenset(self.ears_here()), self._failed.get("ear"), self._stifled,
+                         self._given())
                 if self.ear_now and self.ear_now[0] == basis and self.ear_now[2].alive():
                     return self.ear_now[2]
                 p = self.ear_place()
@@ -562,7 +574,7 @@ class Voice:
         key, pocket = self._mouth_key(lang, voice), engine in C.ENGINES
         end = time.monotonic() + BUSY_S
         while True:
-            basis = None if pocket else (self.settings["voice_place"], frozenset(self._held()))
+            basis = None if pocket else (self.settings["voice_place"], frozenset(self._held()), self._given())
             m = self.mouths.get(key)
             if m is not None and m[2].leaving:               # its place is another voice's: its next sentence waits for one, like any other
                 if not self._silent.wait(timeout=max(0.0, end - time.monotonic())):
@@ -721,21 +733,26 @@ class Voice:
             raise errors[0]
 
     # ------------------------------------------------------------------------------------------------------ the end
-    def leave(self, cards) -> None:
-        """The chat model is about to load on these cards: the ear or the voice that sits on one leaves it first. The next sentence
-        finds it another place."""
-        cards = set(cards or ())
+    def leave(self, cards, to: str = "the chat model") -> bool:
+        """The chat model is about to load on these cards ("all": another program takes them, serve/images_cards.py): the ear or the
+        voice that sits on one leaves it first. The next sentence finds it another place. Whether one left."""
+        on, left = set(cards or ()) if cards != "all" else None, False
+
+        def sits(p: Place) -> bool:
+            return p.card is not None if on is None else p.card in on
         with self._locks["ear"]:
-            if self.ear_now and self.ear_now[1].card in cards:
-                print(f"[server] voice: the ear leaves card {self.ear_now[1].card} to the chat model", flush=True)
+            if self.ear_now and sits(self.ear_now[1]):
+                print(f"[server] voice: the ear leaves card {self.ear_now[1].card} to {to}", flush=True)
                 self.ear_now[2].stop()
-                self.ear_now = None
+                self.ear_now, left = None, True
                 self.touch()
         with self._locks["mouth"]:
-            for key in [k for k, m in self.mouths.items() if m[1].card in cards]:
-                print(f"[server] voice: the voice leaves card {self.mouths[key][1].card} to the chat model", flush=True)
+            for key in [k for k, m in self.mouths.items() if sits(m[1])]:
+                print(f"[server] voice: the voice leaves card {self.mouths[key][1].card} to {to}", flush=True)
                 self.mouths.pop(key)[2].stop()
+                left = True
                 self.touch()
+        return left
 
     def stop(self) -> None:
         """Stop every companion; the next conversation starts them again."""
@@ -911,5 +928,6 @@ def _why(p: Place, what: str) -> str:
             "no_room": f"{what}: not enough free memory on card {p.card}{size}",
             "no_card": f"{what}: this machine has no card {p.card}",
             "no_free_card": f"{what}: no card is free of the chat model, and this one needs a card",
+            "given": f"{what}: another program has the cards, and this one needs a card",
             "no_cpu": f"{what}: this one needs a card, it does not run well on the processor",
             "no_ram": f"{what}: not enough free memory in this machine{size}"}.get(p.reason, f"{what}: {p.reason}")

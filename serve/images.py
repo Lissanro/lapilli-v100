@@ -735,12 +735,15 @@ class Images:
             p.kill()
             p.wait(timeout=10)
         self.server_state = "stopped"
-        print("[server] image server stopped: the cards are the chat model's", flush=True)
+        print("[server] image server stopped: its card is free", flush=True)
 
-    def release_gpu(self) -> None:
-        """Service.ensure_loaded, before the chat engine loads: free the card (the caller holds the fifo, so no job runs)."""
-        if self._alive():
+    def release_gpu(self) -> bool:
+        """Service.ensure_loaded, before the chat engine loads: free the card (the caller holds the fifo, so no job runs). Whether
+        sd-server was there (leave_cards)."""
+        here = self._alive()
+        if here:
             self.stop()
+        return here
 
     def close(self) -> None:
         with self.lock:

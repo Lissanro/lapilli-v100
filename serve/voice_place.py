@@ -74,6 +74,7 @@ REASONS = {
     "no_free_card": "every card holds the chat model, or has no room; this engine needs a free card",
     "missing": "its files are not here yet",
     "failed": "its program stopped on a card (said by the caller, which saw it)",
+    "given": "another program has the cards until it gives them back (POST /pause, POST /sleep; said by the caller)",
     "no_ram": "not enough free memory in this machine",
 }
 

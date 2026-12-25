@@ -33,7 +33,9 @@ import time
 
 from serve.engine.errors import (EngineDied, EngineStartError, EngineStuck, GpuBusy, ModelUnavailable, QueueFull,
                                  QueueTimeout, ServerPaused, ServerStarting)
+from serve.images_cards import leave_cards
 from serve.live import LiveRequests
+from serve.page_extras import page_extras
 from serve.parking import ModelCache
 from serve.pool_load import load_replicas_parallel, parallel_loads_admitted
 from serve.prometheus import Peaks, note_peaks
@@ -382,19 +384,8 @@ class Router(RouterStatus):
         return getattr(self.shared, "build", None)
 
     def page_extras(self) -> dict:
-        """(Lapilli) What /metrics carries beside the models' rows, the same while they register: the images beside the chat
-        (what the cards make, for the status pill), About > Models' catalog revision (ModelsFolder.rev: read it again), the
-        page's conversations kept here (the switch, their revision) and its gallery (its revision, its items, their bytes);
-        the voice (whether its microphone shows, its revision)."""
-        im = getattr(self, "images", None)
-        mf = getattr(self, "models_folder", None)
-        pc = getattr(self, "page_conversations", None)
-        pg = getattr(self, "page_gallery", None)
-        uc = getattr(self, "update_check", None)       # (Lapilli) a newer Lapilli published? (serve/update_check.py)
-        vo = getattr(self, "voice", None)              # (Lapilli, v0.14) serve/voice.py
-        return {**({"images": im.summary()} if im is not None else {}), **({"models_rev": mf.rev} if mf is not None else {}),
-                **({"update": uc.view()} if uc is not None else {}), **({"voice": vo.summary()} if vo is not None else {}),
-                **({"conversations": pc.view()} if pc is not None else {}), **({"galerie": pg.view()} if pg is not None else {})}
+        """(Lapilli) What /metrics carries for the page beside the models' rows, the same while they register."""
+        return page_extras(self)
 
     def swap_status(self) -> dict | None:
         """The swap under way, for /metrics and /health."""
@@ -566,6 +557,8 @@ class Router(RouterStatus):
                     if len(replicas) > 1 and result != "asleep":
                         for replica in replicas:     # a part held is no hold: the others wake on their next request
                             replica.external_sleep = False
+                if result == "asleep":
+                    leave_cards(self)                   # (Lapilli) the images and the voice hold cards too
             with self.cv:
                 if result == "awake":
                     for svc in svcs:
@@ -600,6 +593,8 @@ class Router(RouterStatus):
                 results.append(self.unload(svc))
             except (EngineDied, EngineStuck):        # the unload failed: the pause stands, a later one retries it
                 results.append("busy")
+        if "busy" not in results:
+            results.append(leave_cards(self))           # (Lapilli) the images and the voice hold cards too
         if "busy" in results:
             return "busy"
         return "unloaded" if "unloaded" in results else "not loaded"

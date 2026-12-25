@@ -119,7 +119,7 @@ class Codes(unittest.TestCase):
                                 self.assertFalse(next(c for c in cards if c.index == p.card).chat)
                         elif has and e == "auto":
                             self.fail(("an ear is here and none runs", cards, setting, has, p))
-        self.assertEqual(seen | {"failed"}, set(vp.REASONS), seen ^ set(vp.REASONS))
+        self.assertEqual(seen | {"failed", "given"}, set(vp.REASONS), seen ^ set(vp.REASONS))      # those two are the caller's
 
 
 if __name__ == "__main__":
