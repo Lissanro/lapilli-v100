@@ -1,18 +1,21 @@
 """(Lapilli) The Images tab and the chat models' cards. With one model loaded at a time (the default, even with several registered) a job
-runs as it always did (Images._run): it takes the shown model's turn and its fifo, and ends its engine. (v0.18) With several loaded at
-once (--max-loaded-models), it borrows its own card from the router, and that one only (serve/images_cards.py, on_lent_cards;
-serve/router_loans.py): the other models go on serving and loading."""
+runs as it always did (Images._run_in_turn): it takes the shown model's turn and its fifo, and ends its engine. (v0.18) With several
+loaded at once (--max-loaded-models), it borrows its own card from the router, and that one only (serve/images_cards.py, on_lent_cards;
+serve/router_loans.py): the other models go on serving and loading. With one at a time on an engine of several slots, it borrows every
+card: the answers hold no fifo, and only the router knows when they have ended."""
 from __future__ import annotations
 
 import threading
 import time
 import unittest
+from unittest import mock
 
 from serve import images as I
 from serve.engine.errors import EngineDied, GpuBusy, ServerPaused
 from serve.router import Router
 from serve.service import Service
-from serve.tests.images_beside import ME, Beside
+from serve.tests import test_co_resident
+from serve.tests.images_beside import ME, Beside, SlotEngine
 from serve.tests.test_co_resident import CardEngine, CoResident
 
 PAUSED = "the server is paused; POST /wake to serve requests again"
@@ -34,7 +37,8 @@ class ImageJob:
             seen["books"] = self.loaded()
         im._generate = generate
         job = I.Job(id="1", params={})
-        im._run(job)
+        with mock.patch.object(I, "on_lent_cards", side_effect=AssertionError("the router lends its cards")):
+            im._run(job)
         return job, seen
 
     def fresh(self, *names):
@@ -83,6 +87,82 @@ class OneModel(ImageJob, CoResident):
         self.assertIn("[server] chat model unloaded: the cards make images", self.out.getvalue())
         self.assertEqual(self.chat("A")[0], 200)
         self.assertEqual(self.order(), [("end", "A"), ("start", "A")])
+
+
+class OneModelOfSlots(Beside):
+    """(v0.18) One model, on an engine of slots (--max-running): its answers hold no fifo, and a job cut them."""
+    NAMES = ("A",)
+    CARDS = {"A": [1]}
+    MAX = 1
+
+    def setUp(self):
+        with mock.patch.object(test_co_resident, "CardEngine", SlotEngine):
+            super().setUp()
+        self.engines["A"].slots = 2
+
+    def test_every_answer_under_way_ends_first(self):
+        for n, slots in (("1", 2), ("2", 1)):           # one slot: what Linux gives without --max-running
+            with self.subTest(slots=slots):
+                self.router.unload(self.svcs["A"])
+                self.engines["A"].slots = slots
+                self.fresh("A")
+                replies = {}
+                writing = [self.answering("A", replies, key=str(k)) for k in range(slots)]
+                job = self.image()
+                self.wait_until(lambda: job.state != "queued")
+                time.sleep(0.2)
+                late = self.chat_later("A", replies, key="late")
+                time.sleep(0.2)
+                self.assertEqual((job.state, self.engines["A"].generating, self.up(), self.queued()), ("waiting", slots, ["A"], ["A"]))
+                self.engines["A"].release.set()
+                for t in (*writing, late):
+                    t.join(10)
+                self.made(job)
+                self.assertEqual([r[0] for r in replies.values()], [200] * (slots + 1))
+                self.assertEqual(self.story(), [("end", "A"), ("start", ME), ("image", n), ("end", ME), ("start", "A")])
+                self.assertEqual((self.up(), self.loaded()), (["A"], ["A"]))
+
+    def test_slots_said_after_the_job_was_asked(self):
+        """The engine says its slots once it runs, and the job came before that."""
+        engine, replies = self.engines["A"], {}
+        engine.held, engine.hold_start = {1, 2}, True
+        writing = [self.chat_later("A", replies, key="first")]
+        self.wait_until(lambda: ("start", "A") in self.events)
+        job = self.image()
+        self.wait_until(lambda: job.state == "waiting")
+        writing.append(self.chat_later("A", replies, key="second"))
+        self.wait_until(lambda: self.router.running + len(self.queued()) == 3)
+        engine.gate.set()
+        self.wait_until(lambda: engine.generating == 2)
+        engine.held.discard(1)
+        self.wait_until(lambda: len(replies) == 1)
+        time.sleep(0.2)
+        self.assertEqual((job.state, engine.generating, self.story()), ("waiting", 1, [("start", "A")]))
+        engine.held.clear()
+        for t in writing:
+            t.join(10)
+        self.made(job)
+        self.assertEqual([r[0] for r in replies.values()], [200, 200])
+        self.assertEqual(self.story(), [("start", "A"), ("end", "A"), ("start", ME), ("image", "1")])
+
+
+class OneAtATimeOfSlots(OneModelOfSlots):
+    """The same with several models registered."""
+    NAMES = ("A", "B")
+    CARDS = {"A": [1], "B": [0]}
+
+    def test_no_other_model_beside_the_image(self):
+        self.fresh("A")
+        job, replies = self.making(), {}
+        waiting = self.chat_later("B", replies)
+        self.wait_until(lambda: self.queued() == ["B"])
+        time.sleep(0.2)
+        self.assertEqual((job.state, self.up(), self.loaded(), self.router.shown().model), ("generating", [], [], "A"))
+        self.tab.free.set()
+        waiting.join(10)
+        self.made(job)
+        self.assertEqual((replies["B"][0], self.router.shown().model), (200, "B"))
+        self.assertEqual(self.story(), [("end", "A"), ("start", ME), ("image", "1"), ("end", ME), ("start", "B")])
 
 
 class SeveralAllowed(Beside):
@@ -483,6 +563,24 @@ class Pool(Beside):
         waiting.join(10)
         self.made(job)
         self.assertEqual((replies["A"][0], self.up(), self.tab.up), (200, ["A", "B", "A2"], False))
+
+
+class PoolOfSlots(Pool):
+    """The same with one model at a time."""
+    NAMES = ("A",)
+    MAX = 1
+
+    def test_both_replicas_leave_and_come_back(self):
+        self.engines["A"].batch = self.engines["A2"].batch = 2
+        self.fresh("A")
+        job, replies = self.making(), {}
+        self.assertEqual(self.up(), [])
+        waiting = self.chat_later("A", replies)
+        self.wait_until(lambda: self.queued() == ["A"])
+        self.tab.free.set()
+        waiting.join(10)
+        self.made(job)
+        self.assertEqual((replies["A"][0], self.up(), self.tab.up), (200, ["A", "A2"], False))
 
 
 class Parked(Beside):

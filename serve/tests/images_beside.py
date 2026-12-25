@@ -3,12 +3,42 @@ sd-server is a flag; the chat models run on the scripted engines of test_co_resi
 from __future__ import annotations
 
 import threading
+import time
 
 from serve import images as I
 from serve.images_cards import give_cards
-from serve.tests.test_co_resident import CoResident
+from serve.tests.test_co_resident import CardEngine, CoResident
 
 ME = "images"                                           # sd-server, in `events`
+
+
+class SlotEngine(CardEngine):
+    """An engine of `slots` slots (0: one answer at a time), which it says once it runs, as the real one does. The answers whose number is
+    in `held` do not end."""
+    slots = 0
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.held, self.begun = set(), 0
+
+    def restart(self, tries=3):
+        self.batch = 0
+        super().restart(tries)
+        self.batch = self.slots
+
+    def queue_depth(self):                              # for /v1/status
+        return 0
+
+    def slot_view(self):
+        return None
+
+    def generate(self, *args, **kwargs):
+        self.begun += 1
+        mine = self.begun
+        for event in super().generate(*args, **kwargs):
+            while mine in self.held:
+                time.sleep(0.01)
+            yield event
 
 
 class Tab(I.Images):

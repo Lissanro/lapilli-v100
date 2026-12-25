@@ -1,6 +1,7 @@
 """(Lapilli, v0.18) Cards that the router lends for a while (Router.lend). With several chat models loaded at once (--max-loaded-models), an
 image job borrows the card of the image server, and that one only (serve/images_cards.py, on_lent_cards): the models of the other cards
-go on serving and loading meanwhile.
+go on serving and loading meanwhile. With one at a time, a job borrows every card from an engine of several slots (--max-running): its
+answers hold no fifo, and only the router's books say that they have ended.
 
 A loan takes its place in the line of the models on its cards. What was granted or queued before it goes first; from then on it is in
 force: a request for one of those models waits in the router's queue until the cards are back, and no swap loads one there. The
@@ -20,11 +21,15 @@ from serve.engine.errors import EngineDied, GpuBusy, ServerPaused
 
 
 class Loan:
-    """The cards a job asked for, the turns queued before it (they go first), the models that left the cards for it."""
+    """The cards a job asked for (None: every card), the turns queued before it (they go first), the models that left the cards for it."""
     __slots__ = ("cards", "before", "held", "ended")
 
     def __init__(self, cards):
-        self.cards, self.before, self.held, self.ended = frozenset(cards), [], False, []
+        self.cards, self.before, self.held, self.ended = None if cards is None else frozenset(cards), [], False, []
+
+    def on(self, cards) -> bool:
+        """Whether one of `cards` (None: every card) is lent."""
+        return self.cards is None or cards is None or not self.cards.isdisjoint(cards)
 
 
 class CardLoans:
@@ -38,7 +43,7 @@ class CardLoans:
 
     def _on(self, svc, loan: Loan) -> bool:
         """Whether a model uses one of a loan's cards."""
-        return not self.cards(svc).isdisjoint(loan.cards)
+        return loan.on(self.cards(svc))
 
     def _lent(self, svc) -> bool:
         """Whether a loan holds a model back: it is in force on one of its cards. Caller holds the lock."""
@@ -65,7 +70,7 @@ class CardLoans:
         return None
 
     def lend(self, cards) -> Loan:
-        """Ask for `cards`, until give_back; raises what a new request would get."""
+        """Ask for `cards` (None: every card), until give_back; raises what a new request would get."""
         loan = Loan(cards)
         with self.cv:
             why = self._closed()
@@ -82,7 +87,7 @@ class CardLoans:
         lock."""
         if any(t in self.queue for t in loan.before):
             return False
-        if any(not other.cards.isdisjoint(loan.cards) for other in self.loans[:self.loans.index(loan)]):
+        if any(loan.on(other.cards) for other in self.loans[:self.loans.index(loan)]):
             return False
         moving = [] if self._unloading is None else [self._unloading]
         if self.swap is not None:

@@ -1,6 +1,6 @@
 """(Lapilli) Who has the cards. What leaves them before a chat model loads (give_cards), or when another program takes them (leave_cards):
-the image server (serve/images.py), the voice's ear and its voices on a card (serve/voice.py). And the chat models that leave the image
-server's card for a job, with several of them loaded at once (on_lent_cards). give_cards is set on each replica of each model as it starts
+the image server (serve/images.py), the voice's ear and its voices on a card (serve/voice.py). And the chat models that leave the cards
+for a job of the image server, through the router (on_lent_cards). give_cards is set on each replica of each model as it starts
 (serve/server.py); leave_cards is the router's (Router.pause, Router.sleep_control)."""
 from __future__ import annotations
 
@@ -12,12 +12,13 @@ from serve.engine.errors import GpuBusy
 
 
 def on_lent_cards(images, job) -> None:
-    """(v0.18) An image job with several chat models loaded at once (Images._run): it borrows the image server's card, and only that one,
-    from the router (serve/router_loans.py). The models there finish what they write and leave it; the others go on serving and loading.
-    A request for a model of that card waits for the job, as with one model at a time."""
+    """(v0.18) An image job that borrows its cards from the router (serve/router_loans.py, Images._run). With several chat models loaded at
+    once, the image server's card, and only that one: the models there finish what they write and leave it, the others go on serving and
+    loading. With one at a time, every card: its engine ends the answers of all its slots, then leaves. A request for a model of these
+    cards waits for the job."""
     router, card = images.router, images.cfg.card
-    job.state = "waiting"                                # for its card: a chat request or a load may hold it
-    loan = router.lend({card})
+    job.state = "waiting"                                # for its cards: a chat request or a load may hold them
+    loan = router.lend({card} if router.max_loaded > 1 else None)
     try:
         while not loan.held:
             idle = router.wait_idle(loan, 0.5)

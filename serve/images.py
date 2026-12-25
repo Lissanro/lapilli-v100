@@ -7,7 +7,8 @@ server, on its port), on one card, without peer access between the cards, and ta
 model's turn and its fifo, like a chat request, unloads the chat engine and starts sd-server; it keeps the fifo until it ends.
 A chat request that comes next waits for it, then Service.ensure_loaded calls release_gpu (this module's stop) before it
 loads the chat engine again. (v0.18) With several chat models loaded at once (--max-loaded-models), a job takes its own card
-only, and the models of the other cards go on serving (serve/images_cards.py, on_lent_cards).
+only, and the models of the other cards go on serving; an engine of several slots, whose answers hold no fifo, ends them first
+(serve/images_cards.py, on_lent_cards).
 
 Jobs are this server's own (ids, states, progress, the newest preview, the images): the page polls them; the OpenAI route
 (POST /v1/images/generations) waits for its job. Requests are checked here: a model of this list, a size in multiples of 32
@@ -526,8 +527,12 @@ class Images:
                         self._finish(job, "failed", str(e) or type(e).__name__)
 
     def _run(self, job: Job) -> None:
-        if getattr(self.router, "max_loaded", 1) > 1:   # (Lapilli, v0.18) several chat models at once: its own card only
-            return on_lent_cards(self, job)
+        """(Lapilli, v0.18) The shown model's turn and its fifo, or, where they do not say who uses the cards, a loan of the router."""
+        if getattr(self.router, "max_loaded", 1) > 1 or self._run_in_turn(job):
+            on_lent_cards(self, job)
+
+    def _run_in_turn(self, job: Job) -> bool | None:
+        """One chat model at a time, one answer at a time. True, and nothing done, for an engine of slots (--max-running)."""
         svc = self.router.shown()
         job.state = "waiting"                           # for the cards: a chat request or a load may hold them
         turn = self.router.join(svc)
@@ -541,6 +546,8 @@ class Images:
             try:
                 if job.cancel:
                     return self._finish(job, "cancelled", "cancelled while waiting for the cards")
+                if getattr(svc.engine, "batch", 0):     # its answers take no fifo (Service._wait_turn): some may be under way
+                    return True
                 job.started = time.time()
                 if svc.loaded():
                     job.state = "switching"                 # the chat engine leaves the cards
