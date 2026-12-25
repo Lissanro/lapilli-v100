@@ -155,6 +155,7 @@ struct TierAsk {
     uint64_t kv_floor = 0, kv_floor_one_conv = 0;   ///< a KV floor held before the tier, and one whole-context conversation of it
     int peer_slots = 0;             ///< homes per layer on the second cards
     int64_t cap = -1;               ///< --expert-cache's per-layer cap (-1: none)
+    bool keep_homes = false;        ///< (Lapilli, V100) ExpertTierSpec::keep_homes: homes on the card however much RAM the machine has
     uint64_t host_available = 0, host_total = 0, host_buffers = 0, ram_reserve = 0;
     bool v100 = false;              ///< (Lapilli) the main card is a V100 (core::tier_plan_extra)
     uint64_t cgroup_available = ~uint64_t{0}, cgroup_limit = ~uint64_t{0};

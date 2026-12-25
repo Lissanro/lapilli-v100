@@ -633,6 +633,10 @@ bool Mistral5Model::open_tier(const model::LoadRequest& req, const Sizing& sizin
         s.profile_layer_lo = 0;
     }
     s.lend_segment = 128ull << 20;   // a long prompt borrows part of the copies (PromptPath::begin)
+    // (Lapilli, V100) Without virtual memory management the copies have no segments and none can be lent (ExpertTier::partial_lend):
+    // a machine with RAM for every expert would read its long prompts in decode windows. The experts stay homed on the cards
+    // however much RAM there is, with the prompt's buffers and staging left free beside them (tier_reserve), as gemma4's do.
+    s.keep_homes = !core::vmm::supported();
     s.sparse_down = true;
     // The final layer is the drafter. Its weights keep the pack layout.
     if (slots_ == 1 && mtp_ && req.gpus.cards.size() <= 1 && g.n_moe == 28 && layers == g.n_moe + 1 &&

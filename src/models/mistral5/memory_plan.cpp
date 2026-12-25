@@ -7,6 +7,7 @@
 #include "basalt/core/alloc_granule.hpp"
 #include "basalt/core/peer_experts.hpp"
 #include "basalt/core/ram_load.hpp"
+#include "basalt/core/vmm.hpp"
 #include "basalt/kernels/mx_screen.hpp"
 #include "basalt/kernels/mx_vhead.hpp"
 #include "basalt/kernels/volta_card.hpp"
@@ -415,8 +416,11 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
     }
     // what the start backs on the card beside the tier: the shared scratch and the slots' state, which come out of `need`
     // (the tier keeps it free), and the pool's first pages
-    c.kv_full = sz.pool;
-    c.kv_per_token = cell_bytes(g, kv, mtp);
+    // (Lapilli, V100) without virtual memory management the whole pool, every slot's context: counted after the tier's plan like
+    // the shared scratch, and nothing grows into the tier's slots later
+    const bool vmm = core::vmm::supported();
+    c.kv_full = vmm ? sz.pool : 0;
+    c.kv_per_token = cell_bytes(g, kv, mtp) * (uint64_t) (vmm ? 1 : sz.slots);
     const core::ExpertTier::Reserve r = tier_reserve(g, sz, want, slot);
 
     model::TierAsk t;
@@ -431,6 +435,7 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
     t.caches = r.caches;
     t.vram_floor = c.reserve;
     t.cap = req.expert_cache > 0 ? req.expert_cache / layers : -1;
+    t.keep_homes = !vmm;   // (Lapilli, V100) as open_tier
     platform::HostMemory hm;
     if (platform::host_available_memory(hm)) {
         t.host_available = hm.shared_room(true);
@@ -457,6 +462,7 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
     // the start's own bytes beside the tier, counted after it (the tier's reserve keeps them free)
     model::CardMemory& m = p.cards.front();
     m.workspace = scratch_bytes(g, sz.batch_rows, sz.verify_rows, want, mtp);
+    if (!vmm) m.kv = m.kv_full = sz.pool;
     const bool peer = req.gpus.mode == program::GpuMode::Peer && p.cards.size() > 1;
     if (p.why.empty()) {
         m.runtime = kRuntimeBytes - (peer ? kPeerMainLess : 0);

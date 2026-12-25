@@ -98,7 +98,7 @@ TierFit plan_tier(const TierAsk& a) {
     total_hm.available = total_hm.pinnable = std::min(a.host_total, a.cgroup_limit);
     const uint64_t whole = core::ram_tier_room(total_hm, a.ram_reserve, true, a.host_buffers + plan_extra);
     const uint64_t cap_places = whole / f.one_each_ram;
-    const int ram_cap = (int) std::min<uint64_t>(cap_places > 0 ? cap_places - 1 : 0, 1u << 20);
+    const int ram_cap = a.keep_homes ? 0 : (int) std::min<uint64_t>(cap_places > 0 ? cap_places - 1 : 0, 1u << 20);
     core::policy::Homes h = core::policy::plan_homes(a.n_expert, main_homes, a.peer_slots, ram_slots(), ram_cap);
     if (h.file > 0) {   // experts read from the file: the OS file cache keeps its floor beside the reserve
         core::FileCache cache;
@@ -115,7 +115,9 @@ TierFit plan_tier(const TierAsk& a) {
     if (h.main == 0 && f.base < a.top_k) return f;   // the tier refuses: not enough device memory
     // plan_ext: the slots beside the base arena and a short prompt's reserve, while experts are left to cache
     const uint64_t taken = (uint64_t) f.base * f.one_each;
-    const bool ext_source = h.main == 0 || h.peer + h.ram + h.file > 0;
+    // (Lapilli, V100) a tier told to keep its homes counts what plan_ext opens: extra slots beside homes copy the RAM tier's experts,
+    // so with none there (every other expert homed on a second card) it opens none, unless an exact count asks for them
+    const bool ext_source = h.main == 0 || (a.keep_homes ? h.ram > 0 || a.cap > 0 : h.peer + h.ram + h.file > 0);
     const int64_t ext = f.base < a.n_expert && ext_source
                             ? core::policy::grow_slots(a.free > taken ? a.free - taken : 0, a.beside_homes + a.modules, a.vram_floor,
                                                        f.one_each, f.base, a.n_expert, a.cap)
