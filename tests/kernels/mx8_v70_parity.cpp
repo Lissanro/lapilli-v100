@@ -7,9 +7,12 @@
 // (2) mmvq within float rounding of a double reference made from ggml's blocks and the q8_1 rows native_quantize_q8_1 writes, at 1 to 33
 //     columns; nothing written past a column's rows.
 // (3) a column's bits the same whatever the columns beside it, the warps of a block and the steps held in shared memory.
+// (4) a draft head in this order: listed rows' logits the bits of the whole product, rows copied from one matrix to another, the 2-bit copy
+// (mx_screen.hpp) the bytes ggml's blocks give it, and its pick the whole product's.
 #include "basalt/kernels/f16_bits.hpp"
 #include "basalt/kernels/iq_kernels.hpp"
 #include "basalt/kernels/mx8_v70.hpp"
+#include "basalt/kernels/mx_screen.hpp"
 #include "basalt/kernels/native_mmvq.hpp"
 
 #include <cuda_runtime.h>
@@ -214,6 +217,114 @@ void shape(int rows, int K) {
     for (void* p : {(void*) w, (void*) old, (void*) scratch, (void*) dx, (void*) xq, (void*) dy}) cudaFree(p);
 }
 
+template <typename T>
+T* up(const std::vector<T>& v) {
+    T* p = dalloc<T>(v.size());
+    ck(cudaMemcpy(p, v.data(), v.size() * sizeof(T), cudaMemcpyHostToDevice), "upload");
+    return p;
+}
+template <typename T>
+std::vector<T> down(const T* p, size_t n) {
+    std::vector<T> v(n);
+    ck(cudaMemcpy(v.data(), p, n * sizeof(T), cudaMemcpyDeviceToHost), "download");
+    return v;
+}
+
+// (4)
+void draft_head() {
+    constexpr int K = 3072, N = 4096, kCap = 64, kCount = 41;
+    constexpr size_t kRow = K / 128 * kBlock;
+    std::printf("a draft head of %d x %d\n", N, K);
+    std::vector<uint8_t> raw = blocks(N, K, 21, true);
+    const std::vector<uint8_t> whole = blocks(1032, K, 22, true);
+    const size_t big = raw.size() + 128, copy = k::mx_screen_bytes(K, N);
+    uint8_t *w = up(raw), *full = up(whole), *scratch = dalloc<uint8_t>(big), *a = dalloc<uint8_t>(copy), *b = dalloc<uint8_t>(copy);
+    std::string err;
+    k::mx_screen_pack(w, K, N, a, nullptr);   // from ggml's blocks, as a start does before it arranges the head
+    ck(cudaMemcpy(b, a, copy, cudaMemcpyDeviceToDevice), "copy");
+    judge(mx::arrange(w, N, K, scratch, big, err) && mx::arrange(full, 1032, K, scratch, big, err), "arranged");
+
+    // rows of the whole head over some of its rows, then the 2-bit copy of those
+    std::mt19937 rng(23);
+    constexpr int kAt = 4001, kNew = 77;
+    std::vector<int32_t> ids(kNew);
+    for (int i = 0; i < kNew; ++i) {
+        ids[(size_t) i] = (int32_t) (rng() % 1032);
+        std::memcpy(&raw[(size_t) (kAt + i) * kRow], &whole[(size_t) ids[(size_t) i] * kRow], kRow);
+    }
+    int32_t* di = up(ids);
+    mx::gather_rows(full, di, kNew, w, kAt, K, nullptr);
+    k::mx_screen_pack_rows(w, K, N, kAt, kNew, b, nullptr, true);
+    uint8_t* fresh = up(raw);
+    k::mx_screen_pack(fresh, K, N, a, nullptr);
+    judge(down(a, copy) == down(b, copy), "the 2-bit copy of rows rewritten in place: the bytes of a whole one");
+    judge(mx::arrange(fresh, N, K, scratch, big, err) && down(fresh, raw.size()) == down(w, raw.size()), "rows copied as if arranged after");
+
+    std::vector<int32_t> map(N);
+    for (int r = 0; r < N; ++r) map[(size_t) r] = 200000 - 3 * r;
+    int32_t* dmap = up(map);
+    uint8_t *xq = dalloc<uint8_t>((size_t) K / 32 * 36), *room = dalloc<uint8_t>(k::mx_screen_scratch_bytes(N));
+    float *y = dalloc<float>(N), *few = dalloc<float>(kCap), *p = dalloc<float>(2);
+    int *id = dalloc<int>(2), *count = up(std::vector<int>{kCount});
+    std::normal_distribution<float> n01;
+    bool listed = true, clean = true, pick = true, mapped = true;
+    int found = 0, trials = 0;
+    double off = 0;
+    for (int t = 0; t < 24; ++t) {   // an activation near one of the rows, or every fourth a random one
+        const uint8_t* const row = raw.data() + (rng() % N) * kRow;
+        std::vector<float> x((size_t) K);
+        double square = 0;
+        for (int i = 0; i < K; ++i) {
+            const uint8_t* const v = row + (size_t) (i / 128) * kBlock;
+            const uint8_t d = v[(i % 128) / 32];
+            x[(size_t) i] = d == 255 ? 0.0f : (float) std::ldexp(value(v[4 + i % 128]), (int) d - 127);
+            square += (double) x[(size_t) i] * x[(size_t) i];
+        }
+        for (float& v : x) v = 0.3f * n01(rng) + (t % 4 ? (float) (25.0 / square) * v : 0.0f);
+        float* dx = up(x);
+        k::native_quantize_q8_1(dx, xq, K, 1, nullptr);
+        mx::mmvq(w, xq, y, K, N, N, 1, nullptr);
+        const std::vector<float> all = down(y, N);
+        std::vector<int> list(kCap);
+        for (int i = 0; i < kCap; ++i) list[(size_t) i] = i < kCount ? (int) (rng() % N) : list[0];
+        int* dl = up(list);
+        ck(cudaMemset(few, 0x55, kCap * 4), "memset");
+        mx::mmvq_rows(w, xq, K, dl, count, kCap, few, nullptr);
+        const std::vector<float> some = down(few, kCap);
+        for (int i = 0; i < kCap; ++i) {
+            const float v = some[(size_t) i];
+            uint32_t bits;
+            std::memcpy(&bits, &v, 4);
+            if (i < kCount) listed &= std::memcmp(&v, &all[(size_t) list[(size_t) i]], 4) == 0;
+            else clean &= bits == 0x55555555u;
+        }
+        k::mx_screen_top1(b, w, xq, K, N, nullptr, room, id, nullptr, p, nullptr, true);
+        k::mx_screen_top1(b, w, xq, K, N, dmap, room, id + 1, p + 1, nullptr, nullptr, true);
+        const std::vector<int> got = down(id, 2);
+        const std::vector<float> prob = down(p, 2);
+        const int best = (int) (std::max_element(all.begin(), all.end()) - all.begin());
+        double sum = 0;
+        for (const float v : all) sum += std::exp((double) v - all[(size_t) best]);
+        ++trials;
+        found += got[0] == best;
+        if (t % 4) {
+            pick &= got[0] == best;
+            off = std::max(off, std::fabs((double) prob[1] - 1.0 / sum));
+        }
+        mapped &= got[1] == map[(size_t) got[0]] && std::fabs(std::log(prob[1]) - prob[0]) < 1e-5f;
+        cudaFree(dx), cudaFree(dl);
+    }
+    judge(listed, "listed rows: the bits of the whole product");
+    judge(clean, "nothing written past the count");
+    char line[160];
+    std::snprintf(line, sizeof line, "the pick of a clear winner (%d of %d in all, its probability within %.1e)", found, trials, off);
+    judge(pick && off < 0.05, line);
+    judge(mapped, "the same through a map");
+    for (void* q : {(void*) w, (void*) full, (void*) scratch, (void*) a, (void*) b, (void*) di, (void*) fresh, (void*) dmap, (void*) xq, (void*) room,
+                    (void*) y, (void*) few, (void*) p, (void*) id, (void*) count})
+        cudaFree(q);
+}
+
 // The time of a product at one shape: over copies that fill 192 MiB, so that each comes from the memory as in a model.
 struct Dense {
     const char* name;
@@ -285,6 +396,28 @@ void bench(bool plans) {
                     mx::force_plan(0, 0);
                 }
     }
+    {   // a draft: the shipped list's rows and the spare ones
+        constexpr int kDraft = 33280, kWidth = 3072;
+        uint8_t *copy = dalloc<uint8_t>(k::mx_screen_bytes(kWidth, kDraft)), *room2 = dalloc<uint8_t>(k::mx_screen_scratch_bytes(kDraft));
+        int* id = dalloc<int>(1);
+        float* p = dalloc<float>(1);
+        ck(cudaMemset(copy, 0, k::mx_screen_bytes(kWidth, kDraft)), "memset");
+        k::mx_screen_pack_rows(w, kWidth, kDraft, 0, kDraft, copy, nullptr, true);
+        const auto time = [&](auto&& run) {
+            double best = 1e30;
+            for (int rep = 0; rep < 6; ++rep) {
+                const auto t0 = clock::now();
+                for (int i = 0; i < 50; ++i) run();
+                ck(cudaDeviceSynchronize(), "sync");
+                if (rep) best = std::min(best, std::chrono::duration<double, std::micro>(clock::now() - t0).count() / 50);
+            }
+            return best;
+        };
+        const double one = time([&] { mx::mmvq(w, xq, y, kWidth, kDraft, kDraft, 1, nullptr); });
+        const double pick = time([&] { k::mx_screen_top1(copy, w, xq, kWidth, kDraft, nullptr, room2, id, nullptr, p, nullptr, true); });
+        std::printf("a draft's pick among %d rows: %.0f us through the 2-bit copy, %.0f us for the whole product alone\n", kDraft, pick, one);
+        for (void* q : {(void*) copy, (void*) room2, (void*) id, (void*) p}) cudaFree(q);
+    }
     std::printf("a window's dense products: 1 row %.2f -> %.2f ms, 8 rows %.2f -> %.2f ms, 16 rows %.2f -> %.2f ms\n", sum[0][0] * 1e-3, sum[1][0] * 1e-3,
                 sum[0][1] * 1e-3, sum[1][1] * 1e-3, sum[0][2] * 1e-3, sum[1][2] * 1e-3);
     for (void* p : {(void*) w, (void*) scratch, (void*) xq, (void*) y}) cudaFree(p);
@@ -313,6 +446,7 @@ int main(int argc, char** argv) {
     shape(3072, 4096);
     shape(1024, 6144);
     shape(3072, 12288);
+    draft_head();
     std::printf(g_fail ? "FAIL\n" : "PASS\n");
     if (argc > 1 && std::strcmp(argv[1], "--bench") == 0) bench(argc > 2);
     return g_fail ? 1 : 0;

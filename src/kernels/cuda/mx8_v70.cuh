@@ -40,18 +40,21 @@ __device__ __forceinline__ unsigned activations(unsigned x) { return add2((x & 0
 // nor the steps held.
 // Shared memory: the activations of `held` steps in the weights' own order, [step][tile][half][lane] 16 codes, then
 // [step][tile][quarter][2] four scales, as a lane's accumulators take them.
-template <int T, int WARPS>
+// LISTED: a warp takes the group of row list[its index] and writes that row's first column alone, for the first `count` rows; `groups` is the
+// warps of the launch.
+template <int T, int WARPS, bool LISTED>
 __global__ void __launch_bounds__(WARPS * 32)
     product_kernel(const uint8_t* __restrict__ w, const uint32_t* __restrict__ xq, float* __restrict__ y, int K, int groups, int cols,
-                   int64_t ld_y, int held) {
+                   int64_t ld_y, int held, const int* __restrict__ list, const int* __restrict__ count) {
     extern __shared__ __align__(16) char smem[];
     constexpr int kThreads = WARPS * 32;
     const int tid = (int) threadIdx.x, lane = tid & 31, quarter = (lane >> 2) & 3, up = lane >> 4, steps = K / kStep;
     uint4* const xs = reinterpret_cast<uint4*>(smem);
     float4* const xd = reinterpret_cast<float4*>(smem + (size_t) held * T * 1024);
     const int g = (int) blockIdx.x * WARPS + (tid >> 5);
-    const bool mine = g < groups;
-    const uint8_t* const group = w + (size_t) (mine ? g : groups - 1) * (size_t) group_bytes(K);
+    const bool mine = g < (LISTED ? *count : groups);
+    const int row = LISTED && mine ? list[g] : 0;
+    const uint8_t* const group = w + (size_t) (LISTED ? row / kRows : mine ? g : groups - 1) * (size_t) group_bytes(K);
     const uint4* const wc = reinterpret_cast<const uint4*>(group) + lane;                                // a step: 64 of them
     const uint32_t* const wd = reinterpret_cast<const uint32_t*>(group + 8 * (size_t) K) + 2 * quarter + up;   // a step: 8
     uint4 c0[kAhead], c1[kAhead];
@@ -153,8 +156,23 @@ __global__ void __launch_bounds__(WARPS * 32)
             v = __fadd_rn(v, __shfl_xor_sync(0xffffffffu, v, 4));
             v = __fadd_rn(v, __shfl_xor_sync(0xffffffffu, v, 8));
             const int c = 8 * t + mma884_c_col(lane, i);
-            if (quarter == 0 && c < cols) y[(size_t) c * (size_t) ld_y + (size_t) (8 * g + mma884_c_row(lane, i))] = v;
+            if constexpr (LISTED) {
+                if (quarter == 0 && c == 0 && mma884_c_row(lane, i) == row % kRows) y[g] = v;
+            } else if (quarter == 0 && c < cols) {
+                y[(size_t) c * (size_t) ld_y + (size_t) (8 * g + mma884_c_row(lane, i))] = v;
+            }
         }
+}
+
+// A block: row ids[its index] of `from` to row `at` + its index of `to`, both in the products' order.
+__global__ void gather_kernel(const uint8_t* __restrict__ from, const int32_t* __restrict__ ids, uint8_t* __restrict__ to, int64_t at, int K) {
+    const int64_t a = ids[blockIdx.x], b = at + blockIdx.x;
+    const uint8_t* const src = from + (size_t) (a / kRows) * (size_t) group_bytes(K);
+    uint8_t* const dst = to + (size_t) (b / kRows) * (size_t) group_bytes(K);
+    const int i = (int) (a % kRows), j = (int) (b % kRows), tid = (int) threadIdx.x, n = (int) blockDim.x;
+    for (int k = tid * 16; k < K; k += n * 16)
+        *reinterpret_cast<uint4*>(dst + codes_at(j, k)) = *reinterpret_cast<const uint4*>(src + codes_at(i, k));
+    for (int k = tid * 32; k < K; k += n * 32) dst[scale_at(K, j, k)] = src[scale_at(K, i, k)];
 }
 
 // A block: one group of 8 rows from ggml's blocks (`src`) to the products' order (`dst`), at the same bytes of each.  `top`: raised to the largest

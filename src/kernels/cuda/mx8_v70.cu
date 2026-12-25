@@ -1,4 +1,5 @@
-// src/kernels/cuda/mx8_v70.cu - (Lapilli, V100) MXFP8 matrices on a V100 (mx8_v70.hpp): their order, and the products of a decode window.
+// src/kernels/cuda/mx8_v70.cu - (Lapilli, V100) MXFP8 matrices on a V100 (mx8_v70.hpp): their order, the products of a decode window, and
+// single rows of them.
 #include "mx8_v70.cuh"
 
 #include <algorithm>
@@ -19,11 +20,12 @@ constexpr int kStepBytes = 1024 + 128;    // of a tile's step in it
     std::exit(1);
 }
 
-using Fn = void (*)(const uint8_t*, const uint32_t*, float*, int, int, int, int64_t, int);
+using Fn = void (*)(const uint8_t*, const uint32_t*, float*, int, int, int, int64_t, int, const int*, const int*);
 Fn kernel_for(int tiles, int warps) {
-    if (tiles == 1) return warps == 4 ? product_kernel<1, 4> : product_kernel<1, 8>;
-    return warps == 4 ? product_kernel<2, 4> : product_kernel<2, 8>;
+    if (tiles == 1) return warps == 4 ? product_kernel<1, 4, false> : product_kernel<1, 8, false>;
+    return warps == 4 ? product_kernel<2, 4, false> : product_kernel<2, 8, false>;
 }
+constexpr Fn kListed = product_kernel<1, 4, true>;
 
 std::atomic<int> forced_warps{0}, forced_held{0};
 
@@ -33,11 +35,9 @@ void raise_smem(int64_t rows, int64_t K) {
     int dev = 0;
     cudaGetDevice(&dev);
     if (raised[dev & 63].load(std::memory_order_acquire)) return;
-    for (int tiles : {1, 2})
-        for (int warps : {4, 8})
-            if (cudaFuncSetAttribute((const void*) kernel_for(tiles, warps), cudaFuncAttributeMaxDynamicSharedMemorySize, (int) kSmemMost) !=
-                cudaSuccess)
-                refuse("the shared-memory opt-in", rows, K);
+    for (const Fn f : {kernel_for(1, 4), kernel_for(1, 8), kernel_for(2, 4), kernel_for(2, 8), kListed})
+        if (cudaFuncSetAttribute((const void*) f, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) kSmemMost) != cudaSuccess)
+            refuse("the shared-memory opt-in", rows, K);
     raised[dev & 63].store(true, std::memory_order_release);
 }
 
@@ -95,9 +95,26 @@ void mmvq(const uint8_t* w, const void* x_q8_1, float* y, int K, int rows, int64
         const size_t smem = (size_t) held * (size_t) tiles * kStepBytes;
         kernel_for(tiles, warps)<<<(unsigned) ((groups + warps - 1) / warps), (unsigned) (warps * 32), smem, (cudaStream_t) stream>>>(
             w, static_cast<const uint32_t*>(x_q8_1) + (size_t) c0 * (size_t) (K / 32) * 9, y + (size_t) c0 * (size_t) ld_y, K, groups, cols,
-            ld_y, held);
+            ld_y, held, nullptr, nullptr);
     }
     if (const cudaError_t e = cudaGetLastError(); e != cudaSuccess) refuse(cudaGetErrorString(e), rows, K);
+}
+
+void mmvq_rows(const uint8_t* w, const void* x_q8_1, int K, const int* list, const int* count, int cap, float* y, void* stream) {
+    if (!fits(kRows, K) || cap < 1 || (reinterpret_cast<uintptr_t>(w) & 15) != 0 || (reinterpret_cast<uintptr_t>(x_q8_1) & 3) != 0)
+        refuse("a product of listed rows", cap, K);
+    raise_smem(cap, K);
+    const int steps = (K / kStep + kAhead - 1) & ~(kAhead - 1), held = std::min(steps, (int) (kSmemMost / 2 / kStepBytes) & ~(kAhead - 1));
+    kListed<<<(unsigned) ((cap + 3) / 4), 4 * 32, (size_t) held * kStepBytes, (cudaStream_t) stream>>>(
+        w, static_cast<const uint32_t*>(x_q8_1), y, K, cap, 1, 0, held, list, count);
+    if (const cudaError_t e = cudaGetLastError(); e != cudaSuccess) refuse(cudaGetErrorString(e), cap, K);
+}
+
+void gather_rows(const uint8_t* from, const int32_t* ids, int64_t n, uint8_t* to, int64_t at, int64_t K, void* stream) {
+    if (n <= 0) return;
+    if (!fits(kRows, K) || at < 0) refuse("a copy of rows", n, K);
+    gather_kernel<<<(unsigned) n, 128, 0, (cudaStream_t) stream>>>(from, ids, to, at, (int) K);
+    if (const cudaError_t e = cudaGetLastError(); e != cudaSuccess) refuse(cudaGetErrorString(e), n, K);
 }
 
 }  // namespace basalt::kernels::mx8_v70

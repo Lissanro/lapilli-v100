@@ -9,6 +9,7 @@
 #include "basalt/kernels/pdl.hpp"
 #include "basalt/kernels/row_norm.hpp"
 #include "basalt/kernels/sampler.hpp"
+#include "basalt/kernels/volta_card.hpp"
 #include "models/mistral5/experts.hpp"
 #include "models/mistral5/prompt.hpp"
 #include "models/mistral5/residency.hpp"
@@ -65,8 +66,18 @@ void Session::draft_rows(int rows, int n, int64_t keys) {
         moe(w, mt.moe, w.xr, rows, false, w.routed);
         bk::add_rms_norm(w.routed, w.upd, b.dr.res, mt.norm, rows, E, eps, nullptr, w.hn, stream_);
         const Mx8& head = m_.draft_head();
-        mx8(w, head, w.hn, rows, b.logits);
         float* lp = b.dr.lp + (size_t) j * S * bk::kLogprobStride;   // a subset's probabilities side by side
+        if (basalt::volta::card()) {   // (Lapilli) no thread-block clusters: each slot's pick as draft_chain makes it, the same bits
+            const int32_t* const map = m_.draft_map();
+            bk::native_quantize_q8_1(w.hn, w.xq, E, rows, stream_);
+            for (int r = 0; r < rows; ++r) {
+                float* const p = lp + (size_t) r * (map ? 1 : bk::kLogprobStride);
+                bk::mx_screen_top1(m_.head_screen(), head.w, static_cast<const uint8_t*>(w.xq) + (size_t) r * (E / 32) * 36, E, head.rows,
+                                   map, ds_.screen, pick + r, map ? p : nullptr, map ? nullptr : p, stream_, head.v70);
+            }
+            continue;
+        }
+        mx8(w, head, w.hn, rows, b.logits);
         if (m_.draft_map() && bk::sample_greedy_top_prob(b.logits, rows, (int) head.rows, m_.draft_map(), pick, lp, stream_))
             continue;
         if (m_.draft_map()) throw std::runtime_error("the draft head's pick needs thread-block clusters");
@@ -182,7 +193,7 @@ void Session::draft_chain(int n, int64_t keys) {
         float* lp = ds_.lp + (size_t) j * bk::kLogprobStride;
         bk::native_quantize_q8_1(w.hn, w.xq, E, 1, stream_);
         bk::mx_screen_top1(m_.head_screen(), head.w, w.xq, E, head.rows, m_.draft_map(), ds_.screen, ds_.io + kMaxDrafts + 1 + j,
-                           m_.draft_map() ? lp : nullptr, m_.draft_map() ? nullptr : lp, stream_);
+                           m_.draft_map() ? lp : nullptr, m_.draft_map() ? nullptr : lp, stream_, head.v70);
     }
 }
 

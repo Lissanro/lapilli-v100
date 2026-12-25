@@ -1,6 +1,7 @@
 // src/kernels/cuda/mx_screen.cu - see include/basalt/kernels/mx_screen.hpp.
 #include "basalt/kernels/mx_screen.hpp"
 #include "basalt/kernels/head_proxy.cuh"
+#include "basalt/kernels/mx8_v70.hpp"
 #include "basalt/kernels/native_mmvq.hpp"
 #include "basalt/kernels/pdl.hpp"
 #include "basalt/log.hpp"
@@ -17,8 +18,8 @@ namespace {
 
 constexpr int kMxBlock = 132;   // block_mxfp8: 4 UE8M0 scales, then 128 E4M3 codes
 
-// One thread per 32-weight group: the group's MXFP8 values fitted into the copy.
-template <int N_IN>
+// One thread per 32-weight group: the group's MXFP8 values fitted into the copy.  V70: (Lapilli) from a head in a V100's order.
+template <int N_IN, bool V70>
 __global__ void mx_screen_pack_kernel(const uint8_t* __restrict__ head, int64_t n_rows, int64_t row0, int64_t n,
                                       uint4* __restrict__ wq, uint16_t* __restrict__ sc) {
     constexpr int NB = N_IN / 32;
@@ -26,12 +27,25 @@ __global__ void mx_screen_pack_kernel(const uint8_t* __restrict__ head, int64_t 
     if (i >= n * NB) return;
     const int64_t row = row0 + i / NB;
     const int g = (int) (i % NB);
-    const uint8_t* blk = head + (size_t) row * (N_IN / 128) * kMxBlock + (size_t) (g / 4) * kMxBlock;
-    const float d = mxmma::ue8m0_f32(blk[g % 4]);
-    const uint8_t* q = blk + 4 + 32 * (g % 4);
+    const uint8_t *q, *q16;   // codes 0 and 16 of the group
+    uint32_t e;
+    if constexpr (V70) {
+        const uint8_t* const at = head + (size_t) (row / mx8_v70::kRows) * (size_t) mx8_v70::group_bytes(N_IN);
+        const int r = (int) (row % mx8_v70::kRows);
+        q = at + mx8_v70::codes_at(r, 32 * g);
+        q16 = at + mx8_v70::codes_at(r, 32 * g + 16);
+        e = ((uint32_t) at[mx8_v70::scale_at(N_IN, r, 32 * g)] - 1u) & 255u;
+    } else {
+        const uint8_t* blk = head + (size_t) row * (N_IN / 128) * kMxBlock + (size_t) (g / 4) * kMxBlock;
+        q = blk + 4 + 32 * (g % 4);
+        q16 = q + 16;
+        e = blk[g % 4];
+    }
+    const float d = mxmma::ue8m0_f32(e);
     float w[32];
     for (int l = 0; l < 32; l += 2) {
-        const uint32_t h2 = mxmma::e4m3x2_half2((uint32_t) q[l] | ((uint32_t) q[l + 1] << 8));
+        const uint8_t* const c = (l < 16 ? q : q16) + l % 16;
+        const uint32_t h2 = mxmma::e4m3x2_half2((uint32_t) c[0] | ((uint32_t) c[1] << 8));
         const __half2 v = *reinterpret_cast<const __half2*>(&h2);
         w[l] = d * __low2float(v);
         w[l + 1] = d * __high2float(v);
@@ -144,13 +158,14 @@ size_t mx_screen_bytes(int n_in, int64_t n_rows) { return px::bytes(n_rows, n_in
 size_t mx_screen_scratch_bytes(int64_t n_rows) { return picked_at(n_rows) + sizeof(Picked); }
 
 namespace {
+template <bool V70 = false>
 void pack(const void* head_mxfp8, int n_in, int64_t n_rows, int64_t row0, int64_t n, void* screen, cudaStream_t s) {
     const unsigned blocks = (unsigned) ((n * (n_in / 32) + 127) / 128);
     const uint8_t* h = (const uint8_t*) head_mxfp8;
     uint16_t* sc = px::scales(screen, n_rows, n_in);
-    if (n_in == 2048) mx_screen_pack_kernel<2048><<<blocks, 128, 0, s>>>(h, n_rows, row0, n, (uint4*) screen, sc);
-    else if (n_in == 3072) mx_screen_pack_kernel<3072><<<blocks, 128, 0, s>>>(h, n_rows, row0, n, (uint4*) screen, sc);
-    else mx_screen_pack_kernel<4096><<<blocks, 128, 0, s>>>(h, n_rows, row0, n, (uint4*) screen, sc);
+    if (n_in == 2048) mx_screen_pack_kernel<2048, V70><<<blocks, 128, 0, s>>>(h, n_rows, row0, n, (uint4*) screen, sc);
+    else if (n_in == 3072) mx_screen_pack_kernel<3072, V70><<<blocks, 128, 0, s>>>(h, n_rows, row0, n, (uint4*) screen, sc);
+    else mx_screen_pack_kernel<4096, V70><<<blocks, 128, 0, s>>>(h, n_rows, row0, n, (uint4*) screen, sc);
 }
 }  // namespace
 
@@ -163,10 +178,10 @@ void mx_screen_pack(const void* head_mxfp8, int n_in, int64_t n_rows, void* scre
 }
 
 void mx_screen_pack_rows(const void* head_mxfp8, int n_in, int64_t n_rows, int64_t row0, int64_t n, void* screen,
-                         void* stream) {
+                         void* stream, bool v70) {
     check_width(n_in, "mx_screen_pack_rows");
     if (n <= 0) return;
-    pack(head_mxfp8, n_in, n_rows, row0, n, screen, (cudaStream_t) stream);
+    (v70 ? pack<true> : pack<false>)(head_mxfp8, n_in, n_rows, row0, n, screen, (cudaStream_t) stream);
     check("mx_screen_pack_rows");
 }
 
@@ -174,12 +189,13 @@ namespace {
 template <int N_IN, bool MAPPED>
 void launch_top1(const uint4* wq, const uint32_t* sc, const void* head, const void* x_q8_1, int n_in, int64_t n_rows,
                  const int32_t* map, float2* cand, float2* part, Picked* pk, int32_t* out_id, float* out_prob,
-                 float* out_logprob, cudaStream_t s) {
+                 float* out_logprob, cudaStream_t s, bool v70) {
     const int tiles = (int) px::tiles(n_rows);
     launch_pdl(mx_screen_score_kernel<N_IN, MAPPED>, dim3((unsigned) tiles), dim3(128), 0, s, wq, sc, (const px::X81*) x_q8_1,
                (int) n_rows, map, cand, part);
     launch_pdl(mx_screen_collect_kernel<MAPPED>, dim3(1), dim3(512), 0, s, tiles, (const float2*) cand, map, pk, out_id);
-    native_mxfp8_mmvq_rows(head, x_q8_1, n_in, pk->list, &pk->count, kCap, 1, pk->ex, s);
+    if (v70) mx8_v70::mmvq_rows((const uint8_t*) head, x_q8_1, n_in, pk->list, &pk->count, kCap, pk->ex, s);
+    else native_mxfp8_mmvq_rows(head, x_q8_1, n_in, pk->list, &pk->count, kCap, 1, pk->ex, s);
     launch_pdl(mx_screen_pick_kernel<MAPPED>, dim3(1), dim3(32), 0, s, tiles, (const float2*) part, map, pk, out_id, out_prob,
                out_logprob);
 }
@@ -199,7 +215,7 @@ void launch_partial(const uint4* wq, const uint32_t* sc, const void* head, const
 }  // namespace
 
 void mx_screen_top1(const void* screen, const void* head_mxfp8, const void* x_q8_1, int n_in, int64_t n_rows,
-                    const int32_t* map, void* scratch, int32_t* out_id, float* out_prob, float* out_logprob, void* stream) {
+                    const int32_t* map, void* scratch, int32_t* out_id, float* out_prob, float* out_logprob, void* stream, bool v70) {
     check_width(n_in, "mx_screen_top1");
     const cudaStream_t s = (cudaStream_t) stream;
     float2* cand = (float2*) scratch;
@@ -207,7 +223,7 @@ void mx_screen_top1(const void* screen, const void* head_mxfp8, const void* x_q8
     Picked* pk = (Picked*) ((char*) scratch + picked_at(n_rows));
     const uint4* wq = (const uint4*) screen;
     const uint32_t* sc = (const uint32_t*) px::scales(const_cast<void*>(screen), n_rows, n_in);
-#define MX_TOP1(N, M) launch_top1<N, M>(wq, sc, head_mxfp8, x_q8_1, n_in, n_rows, map, cand, part, pk, out_id, out_prob, out_logprob, s)
+#define MX_TOP1(N, M) launch_top1<N, M>(wq, sc, head_mxfp8, x_q8_1, n_in, n_rows, map, cand, part, pk, out_id, out_prob, out_logprob, s, v70)
     if (map) {
         if (n_in == 2048) MX_TOP1(2048, true);
         else if (n_in == 3072) MX_TOP1(3072, true);

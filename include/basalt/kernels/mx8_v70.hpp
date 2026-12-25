@@ -1,5 +1,5 @@
-// include/basalt/kernels/mx8_v70.hpp - (Lapilli, V100) MXFP8 matrices on a V100: the order its kernels read them in, and the products of
-// a decode window.
+// include/basalt/kernels/mx8_v70.hpp - (Lapilli, V100) MXFP8 matrices on a V100: the order its kernels read them in, the products of a
+// decode window, and single rows of them.
 //
 // ggml's MXFP8 (type 46) is blocks of 132 bytes, 4 UE8M0 scales then 128 E4M3 codes: no code of it starts on 16 bytes, the widest load
 // of a V100.  So a matrix is put in another order once, in place, as many bytes in all: by groups of 8 rows, first the group's codes, 16 of a
@@ -50,6 +50,12 @@ constexpr std::size_t arrange_bytes(int64_t K) { return (std::size_t) group_byte
 /// of K values).  Each 32 values' dot in FP32 on the fp16 tensor cores, times both scales, one order of sums: a column's bits are the same
 /// whatever the columns beside it.
 void mmvq(const uint8_t* w, const void* x_q8_1, float* y, int K, int rows, int64_t ld_y, int ncols, void* stream);
+
+/// Listed rows of it for one column: y[i] = the bits mmvq gives row list[i], for i < *count, which is at most `cap` (all three on the card).
+void mmvq_rows(const uint8_t* w, const void* x_q8_1, int K, const int* list, const int* count, int cap, float* y, void* stream);
+
+/// Rows ids[0 .. n) (on the card) of the arranged matrix `from` to rows at .. at + n of the arranged matrix `to`, both of K values a row.
+void gather_rows(const uint8_t* from, const int32_t* ids, int64_t n, uint8_t* to, int64_t at, int64_t K, void* stream);
 
 /// For the parity test and its --bench: warps a block (4 or 8; 0: the product's own) and steps held in shared memory at a time (a multiple of
 /// 4; 0: its own).  The bits are the same.
