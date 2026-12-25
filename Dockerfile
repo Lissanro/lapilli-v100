@@ -62,7 +62,7 @@ RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBASALT_MODELS="${BASALT_MOD
 # (Lapilli, v0.14) speech.cpp (MIT), as its author publishes the source, built for sm_70: the voice's large ear and
 # Qwen3-TTS's voices, on a card the chat model does not use (docs/voice.md). --build-arg SPEECH_CPP= leaves it out: the
 # voice then listens and speaks on the processor.
-FROM nvidia/cuda:${CUDA_TAG}-devel-ubuntu24.04 AS speech
+FROM nvcr.io/nvidia/cuda:${CUDA_TAG}-devel-ubuntu24.04 AS speech
 
 ARG SPEECH_CPP=v0.17.0
 ARG SPEECH_CPP_COMMIT=f33ceceeea6c265e4cc820356c179bc43746be5c
