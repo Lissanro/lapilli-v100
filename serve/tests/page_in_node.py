@@ -10,7 +10,7 @@ WEB = Path(__file__).resolve().parents[1] / "web"
 NODE = shutil.which("node")
 HARNESS = r"""
 const fs = require("fs"), path = require("path"), vm = require("vm");
-const [web, kept] = process.argv.slice(-2), stock = JSON.parse(kept);
+const [web, kept, more] = process.argv.slice(-3), stock = JSON.parse(kept);
 function stub() {
   return new Proxy(function () { return stub(); }, {
     get(t, k) {
@@ -27,17 +27,22 @@ function stub() {
 const elements = {}, document = stub(), asked = [], broken = [], observer = function () { return {observe() {}, disconnect() {}}; };
 document.getElementById = (id) => elements[id] || (elements[id] = stub());
 document.documentElement = {lang: "en", dataset: {}, classList: {toggle() {}}};
-const base = {document, console, navigator: {language: "en-US"}, location: {search: "", hash: "", pathname: "/", origin: "http://x"},
-  localStorage: {getItem: (k) => stock[k] ?? null, setItem(k, v) { stock[k] = v; }}, matchMedia: () => ({matches: false, addEventListener() {}}),
-  fetch: (url, o = {}) => new Promise((ok) => { asked.push({url, body: o.body ? JSON.parse(o.body) : null, ok}); }),   // the test answers
+let live = null;                                                            // the page that runs; a first try left behind asks nothing more
+const base = (me) => ({document, console, navigator: {language: "en-US"}, location: {search: "", hash: "", pathname: "/", origin: "http://x"},
+  localStorage: {getItem: (k) => stock[k] ?? null, setItem(k, v) { if (me === live) stock[k] = v; }},
+  matchMedia: () => ({matches: false, addEventListener() {}}),
+  fetch: (url, o = {}) => new Promise((ok) => { if (me === live) asked.push({url, body: o.body ? JSON.parse(o.body) : null, ok}); }),   // the test answers
   setTimeout: (f, ms) => (ms > 1000 ? 0 : setTimeout(f, ms)), clearTimeout, setInterval: () => 0, clearInterval() {},
   requestAnimationFrame: (f) => setTimeout(f, 0), addEventListener() {}, ResizeObserver: observer, MutationObserver: observer,
   getComputedStyle: () => stub(), performance, HTMLElement: function () {}, AbortController, TextDecoder, history: {replaceState() {}},
-  innerHeight: 800};
-const src = ["lapilli-langue.js", "lapilli-refus.js", "lapilli.js"].map((f) => fs.readFileSync(path.join(web, f), "utf8")).join("\n;\n");
+  innerHeight: 800, URL, Blob, Response, AbortSignal, atob,
+  XMLHttpRequest: function () {
+    if (me === live) asked.push(Object.assign(this, {open(how, url) { this.url = url; }, setRequestHeader() {}, send() {}, abort() {}}));
+  }});
+const src = ["lapilli-langue.js", "lapilli-refus.js", ...JSON.parse(more), "lapilli.js"].map((f) => fs.readFileSync(path.join(web, f), "utf8")).join("\n;\n");
 let ctx = null;
 for (const others = []; !ctx && others.length < 40;) {                      // the page's other scripts' globals, as stubs
-  const c = vm.createContext({...base, ...Object.fromEntries(others.map((m) => [m, stub()]))});
+  const c = vm.createContext({...base(live = {}), ...Object.fromEntries(others.map((m) => [m, stub()]))});
   c.window = c;
   try { vm.runInContext(src, c); ctx = c; }
   catch (e) { const m = /^(\w+) is not defined/.exec(e.message); if (!m) throw e; others.push(m[1]); }
@@ -64,12 +69,12 @@ const json = (o) => ({ok: true, status: 200, json: async () => JSON.parse(JSON.s
 """
 
 
-def play(gestures: str, stock: dict | None = None) -> dict:
+def play(gestures: str, stock: dict | None = None, scripts: tuple = ()) -> dict:
     """What `gestures` returns, the body of an async function, with `broken`: the errors nobody caught. It has run(js) in the page,
     elements[id], send(text), asked (each request: url, body, ok(answer)), requests(/url/), chats(), answer(text), json(o), wait(ms).
-    `stock`: what this browser keeps, by the page's own keys."""
+    `stock`: what this browser keeps, by the page's own keys. `scripts`: the page's other scripts the test needs, the rest are stubs."""
     kept = {f"lapilli.{k}": json.dumps(v) for k, v in (stock or {}).items()}
-    r = subprocess.run([NODE, "-e", HARNESS.replace("/*GESTURES*/", gestures), "--", str(WEB), json.dumps(kept)],
+    r = subprocess.run([NODE, "-e", HARNESS.replace("/*GESTURES*/", gestures), "--", str(WEB), json.dumps(kept), json.dumps(scripts)],
                        capture_output=True, text=True, timeout=60)
     if r.returncode:
         raise AssertionError(r.stderr[-3000:])

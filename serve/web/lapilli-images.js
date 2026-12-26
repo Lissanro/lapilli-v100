@@ -558,7 +558,9 @@ const Imagier = (() => {
       t.echecs = (t.echecs || 0) + 1;
     }
     if (fini) {
-      try { await terminer(t, fini); } catch (e) { annonce("erreur", tr(`The ${motDe(fini)} could not be kept`, `Impossible de garder ${motDe(fini) === "video" ? "la vidéo" : "l'image"}`), e.message || String(e), 8000); }
+      // (v0.18) forgotten once its files are here: a page opened again meanwhile, or after a transfer that failed, asks for them again
+      const oublier = () => { if ((memoire.lire("images.travail", null) || {}).id === t.id) memoire.ecrire("images.travail", null); };
+      try { await terminer(t, fini); oublier(); } catch (e) { if (e && e.statut) oublier(); annonce("erreur", tr(`The ${motDe(fini)} could not be kept`, `Impossible de garder ${motDe(fini) === "video" ? "la vidéo" : "l'image"}`), e.message || String(e), 8000); }
     }
     enVol = false;
     if (travail !== t) return;
@@ -621,9 +623,7 @@ const Imagier = (() => {
     q("plein").style.width = `${((total ? Math.min(1, recu / total) : 1) * 100).toFixed(1)}%`;
   }
   async function terminer(t, v) {
-    memoire.ecrire("images.travail", null);
-    const p = v.params || {};
-    const video = v.kind === "video" || modele(p.model).kind === "video";
+    const p = v.params || {}, video = v.kind === "video" || modele(p.model).kind === "video";
     if (v.state === "completed" && video) {
       const info = v.video || {};
       const affiche = info.poster ? await lireFichier(t, "poster", "image/jpeg", 30000) : null;
