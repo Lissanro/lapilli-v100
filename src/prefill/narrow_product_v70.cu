@@ -43,7 +43,10 @@ struct Launch {
     int64_t ldy;
     int64_t eight, sixteen;  // bytes: eight rows of X (of fp16 weights too, and sixteen of an 8-bit copy's), and sixteen rows of scales
     int T, K, rows, tiles, srow, streams;
-    float scale;             // bf16 rows: what their outputs are multiplied by (their own factor in it),
+};
+// bf16 rows say two things more, in a block of their own: the other forms' machine code stays what it was.
+struct ScaledLaunch : Launch {
+    float scale;             // what their outputs are multiplied by (their own factor in it),
     int add;                 // and whether they join the values that lie there
 };
 
@@ -151,10 +154,10 @@ struct BlockRows {                       // ggml's Q8_0 blocks, 34 bytes, anywhe
 };
 
 enum { BLOCKS, HALVES, COPY, BRAIN };    // what a kernel reads its matrix from
-template <int FORM> struct Form { using Rows = BlockRows; };
-template <> struct Form<HALVES> { using Rows = HalfRows; };
-template <> struct Form<COPY> { using Rows = CopyRows; };
-template <> struct Form<BRAIN> { using Rows = BrainRows; };
+template <int FORM> struct Form { using Rows = BlockRows; using Args = Launch; };
+template <> struct Form<HALVES> { using Rows = HalfRows; using Args = Launch; };
+template <> struct Form<COPY> { using Rows = CopyRows; using Args = Launch; };
+template <> struct Form<BRAIN> { using Rows = BrainRows; using Args = ScaledLaunch; };
 
 // A step's products: the lane's quad pair's X rows 16 i .. + 7 (i < NI) by its weight rows 16 j .. + 7, from `a` and `b` on, twisted by
 // `t`.  With `more`, the injections too, over eight of those rows: they lie from `ax` on, and the weights from `bx` on.
@@ -226,7 +229,7 @@ __device__ __forceinline__ uint2 numbers() {
 
 // Block x: rows of X `rows` at a time, 64 weight rows after 64, stream by stream of K's STREAMS (0: as the launch says, 1 or 4).
 template <int FORM, int STREAMS>
-__global__ void __launch_bounds__(128, 2) narrow_kernel(const Launch q) {
+__global__ void __launch_bounds__(128, 2) narrow_kernel(const typename Form<FORM>::Args q) {
     extern __shared__ __align__(16) unsigned char sm[];
     constexpr bool MORE = STREAMS != 1;
     const int streams = STREAMS != 0 ? STREAMS : q.streams;
@@ -375,7 +378,7 @@ int block_rows(int64_t T, int64_t across) {
     return 64;
 }
 template <int FORM, int STREAMS>
-void launch(Launch q, void* stream, const char* what) {
+void launch(typename Form<FORM>::Args q, void* stream, const char* what) {
     q.rows = block_rows(q.T, (int64_t) q.tiles * q.streams);
     q.eight = 16ll * q.K;
     q.sixteen = 32ll * q.srow;
@@ -415,10 +418,8 @@ void narrow_product(NarrowForm form, const uint16_t* X, const void* const* W, fl
     q.K = (int) K;
     q.tiles = (int) (count * N / FB);
     q.streams = 1;
-    q.scale = scale / (float) (1 << kUp);
-    q.add = add;
     if (form == NarrowForm::Q8_0) launch<BLOCKS, 1>(q, stream, "few rows, Q8_0 blocks");
-    else if (form == NarrowForm::BF16) launch<BRAIN, 1>(q, stream, "few rows, bf16");
+    else if (form == NarrowForm::BF16) launch<BRAIN, 1>({q, scale / (float) (1 << kUp), add ? 1 : 0}, stream, "few rows, bf16");
     else launch<HALVES, 0>(q, stream, "few rows, fp16");
 }
 
