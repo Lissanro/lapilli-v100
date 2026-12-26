@@ -933,6 +933,7 @@ private:
     kernels::lora::Mix* lora_ring_ = nullptr;   // pinned, kLoraRing slots of kVerifyMaxT
     int lora_slot_ = 0;
     float* lora_h_ = nullptr;
+    int lora_hr_ = 0;   // the padded rank lora_h_ has room for
     /// Queue the window's rows' mixes on `cs_` behind everything queued before (the staging fills a pinned ring slot and
     /// copies the whole buffer); nothing when no tables are set.
     bool stage_lora(int T, const int32_t* slots, const int* lens, int S, std::string& err);

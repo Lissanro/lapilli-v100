@@ -7,6 +7,7 @@
 #include <cuda_runtime.h>
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 namespace basalt::core {
@@ -23,20 +24,29 @@ bool Verifier::set_lora(const HeadLoraTables* tables,
     if (tables != nullptr && lora_mix_d_ == nullptr) {
         const OnDevice on_device(device_);
         if (cudaMalloc((void**) &lora_mix_d_, (size_t) basalt::kernels::kVerifyMaxT * sizeof(L::Mix)) != cudaSuccess ||
-            cudaMallocHost((void**) &lora_ring_, (size_t) kLoraRing * (size_t) basalt::kernels::kVerifyMaxT * sizeof(L::Mix)) != cudaSuccess ||
-            cudaMalloc((void**) &lora_h_, (size_t) std::max(max_t_, 1) * L::kMixed * (size_t) std::max(tables->hr, 8) *
-                                     sizeof(float)) !=
-            cudaSuccess) {
+            cudaMallocHost((void**) &lora_ring_, (size_t) kLoraRing * (size_t) basalt::kernels::kVerifyMaxT * sizeof(L::Mix)) != cudaSuccess) {
             (void) cudaGetLastError();
             cudaFree(lora_mix_d_);
             cudaFreeHost(lora_ring_);
-            cudaFree(lora_h_);
             lora_mix_d_ = nullptr;
             lora_ring_ = nullptr;
-            lora_h_ = nullptr;
             err = "lora: no room for the head's adapters' mixes and scratch";
             return false;
         }
+    }
+    // h holds the largest placed rank: an adapter of a higher rank than those before it takes a larger one
+    if (tables != nullptr && tables->hr > lora_hr_) {
+        const OnDevice on_device(device_);
+        float* h = nullptr;
+        if (cudaMalloc((void**) &h, (size_t) std::max(max_t_, 1) * L::kMixed * (size_t) tables->hr * sizeof(float)) != cudaSuccess) {
+            (void) cudaGetLastError();
+            err = "lora: no room for the head's adapters' mixes and scratch";
+            return false;   // the tables before keep the scratch they had
+        }
+        (void) cudaDeviceSynchronize();   // the last window's head may still read the one before
+        if (lora_h_ != nullptr) cudaFree(lora_h_);
+        lora_h_ = h;
+        lora_hr_ = tables->hr;
     }
     lora_tables_ = tables;
     lora_rows_ = std::move(rows);
@@ -64,20 +74,19 @@ bool Verifier::stage_lora(int T, const int32_t* slots, const int* lens, int S, s
 
 void Verifier::invalidate_window_graphs() {
     // Between requests: whatever read a graph or its tables is done before the tables go
+    const OnDevice on_device(device_);
     (void) cudaDeviceSynchronize();
-    for (int T = 0; T < 9; ++T) {   // the solo window graphs, by row count (a solo window holds at most 8 rows)
-        if (exec_[T] != nullptr) cudaGraphExecDestroy(exec_[T]);
-        if (exec_nr_[T] != nullptr) cudaGraphExecDestroy(exec_nr_[T]);
-        exec_[T] = exec_nr_[T] = nullptr;
-        stale_[T] = stale_nr_[T] = false;
-    }
+    const auto drop = [](auto& graphs) {   // every row count a solo window can have
+        for (cudaGraphExec_t& e : graphs)
+            if (e != nullptr) { cudaGraphExecDestroy(e); e = nullptr; }
+    };
+    drop(exec_);
+    drop(exec_nr_);
+    std::fill(std::begin(stale_), std::end(stale_), false);
+    std::fill(std::begin(stale_nr_), std::end(stale_nr_), false);
     for (auto& kv : solo_sets_) {
-        SoloGraphs& sg = kv.second;
-        for (int T = 0; T < 9; ++T) {
-            if (sg.exec[T] != nullptr) cudaGraphExecDestroy(sg.exec[T]);
-            if (sg.exec_nr[T] != nullptr) cudaGraphExecDestroy(sg.exec_nr[T]);
-            sg.exec[T] = sg.exec_nr[T] = nullptr;
-        }
+        drop(kv.second.exec);
+        drop(kv.second.exec_nr);
     }
     for (auto& kv : exec_bm_)
         if (kv.second != nullptr) cudaGraphExecDestroy(kv.second);

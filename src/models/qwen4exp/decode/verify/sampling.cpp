@@ -102,6 +102,9 @@ bool Verifier::exact_head_rows(int T, std::string& err) {
         err = "verify head: the exact pass failed";
         return false;
     }
+    // (Lapilli) with an adapter the window's head was exact already, and its rows hold the adapter's part: scoring them
+    // again would take it away
+    if (lora_tables_ != nullptr && lora_tables_->n > 0) return true;
     if (head_ == nullptr || !head_->loaded() || head_->type() != 14 || vhead_scratch_ == nullptr || hs_rows_ > 0 ||
         g_ == nullptr || !q6k_vhead_supported((int) g_->n_embd, (int) n_vocab_, T))
         return true;                         // this window's head was exact
