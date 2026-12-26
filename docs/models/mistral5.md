@@ -79,7 +79,7 @@ The `mistral5` architecture (code in `src/models/mistral5`):
   The MXFP8 projections are W8A8 products on the FP8 block-scaled tensor cores (activations rounded to E4M3 per 32 values); the experts are grouped by expert on the
   int8 tensor cores against their MXFP4 bytes in place; the DeltaProduct state is kept as the rows go. Shorter reads run
   as decode windows.
-  (Lapilli) A V100 reads more than 80 rows in chunks of up to 8,192: no expert is copied for them, each card computes the rows that chose
+  (Lapilli) A V100 reads more than 48 rows in chunks of up to 8,192: no expert is copied for them, each card computes the rows that chose
   its own, so every expert has to be on a card. Fewer rows, or a prompt read while an expert is in RAM, go 16 at a time as decode windows
   ([flags](../configuration/diagnostics.md#mistral-5-nano-flags-lapilli-v100)). As on Basalt's cards, a chunk and a window round differently in the
   last places; the width of a chunk, or of a window, changes no bit.

@@ -124,7 +124,7 @@ int main() {
                     }
                 }
     // (Lapilli) where a V100 starts to read in chunks: never under a window, never at all when 0 is asked
-    expect(chunk_from_v70(kChunkWindowsV70 * W, W), 80, "a V100's chunks from five windows on");
+    expect(chunk_from_v70(kChunkWindowsV70 * W, W), 48, "a V100's chunks past three windows");
     expect(chunk_from_v70(3, W), W, "no chunk narrower than a window");
     expect(chunk_from_v70(2048, W), 2048, "the number asked for");
     expect(chunk_from_v70(0, W), INT_MAX, "windows always (--exp prompt_chunks_v70=0)");
