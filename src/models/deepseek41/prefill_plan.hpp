@@ -43,6 +43,7 @@ inline int down_last_rows(double v) {
     if (v == 1 || v >= INT_MAX) return INT_MAX;
     return v > 0 ? (int) v : 0;
 }
+constexpr int kDownLastV100 = 2048;   // a V100's: beside the arena's loan it gains up to there, and costs 5 to 6% from 4,096 tokens a chunk
 
 /// The first position that stops a read's rows short of the last layers. Each layer past `skip_layer` looks one window further
 /// back through its own window rows, and every row reaches the compressed rows of `skip_layer` anyway.

@@ -46,6 +46,7 @@ static void down_last() {
     CHECK(down_last_rows(0) == 0 && down_last_rows(-3) == 0);
     CHECK(down_last_rows(1) == INT_MAX && down_last_rows(1e12) == INT_MAX);
     CHECK(down_last_rows(kGridChunk) == kGridChunk && down_last_rows(6000) == 6000);
+    CHECK(down_last_rows(kDownLastV100) == kDownLastV100 && kDownLastV100 <= kShortPrompt);
 }
 
 static void early_experts() {
