@@ -809,10 +809,13 @@ class ToolsWithDeferred(list):
         self.extend(deferred)
         self.eager = eager or None
         self._by_name = {t["name"]: t for t in deferred}
+        self._listed = {t["name"] for t in eager}
         self._remaining = MAX_TOOL_REFERENCE_BYTES
 
     def result(self, content):
-        """Replace adjacent tool references with the definitions the search found, in result order."""
+        """Replace adjacent tool references with the definitions the search found, in result order. (Lapilli) One to a tool
+        the prompt's list already holds says so: Claude Code answers a search for a loaded tool with it, and a model that
+        reads an empty result searches again."""
         if isinstance(content, dict):
             content = [content]
         if not isinstance(content, list):
@@ -822,9 +825,11 @@ class ToolsWithDeferred(list):
             if not refs:
                 out.extend(group)
                 continue
-            found = []
+            found, listed = [], []
             for part in group:
                 name = part.get("tool_name")
+                if isinstance(name, str) and name in self._listed:
+                    listed.append(f"The tool {name} is loaded: it is in your list of tools, and you can call it.")
                 if not isinstance(name, str) or name not in self._by_name:
                     continue
                 # A short request can name the same large schema many times. Bound it before joining the result.
@@ -835,6 +840,8 @@ class ToolsWithDeferred(list):
                 found.append(text)
             if found:
                 out.append({"type": "text", "text": "[" + ", ".join(found) + "]"})
+            if listed:
+                out.append({"type": "text", "text": "\n".join(dict.fromkeys(listed))})
         return _parts_of(out)
 
 
@@ -849,8 +856,8 @@ def anthropic_to_messages(req: dict, think_unasked: bool = True,
                        "parameters": t.get("input_schema") or {}})
     # A search can add many tools at once. Only the names in the prompt prefix decide its stable order.
     eager = stable_tool_order(eager, lambda t: t["name"])
-    tools = ToolsWithDeferred(eager, deferred) if deferred else eager or None
-    tool_result = tools.result if deferred else _parts_of
+    known = ToolsWithDeferred(eager, deferred)
+    tools, tool_result = known if deferred else eager or None, known.result
     messages = []
     system = req.get("system")
     if system:

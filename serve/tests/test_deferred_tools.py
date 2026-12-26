@@ -61,10 +61,27 @@ class DeferredTools(unittest.TestCase):
                  ref("TaskUpdate"), {"type": "text", "text": "after"}]
         messages, tools, _ = anthropic_to_messages({"messages": result(parts), "tools": EAGER + DEFERRED})
         content = messages[-1]["content"]
-        self.assertEqual([p["type"] for p in content], ["text", "text", "image", "text", "text"])
+        self.assertEqual([p["type"] for p in content], ["text", "text", "text", "image", "text", "text"])
         self.assertEqual((content[0], content[-1]), (parts[0], parts[-1]))
         self.assertEqual(json.loads(content[1]["text"]), [tools[2]])
-        self.assertEqual(json.loads(content[3]["text"]), [tools[3]])
+        self.assertIn("The tool Read is loaded", content[2]["text"])       # (Lapilli) listed already: said, not dropped
+        self.assertNotIn("missing", content[2]["text"])
+        self.assertEqual(json.loads(content[4]["text"]), [tools[3]])
+
+    def test_a_reference_to_a_listed_tool_is_no_empty_result(self):
+        """(Lapilli) Claude Code answers `select:Read` with a reference to Read, listed or not: an empty result reads as a
+        search that found nothing. The prompt's list stays as it was, and no definition is written twice."""
+        for tools in (EAGER, EAGER + DEFERRED):
+            with self.subTest(deferred=len(tools) - len(EAGER)):
+                plain = anthropic_to_messages({"messages": USER, "tools": tools})[1]
+                messages, listed, _ = anthropic_to_messages({"messages": result([ref("Read"), ref("Read")]), "tools": tools})
+                self.assertEqual(messages[-1]["content"],
+                                 "The tool Read is loaded: it is in your list of tools, and you can call it.")
+                self.assertEqual(getattr(listed, "eager", listed), getattr(plain, "eager", plain))
+        both = anthropic_to_messages({"messages": result([ref("Read"), ref("TaskCreate")]), "tools": EAGER + DEFERRED})
+        said = "".join(both[0][-1]["content"])
+        self.assertIn("Create a task", said)
+        self.assertIn("The tool Read is loaded", said)
 
     def test_search_expands_only_the_current_requests_definitions(self):
         history = result([ref("TaskUpdate"), ref("TaskCreate")])
