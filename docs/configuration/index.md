@@ -3,6 +3,10 @@
 Every setting: server options, engine flags, and the sampling fields. Effects on speed and precision: [running](../running.md),
 [precision](../precision/index.md).
 
+(Lapilli) Not in these tables: the options of the Images tab ([images](../images.md)), those of the voice and of https
+([voice](../voice.md)), `models-dir` ([models](models.md#downloading-models-from-the-page)), `prefill-assistant`
+([sampling](sampling.md)) and `exact-resume` (the [README](../../README.md#measured-details)).
+
 (Lapilli) Mistral 5 Nano and Muse Glimmer 1.5 are left out of a V100 build (their kernels are not ported to it): what these
 tables say of them is Basalt's.
 
