@@ -743,16 +743,16 @@ const Moniteur = (() => {
       if (!r.ok) throw await refus(r);
       const j = await r.json();
       const neuves = (j.lines || []).filter((l) => l.id > journal.dernier);
-      if (j.last != null && j.last < journal.dernier) { journal.lignes = []; journal.rendus = 0; journal.jour = null; $("journal").textContent = ""; }   // a restarted server
       journal.lignes.push(...neuves);
-      if (neuves.length) journal.dernier = neuves[neuves.length - 1].id;
+      if (j.last != null && j.last < journal.dernier) {   // a restarted server counts its lines from 1 again: all of them at the next reading
+        Object.assign(journal, {lignes: [], rendus: 0, jour: null, dernier: 0}); $("journal").textContent = "";
+      } else if (neuves.length) journal.dernier = neuves[neuves.length - 1].id;
       else if (j.last != null && j.last > journal.dernier && !(j.lines || []).length) journal.dernier = j.last;
       journal.erreur = null;
     } catch (e) {
       journal.erreur = String((e && e.message) || e);
     }
-    journal.quand = Date.now();
-    journal.enVol = false;
+    journal.quand = Date.now(); journal.enVol = false;
     rendreJournal();
   }
   const NIVEAUX = {warn: "warning", err: "error"};

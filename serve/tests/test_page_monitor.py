@@ -47,6 +47,21 @@ class TheMonitorSaysWhatIsThere(unittest.TestCase):
                                 requests(/slots/)[0].ok(json({json.dumps([{"id": 0}, {**row, "state": state}])})); await wait();""")
                 self.assertEqual(got, {"badge": badge, "figure": figure})
 
+    def test_a_restarted_servers_log_is_read_from_its_first_line(self):
+        """The server starts again under an open Log: its lines count from 1 again. The page emptied the log, then went on asking for
+        what follows the old server's last line: "No lines yet." until the new server had written as many."""
+        def lines(first: int, last: int) -> list[dict]:
+            return [{"id": i, "t": 1.0, "src": "srv", "lvl": "info", "msg": f"line {i}"} for i in range(first, last + 1)]
+        got = play(f"""
+            const logs = () => requests(/api\\/logs/), read = async (o) => {{ run("Moniteur.dessiner({{live: {{}}}})"); logs().at(-1).ok(json(o)); await wait(950); }};
+            run('Moniteur.montrerSousVue("journal")');
+            await read({{lines: {json.dumps(lines(1, 9))}, last: 9}});
+            await read({{lines: [], last: 4}});
+            await read({{lines: {json.dumps(lines(1, 4))}, last: 4}});
+            run("Moniteur.dessiner({{live: {{}}}})");
+            return {{asked: logs().map((d) => d.url), shown: elements["journal-nombre"].textContent}};""", scripts=("lapilli-monitor.js",))
+        self.assertEqual(got, {"asked": ["api/logs", "api/logs?after=9", "api/logs", "api/logs?after=4"], "shown": "4 lines", "broken": []})
+
 
 if __name__ == "__main__":
     unittest.main()
