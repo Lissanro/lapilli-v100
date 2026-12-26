@@ -211,6 +211,11 @@ int main() {
         count("a tensor pair", shares(2, program::GpuMode::Tensor, true, none), 0);
         count("no card to ask", share_prompt(g, model::GpuCards{}, none), 0);
         count("and nothing set", none.share_max_tokens + none.share_combine + none.share_v70 + none.n_expert, 0);
+        // the experts stay on the cards without virtual memory, and with it where the second card computes its share
+        count("homes without virtual memory", keeps_homes(false, false), 1);
+        count("homes with it, two V100s", keeps_homes(true, shares(2, program::GpuMode::Peer, true, s)), 1);
+        count("homes with it, one V100", keeps_homes(true, shares(1, program::GpuMode::One, true, none)), 0);
+        count("homes with it, two other cards", keeps_homes(true, shares(2, program::GpuMode::Peer, false, none)), 0);
         const prefill::PeerShare::Dims d = core::ExpertTier::share_dims(s);
         count("tokens of a chunk", d.max_tokens, PromptPath::kHomeChunk);
         count("rows of a chunk", d.max_rows, 10 * PromptPath::kHomeChunk);

@@ -447,7 +447,6 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
     t.caches = r.caches;
     t.vram_floor = c.reserve;
     t.cap = req.expert_cache > 0 ? req.expert_cache / layers : -1;
-    t.keep_homes = !vmm;   // (Lapilli, V100) as open_tier
     platform::HostMemory hm;
     if (platform::host_available_memory(hm)) {
         t.host_available = hm.shared_room(true);
@@ -461,7 +460,9 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
     // (Lapilli, V100) the second card's share of a prompt chunk: its buffers come before that card's slots, as in open_tier
     core::ExpertTierSpec share;
     uint64_t shared = 0;
-    if (share_prompt(g, req.gpus, share)) {
+    const bool shares = share_prompt(g, req.gpus, share);
+    t.keep_homes = keeps_homes(vmm, shares);
+    if (shares) {
         const prefill::PeerShare::Dims d = core::ExpertTier::share_dims(share);
         shared = prefill::PeerShare::peer_bytes(d);
         p.host.pinned += prefill::PeerShare::host_bytes(d);

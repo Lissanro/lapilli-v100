@@ -50,4 +50,9 @@ inline std::string context_refusal(int64_t context, uint64_t need, uint64_t rese
 bool share_prompt(const Geometry& g, const model::GpuCards& gpus, core::ExpertTierSpec& s);
 bool share_prompt(const Geometry& g, const model::GpuCards& gpus, bool v100s, core::ExpertTierSpec& s);
 
+/// Whether the experts keep their homes on the cards however much RAM there is (ExpertTierSpec::keep_homes). Without virtual memory
+/// management the copies have no segments, and none can be lent to a prompt. With it, where the second card computes its share of a prompt
+/// chunk (`shares`, share_prompt): a chunk needs every expert on a card (PromptV70::ready), and copies of the most used leave others in RAM.
+constexpr bool keeps_homes(bool vmm, bool shares) { return !vmm || shares; }
+
 }  // namespace basalt::models::mistral5

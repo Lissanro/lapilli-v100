@@ -213,6 +213,8 @@ cards that is about 550 MiB, 174 fewer experts on the peer. An explicit `--peer-
 With ample RAM the main card holds copies only, made from RAM. Beside a peer, RAM also holds the hottest experts the peer homes, as many a
 layer as the main card has copy slots and the free RAM at the start has room for, so every copy slot fills and the main card serves more
 lookups itself. That takes more RAM (the start line "RAM expert tier" gives it); a start with less free RAM holds fewer, and says so.
+(Lapilli) Not on two V100s: the experts live on the cards however much RAM there is, because a prompt chunk needs every one of them
+there. Under Linux too, where no figure of this page was measured.
 
 ## Flags
 

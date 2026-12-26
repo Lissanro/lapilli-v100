@@ -711,9 +711,11 @@ bool Mistral5Model::open_tier(const model::LoadRequest& req, const Sizing& sizin
     s.lend_segment = 128ull << 20;   // a long prompt borrows part of the copies (PromptPath::begin)
     // (Lapilli, V100) Without virtual memory management the copies have no segments and none can be lent (ExpertTier::partial_lend):
     // a machine with RAM for every expert would read its long prompts in decode windows. The experts stay homed on the cards
-    // however much RAM there is, with the prompt's buffers and staging left free beside them (tier_reserve), as gemma4's do.
-    s.keep_homes = !core::vmm::supported();
-    if (share_prompt(g, req.gpus, s))
+    // however much RAM there is, with the prompt's buffers and staging left free beside them (tier_reserve), as gemma4's do. Two V100s
+    // that have it (Linux) keep them there too (keeps_homes).
+    const bool shares = share_prompt(g, req.gpus, s);
+    s.keep_homes = keeps_homes(core::vmm::supported(), shares);
+    if (shares)
         basalt::log::info(s.area.c_str(), "the second card computes its experts' rows of a prompt chunk: %.0f MiB of buffers there",
                           (double) prefill::PeerShare::peer_bytes(core::ExpertTier::share_dims(s)) / (double) kMiB);
     s.sparse_down = true;
