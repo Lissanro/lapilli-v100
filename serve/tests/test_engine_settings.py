@@ -1,9 +1,12 @@
 """(Lapilli) The page's Engine settings: the kept file, the start's order (command line, page, default), the queued change
 applied by restarting the engine (and undone when the new settings cannot start), and the HTTP routes."""
 import json
+import shutil
+import subprocess
 import tempfile
 import threading
 import time
+import types
 import unittest
 import urllib.error
 import urllib.request
@@ -18,6 +21,7 @@ from serve.frontend import ChatTemplate
 from serve.handler import serve
 from serve.router import Router
 from serve.service import Service
+from serve.service_turn import ServiceTurn
 from serve.util.text import ByteTokenizer
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "chat_template.jinja"
@@ -241,9 +245,11 @@ class Applied(unittest.TestCase):
     def test_a_model_held_by_post_sleep_is_left_alone_until_the_wake(self):
         """Its cards are another program's: ending the engine there first asks the driver for its GPU memory back."""
         self.engine.asleep = self.svc.external_sleep = True             # what POST /sleep leaves
-        self.request("/api/engine-settings", {"context": 65536})
+        code, body = self.request("/api/engine-settings", {"context": 65536})
+        self.assertEqual((code, body), (202, {"status": "pending", "context": 65536, "waiting_for": "wake"}))
         time.sleep(0.5)
-        self.assertEqual((self.engine.alive(), self.svc.engine_settings()["state"]["status"]), (True, "pending"))
+        st = self.request("/api/engine-settings")[1]["state"]           # the page says it: nothing restarts before POST /wake
+        self.assertEqual((self.engine.alive(), st["status"], st.get("waiting_for")), (True, "pending", "wake"))
         self.engine.asleep = self.svc.external_sleep = False            # POST /wake
         self.assertEqual(self.wait_state("ok", "failed")["status"], "ok")
         self.assertEqual(self.engine.max_context, 65536)
@@ -330,6 +336,42 @@ class Waits(unittest.TestCase):
         st = self.request("/api/engine-settings")[1]["state"]
         self.assertEqual((st["status"], "waiting_for" in st), ("ok", False))
         self.assertEqual(self.engine.max_context, 65536)
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class WaitSaid(unittest.TestCase):
+    """(v0.18) The page's words for what a queued change waits for: its own attenteMoteur(), run in node on the server's states. A
+    model put to sleep by POST /sleep said "Restarting the engine…" until POST /wake, with nothing restarting."""
+    HARNESS = r"""
+const fs = require("fs"), path = require("path"), vm = require("vm");
+const [web, langue, etats] = process.argv.slice(-3);
+const doc = {documentElement: {}, getElementById: () => null, querySelectorAll: () => [], querySelector: () => null};
+const c = vm.createContext({document: doc, location: {hash: "", pathname: "/", search: ""}, history: {replaceState() {}},
+  localStorage: {getItem: () => langue, setItem() {}}, console});
+vm.runInContext(fs.readFileSync(path.join(web, "lapilli-langue.js"), "utf8"), c);
+vm.runInContext(fs.readFileSync(path.join(web, "lapilli-refus.js"), "utf8"), c);
+c.etats = JSON.parse(etats);
+console.log(vm.runInContext("JSON.stringify(etats.map(attenteMoteur))", c).replace(/\u00a0/g, " "));
+"""
+
+    def said(self, lang: str, *states) -> list:
+        web = Path(__file__).resolve().parents[1] / "web"
+        r = subprocess.run([shutil.which("node"), "-e", self.HARNESS, "--", str(web), lang, json.dumps(states)],
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+        return json.loads(r.stdout)
+
+    def test_a_pause_is_said_as_a_pause(self):
+        svc = types.SimpleNamespace(external_sleep=True)
+        svc._settings_engines = lambda: [svc]
+        held = {"status": "pending", **ServiceTurn._settings_waiting(svc)}
+        self.assertEqual(self.said("en", held), ["This server is paused: this will be applied when you resume it, in Models."])
+        self.assertEqual(self.said("fr", held), ["Ce serveur est en pause : ce sera appliqué quand tu le reprendras, dans Modèles."])
+
+    def test_a_response_then_the_restart(self):
+        states = [{"status": "pending", "waiting_for": "response"}, {"status": "pending"}, {"status": "applying"}, {"status": "ok"}, {}]
+        self.assertEqual(self.said("en", *states), ["Waiting for the current response to finish…", "", "", "", ""])
+        self.assertEqual(self.said("fr", *states), ["En attente de la fin de la réponse en cours…", "", "", "", ""])
 
 
 class EveryEngine(unittest.TestCase):

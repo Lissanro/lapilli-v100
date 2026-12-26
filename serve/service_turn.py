@@ -321,10 +321,14 @@ class ServiceTurn:
     def _settings_waiting(self) -> dict:
         """(Lapilli, v0.16) What a queued engine settings change waits for, said in the POST's answer and in the GET's state:
         {"waiting_for": "response"} while a response is written (the restart comes at its end, new requests waiting behind
-        it); {} when none is: the restart starts now. The page says "Waiting for the current response to finish…" only in the
+        it), "wake" while POST /sleep holds the model (its cards are another program's until POST /wake: _settings_gap); {}
+        when nothing is: the restart starts now. The page says "Waiting for the current response to finish…" only in the
         first case (it said it at rest too, before the restart). Read at each answer, never kept in the state."""
+        engines = self._settings_engines()
+        if any(s.external_sleep for s in engines):
+            return {"waiting_for": "wake"}
         with self.status_lock:                           # one lock for the engines of a pool (share_model_state)
-            return {"waiting_for": "response"} if any(s.live_reqs or s.status.get("busy") for s in self._settings_engines()) else {}
+            return {"waiting_for": "response"} if any(s.live_reqs or s.status.get("busy") for s in engines) else {}
 
     def _page_adapters(self, block: dict, args: list[str]) -> tuple:
         """(Lapilli, v0.16) The Apply's adapters: the page's (strict: a file gone since the POST is a LoraError), then those

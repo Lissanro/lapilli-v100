@@ -132,3 +132,11 @@ const Pause = (() => {
     garder: (el, oui) => { if (oui) avis = el; },
   };
 })();
+
+/** What a change of the engine's settings still waits for, as the server says it (/api/engine-settings "waiting_for"): the response
+ *  being written, or the end of a pause (after POST /sleep nothing restarts before Resume, and the page said "Restarting the engine…"
+ *  all along). "" when the restart is on. */
+const attenteMoteur = (st) => (st.status !== "pending" ? ""
+  : st.waiting_for === "response" ? tr("Waiting for the current response to finish…", "En attente de la fin de la réponse en cours…")
+    : st.waiting_for === "wake" ? tr("This server is paused: this will be applied when you resume it, in Models.",
+      "Ce serveur est en pause\u00a0: ce sera appliqué quand tu le reprendras, dans Modèles.") : "");

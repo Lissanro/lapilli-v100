@@ -728,8 +728,8 @@ function dessinerReglagesMoteur() {
     (voulu.drafts !== b.value && brouillonLibre) || loraChange(m.lora);
   $("m-appliquer").disabled = !change || occupeM || (loraChange(m.lora) && lorasDoubles(choixMoteur.lora).length > 0);   // (v0.16) a name twice: said on its rows
   // (v0.16) About's column: a restart under way, or a change not applied yet
-  Apropos.pastille("reglages", occupeM ? {genre: "occupe", titre: st.status === "pending" && st.waiting_for === "response"
-    ? tr("Waiting for the current response to finish…", "En attente de la fin de la réponse en cours…") : tr("Restarting the engine…", "Relance du moteur…")}
+  Apropos.pastille("reglages", occupeM
+    ? {genre: "occupe", titre: attenteMoteur(st) || tr("Restarting the engine…", "Relance du moteur…")}
     : change ? {genre: "point", titre: tr("Not applied yet.", "Pas encore appliqué.")} : null);
   // the state line: a reading problem, the change in progress, its result (closable), a refusal, or a choice not applied yet
   const marque = `${st.status}:${st.at || 0}`;
@@ -737,7 +737,7 @@ function dessinerReglagesMoteur() {
   if (lectureMoteur) texte = tr(`Cannot read the engine settings: ${lectureMoteur}. Trying again…`, `Impossible de lire les réglages du moteur\u00a0: ${lectureMoteur}. Nouvel essai…`);
   // (v0.16) waiting only while the server says a response holds the change; with none to wait for, the restart starts now: its phrase.
   // "Waiting for the current response to finish…" showed at rest too, from the Apply to the restart (seen through the real window)
-  else if (st.status === "pending" && st.waiting_for === "response") texte = tr("Waiting for the current response to finish…", "En attente de la fin de la réponse en cours…");
+  else if (attenteMoteur(st)) texte = attenteMoteur(st);
   else if (st.status === "pending" || st.status === "applying") {
     const l = mesures && mesures.live;
     const pct = l && l.state === "loading" && l.load && l.load.percent != null ? l.load.percent : null;
