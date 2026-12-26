@@ -15,7 +15,9 @@
 #include "basalt/kernels/sampler_compact.hpp"
 #include "basalt/kernels/volta_card.hpp"
 #include "models/mistral5/experts.hpp"
+#include "models/mistral5/kernels/prompt_v70.hpp"
 #include "models/mistral5/prompt.hpp"
+#include "models/mistral5/prompt_v70.hpp"
 #include "models/mistral5/residency.hpp"
 
 #include <cmath>
@@ -140,7 +142,7 @@ void Session::mx8(Work& w, const Mx8& m, const float* x, int rows, float* y) {
 }
 
 void Session::bf16(const Work& work, const uint16_t* w, int64_t n_out, int64_t K, const float* x, int rows, float* y, int64_t ld_y) {
-    if (work.prompt_rows(rows)) {
+    if (work.prompt_rows(rows) && !prompt_->v70()) {   // (Lapilli) what a V100's chunk asks for here stays in fp32
         prompt_->bf16(w, n_out, K, x, rows, y, ld_y, stream_);
         return;
     }
@@ -188,8 +190,11 @@ void Session::gdp(Work& w, const BlockWeights& b, int rows, bool window, bool xq
         gdp_scan_prompt(w.proj, P, ab, lab, st, st, rows, s, w.go, stream_);
     }
     const bool chunk = w.prompt_rows(rows);
-    gdp_gate_norm(w.go, w.proj + cc, P, b.gdp.norm, g_.rms_eps, rows, s, nullptr,
-                  chunk ? prompt_->input_planes() : w.xq, chunk ? GdpCodes::MXFP8 : GdpCodes::Q8_1, stream_);
+    if (chunk && prompt_->v70())   // (Lapilli)
+        gdp_gate_norm_f16(w.go, w.proj + cc, P, b.gdp.norm, g_.rms_eps, rows, s, static_cast<uint16_t*>(prompt_->input_planes()), stream_);
+    else
+        gdp_gate_norm(w.go, w.proj + cc, P, b.gdp.norm, g_.rms_eps, rows, s, nullptr,
+                      chunk ? prompt_->input_planes() : w.xq, chunk ? GdpCodes::MXFP8 : GdpCodes::Q8_1, stream_);
     mx8(w, b.gdp.out, nullptr, rows, w.upd);
 }
 
@@ -306,6 +311,7 @@ void Session::sdsa(Work& w, const SdsaWeights& s, const SdsaCache& c, const floa
 // back. moe_start up to the experts' launch (the CPU's begin at once), moe_finish from their merge: the block reads its
 // experts' input before its mixer, so the mixer and the shared expert run while the CPU works.
 void Session::moe(Work& w, const MoeWeights& mw, const float* x, int rows, bool ring, float* out) {
+    if (w.prompt_rows(rows) && prompt_->v70()) return prompt_->v70()->moe(mw, x, rows, out, stream_);   // (Lapilli)
     moe_start(w, mw, x, rows, ring);
     moe_finish(w, mw, rows, ring, out);
 }
@@ -413,6 +419,7 @@ void Session::body(Work& w, int rows, int head, int64_t keys, bool window, int o
     const int32_t* pos = w.io + w.R;
     void* xq = w.prompt_rows(rows) ? nullptr : w.xq;   // a window's, a batch window's too (w.xq holds its rows)
     const bool fork = !w.prompt_rows(rows);
+    const bool half = !fork && prompt_->v70();   // (Lapilli) a V100's chunk: fp16 rows for the products, in place of the MXFP8 planes
     struct Write {
         const float *u = nullptr, *u2 = nullptr, *write = nullptr, *retain = nullptr;
     } pend;
@@ -427,7 +434,10 @@ void Session::body(Work& w, int rows, int head, int64_t keys, bool window, int o
             step({b.ffn.read, b.ffn_norm, w.xf, xq}, {}, 1);
             window_mlp(w, up, down, rows, true);
         } else {
-            step({b.ffn.read, b.ffn_norm, nullptr, nullptr, prompt_->input_planes()}, {}, 1);
+            StreamRead rd{b.ffn.read, b.ffn_norm};
+            if (half) rd.out_f16 = static_cast<uint16_t*>(prompt_->input_planes());
+            else rd.out_mx = prompt_->input_planes();
+            step(rd, {}, 1);
             prompt_->mlp(up, down, rows, w.upd, stream_);
         }
     };
@@ -435,6 +445,11 @@ void Session::body(Work& w, int rows, int head, int64_t keys, bool window, int o
     const size_t first = only_block < 0 ? 0 : (size_t) only_block;
     const size_t end = only_block < 0 ? blocks.size() : first + 1;
     for (size_t bi = first; bi < end; ++bi) {
+        // (Lapilli) A V100's chunk waits for each layer's choices, so the host is a layer ahead of the card at most: a stop is looked for here.
+        if (half && bi > first && stop_ && *stop_ && (*stop_)()) {
+            halted_ = true;
+            return;
+        }
         const BlockWeights& b = blocks[bi];
         if (b.b.kind == Kind::Mlp) {
             ffn(b, b.up, b.down);
@@ -458,8 +473,12 @@ void Session::body(Work& w, int rows, int head, int64_t keys, bool window, int o
             // Both projections read after the routed branch has used the prompt's own input planes.
             // The BF16 rows and the MXFP8 planes (33 bytes per 32 values) fit in the FP32 rows.
             attn.out = nullptr;
-            attn.out_bf16 = reinterpret_cast<uint16_t*>(w.xa);
-            attn.out_mx = attn.out_bf16 + (size_t) rows * E;
+            if (half) {
+                attn.out_f16 = reinterpret_cast<uint16_t*>(w.xa);
+            } else {
+                attn.out_bf16 = reinterpret_cast<uint16_t*>(w.xa);
+                attn.out_mx = attn.out_bf16 + (size_t) rows * E;
+            }
         }
         if (b.moe.layer >= 0) {
             step({b.moe.read, b.moe.norm, w.xr, nullptr}, attn, 2);

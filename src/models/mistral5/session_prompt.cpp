@@ -2,6 +2,7 @@
 #include "models/mistral5/session_internal.hpp"
 
 #include "basalt/core/device_copy.hpp"
+#include "basalt/core/diag.hpp"
 #include "basalt/core/expert_tier.hpp"
 #include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/kernels/volta_card.hpp"
@@ -12,6 +13,7 @@
 #include <algorithm>
 #include <climits>
 #include <cstring>
+#include <utility>
 
 namespace basalt::models::mistral5 {
 
@@ -55,7 +57,7 @@ bool Session::prefill_step(const int32_t* tokens, const float* embeds, int& rows
         }
         prompt_->start(stream_);
         if (S == 1) body(w, rows, 0, keys_of(pos0 + rows - 1), false);
-        bool stopped = false;
+        bool stopped = std::exchange(halted_, false);
         for (int bi = 0; S > 1 && bi < (int) m_.blocks().size(); ++bi) {
             // The host runs well ahead of the card, so a stop is looked for every few blocks after the card has caught up
             // (it is idle for the time the next launches take). A stopped pass leaves the session stale, as a stop between
@@ -116,10 +118,13 @@ bool Session::prompt_end(std::string& err) { return m_.tp2() ? tp_prompt_->end(e
 
 // The rows from which a read runs as a chunk rather than windows: a chunk copies in every expert the card lacks (about
 // a second when most are off it, the time of some 300 rows in windows), so with experts off the card from kCopiedFrom.
-// (Lapilli) A V100 reads every prompt in windows: a chunk's kernels need FP8 tensor cores and cp.async.
+// (Lapilli) A V100 copies no expert in, and reads in windows until its chunks (prompt_v70.hpp) are measured: --exp prompt_chunks_v70=N.
 int Session::chunk_from() const {
     constexpr int kCopiedFrom = 320;
-    if (basalt::volta::card()) return INT_MAX;
+    if (basalt::volta::card()) {
+        static const int from = (int) basalt::core::exp_flag("prompt_chunks_v70", 0);
+        return from > 0 ? std::max(from, kRows) : INT_MAX;
+    }
     return m_.experts_off() ? kCopiedFrom : 2 * kRows;
 }
 

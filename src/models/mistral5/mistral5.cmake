@@ -11,7 +11,7 @@ target_link_libraries(mistral5_kernels PUBLIC kernels ${_gpu_runtime_target})
 set_target_properties(mistral5_kernels PROPERTIES CUDA_ARCHITECTURES ${BASALT_CUDA_ARCH_A})   # the indexer's block-scaled mma
 add_library(model_mistral5 STATIC src/models/mistral5/adapter.cpp src/models/mistral5/pack.cpp src/models/mistral5/model.cpp
   src/models/mistral5/model_v70.cpp
-  src/models/mistral5/model_tp2.cpp src/models/mistral5/prompt.cpp src/models/mistral5/prompt_tp2.cpp
+  src/models/mistral5/model_tp2.cpp src/models/mistral5/prompt.cpp src/models/mistral5/prompt_v70.cpp src/models/mistral5/prompt_tp2.cpp
   src/models/mistral5/experts.cpp src/models/mistral5/tp_experts.cpp src/models/mistral5/peer_direct.cpp src/models/mistral5/session.cpp src/models/mistral5/session_decode.cpp
   src/models/mistral5/session_tp2.cpp src/models/mistral5/session_tp2_draft.cpp
   src/models/mistral5/session_forward.cpp src/models/mistral5/session_mtp.cpp src/models/mistral5/session_batch.cpp src/models/mistral5/session_state.cpp
@@ -20,7 +20,8 @@ add_library(model_mistral5 STATIC src/models/mistral5/adapter.cpp src/models/mis
 target_include_directories(model_mistral5 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src
   PRIVATE ${_gpu_include_directories} ${CMAKE_CURRENT_SOURCE_DIR}/src/program/tokenizer)
 target_link_libraries(model_mistral5 PUBLIC model tokenizer spec engine_session mistral5_kernels expert_tier tiers session_core kernels
-  kernels_cpu prefill_mxfp8 core vision_core cublas_library ${_gpu_runtime_target})
+  kernels_cpu prefill_mxfp8 core vision_core cublas_library ${_gpu_runtime_target}
+  prefill_direct_product_v70 prefill_moe_v70 prefill_narrow_product_v70)   # (Lapilli) prompt_v70.cpp
 
 if(BUILD_TESTING)
   add_executable(mistral5_kernels_parity src/models/mistral5/kernels/kernels_parity.cpp
@@ -55,7 +56,7 @@ if(BUILD_TESTING)
   basalt_cpu_test(NAME mistral5_vision_test COMMAND mistral5_vision_test)
   add_executable(mistral5_prompt_v70_parity tests/models/mistral5/prompt_v70_parity.cpp)   # (Lapilli, V100) a prompt chunk's small kernels
   target_include_directories(mistral5_prompt_v70_parity PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-  target_link_libraries(mistral5_prompt_v70_parity PRIVATE mistral5_kernels kernels ${_gpu_runtime_target})
+  target_link_libraries(mistral5_prompt_v70_parity PRIVATE mistral5_kernels prefill_moe_v70 kernels ${_gpu_runtime_target})
   basalt_gpu_test(NAME mistral5_prompt_v70_parity COMMAND mistral5_prompt_v70_parity)
   set_tests_properties(mistral5_prompt_v70_parity PROPERTIES SKIP_RETURN_CODE 77)
   add_executable(mistral5_sizing_test tests/models/mistral5/sizing_test.cpp)   # (Lapilli, V100) the start's memory without a card

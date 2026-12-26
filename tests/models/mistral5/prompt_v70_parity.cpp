@@ -5,6 +5,7 @@
 // (2) gdp_gate_norm_f16, latent_combine_f16 and stream_step's fp16 reads: the fp32 kernels' values, rounded by that rule, to the bit.
 // (3) latent_combine_f16 with the experts' rows in another order, and with some of them summed on the second card.
 #include "basalt/models/mistral5/kernels.hpp"
+#include "basalt/prefill/moe_v70.hpp"
 #include "models/mistral5/kernels/prompt_v70.hpp"
 
 #include <cuda_runtime.h>
@@ -20,6 +21,7 @@
 #include <vector>
 
 using namespace basalt::models::mistral5;
+using basalt::prefill::v70::rows_f16;
 
 namespace {
 

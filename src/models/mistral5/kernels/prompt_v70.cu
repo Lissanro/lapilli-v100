@@ -1,7 +1,7 @@
 // src/models/mistral5/kernels/prompt_v70.cu - (Lapilli, V100) a prompt chunk's steps between its products (prompt_v70.hpp).
 #include "models/mistral5/kernels/prompt_v70.hpp"
 
-#include "models/mistral5/kernels/row_half.cuh"
+#include "basalt/kernels/f16_bits.hpp"
 
 #include <cuda_runtime.h>
 
@@ -12,6 +12,8 @@
 namespace basalt::models::mistral5 {
 namespace {
 
+using basalt::kernels::f16_row, basalt::kernels::f32_from_f16;
+
 void check(const char* what) {
     if (const cudaError_t e = cudaGetLastError(); e != cudaSuccess)
         throw std::runtime_error(std::string("mistral5 ") + what + ": " + cudaGetErrorString(e));
@@ -20,10 +22,9 @@ void check(const char* what) {
 // KERNEL: from here to the matching line the code also runs under an emulator.
 constexpr int kThreads = 256;
 
-template <bool REST>
-__global__ void rows_kernel(const float* __restrict__ x, uint16_t* __restrict__ h, int64_t n) {
+__global__ void rows_rest_kernel(const float* __restrict__ x, uint16_t* __restrict__ h, int64_t n) {
     for (int64_t i = (int64_t) blockIdx.x * kThreads + threadIdx.x; i < n; i += (int64_t) gridDim.x * kThreads)
-        h[i] = REST ? row_half((x[i] - basalt::kernels::f32_from_f16(h[i])) * kRestTimes) : row_half(x[i]);
+        h[i] = f16_row((x[i] - f32_from_f16(h[i])) * kRestTimes);
 }
 
 __device__ __forceinline__ float warp_sum(float v) {
@@ -47,7 +48,7 @@ __global__ void gate_norm_f16_kernel(const float* __restrict__ x, const float* _
     }
     const float inv = 1.0f / sqrtf(warp_sum(ss) / (float) kGdpV + eps);
 #pragma unroll
-    for (int i = 0; i < 2; ++i) out[((size_t) r * heads + h) * kGdpV + lane + 32 * i] = row_half(t[i] * inv * w[h * kGdpV + lane + 32 * i]);
+    for (int i = 0; i < 2; ++i) out[((size_t) r * heads + h) * kGdpV + lane + 32 * i] = f16_row(t[i] * inv * w[h * kGdpV + lane + 32 * i]);
 }
 
 constexpr int kSlots = 16, kColumns = 3;   // latent_combine_f16's slots a row and values a thread, at most
@@ -92,7 +93,7 @@ __global__ void __launch_bounds__(kThreads) latent_combine_f16_kernel(const floa
     const float inv = 1.0f / sqrtf(all / (float) width + eps);
 #pragma unroll
     for (int c = 0; c < kColumns; ++c)
-        if (const int i = threadIdx.x + c * kThreads; i < width) out[t * width + i] = row_half(saved[c] * inv * norm[i]);
+        if (const int i = threadIdx.x + c * kThreads; i < width) out[t * width + i] = f16_row(saved[c] * inv * norm[i]);
 }
 // KERNEL: end
 
@@ -100,15 +101,9 @@ unsigned grid(int64_t n) { return (unsigned) std::min<int64_t>((n + kThreads - 1
 
 }  // namespace
 
-void rows_f16(const float* x, uint16_t* h, int64_t n, void* stream) {
-    if (n <= 0) return;
-    rows_kernel<false><<<grid(n), kThreads, 0, (cudaStream_t) stream>>>(x, h, n);
-    check("rows_f16");
-}
-
 void rows_rest(const float* x, uint16_t* h, int64_t n, void* stream) {
     if (n <= 0) return;
-    rows_kernel<true><<<grid(n), kThreads, 0, (cudaStream_t) stream>>>(x, h, n);
+    rows_rest_kernel<<<grid(n), kThreads, 0, (cudaStream_t) stream>>>(x, h, n);
     check("rows_rest");
 }
 

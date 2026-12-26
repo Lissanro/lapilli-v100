@@ -451,6 +451,7 @@ private:
     std::vector<int32_t> hist_;
     bool stale_ = false;
     const std::function<bool()>* stop_ = nullptr;   // the read in hand's stop test (prefill_chunk only)
+    bool halted_ = false;                           // (Lapilli) body() left a V100's chunk at a stop
     core::HeadDraws draws_;
     int32_t* d_hist_ = nullptr;
     size_t d_hist_len_ = 0;

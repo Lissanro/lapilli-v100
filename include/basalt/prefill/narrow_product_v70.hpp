@@ -15,7 +15,7 @@ namespace basalt::prefill::v70 {
 enum class NarrowForm { Q8_0, F16, BF16 };
 constexpr float kNarrowBf16Most = 1024.0f;
 
-/// The rows its matrices have at most, all together.
+/// The rows a matrix has at most.
 constexpr int64_t kNarrowRows = 2048;
 /// Whether narrow_product takes the sizes: N a multiple of 64, K of 128 and at most 4,096 (one stream), ldy even.
 bool narrow_takes(int64_t N, int64_t K, int64_t ldy);

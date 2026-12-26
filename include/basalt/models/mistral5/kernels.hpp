@@ -46,7 +46,7 @@ struct StreamRead {
     void* out_q = nullptr;
     void* out_mx = nullptr;   ///< prompt read into MXFP8 planes in place of out and out_q
     uint16_t* out_bf16 = nullptr;   ///< with out_mx on the last read, also round the same float to BF16 for GDP
-    uint16_t* out_f16 = nullptr;    ///< (Lapilli) a V100's prompt chunk: fp16 rows (kernels/row_half.cuh) in place of the others
+    uint16_t* out_f16 = nullptr;    ///< (Lapilli) a V100's prompt chunk: fp16 rows (kernels::f16_row) in place of the others
 };
 /// A sublayer's write, then up to two reads: with `write`, streams[r][s] = streams[r][s] (1 - max_forget
 /// sigmoid(-retain[s])) + 2 sigmoid(write[s]) (update[r] + update2[r]) (update2 may be null); then reads[0..n_reads)

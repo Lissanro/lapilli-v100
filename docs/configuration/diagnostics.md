@@ -249,6 +249,12 @@ key takes the other way (`1` Basalt 0.11.0's, `0` Lapilli 0.17's). The replies d
 On the models of one card (Qwen3.8-27B, DaisyRose-27B, Qwen3.6-35B-A3B), `BASALT_DENSE_DIRECT=0` does the same as
 `--exp prefill_q8_direct=0`: each matrix turned into fp16 first, and short chunks on MMQ.
 
+## Mistral 5 Nano flags (Lapilli, V100)
+
+- `--exp prompt_chunks_v70=N`: a prompt of more than N tokens is read in chunks of up to 8,192, each V100 computing the experts it holds.
+  It needs every expert on a card. Off until it is measured: a prompt is then read 16 tokens at a time.
+- `--exp prompt_chunk_rows_v70=M`: those chunks have at most M tokens (in steps of 512).
+
 ## `basalt-plan`
 
 `bin/basalt-plan` (built with the `qwen4exp` model) prints how the expert tier is sized: the slots the VRAM holds after the fixed costs. It starts no engine.

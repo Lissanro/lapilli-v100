@@ -28,6 +28,7 @@ struct RouterArgs;
 namespace basalt::models::mistral5 {
 
 class Session;
+class PromptV70;
 struct Work;
 
 /// A prompt can borrow the tail of the expert arena. Only the allocations outside it need freeing.
@@ -108,6 +109,8 @@ public:
     /// The device bytes the open buffers and staging hold (0 when not begun): room the prompt already took.
     uint64_t held_bytes() const;
     Work& work() { return *w_; }
+    /// (Lapilli) On a V100, the chunk's products and routed experts (prompt_v70.hpp), whose inputs are fp16 rows; else null.
+    PromptV70* v70() const { return v70_.get(); }
 
     /// The chunk's tokens (null: picture rows) and positions pos0.. to the work's io.
     void stage(const int32_t* tokens, int rows, int64_t pos0, cudaStream_t st);
@@ -150,6 +153,7 @@ private:
 
     Mistral5Model& m_;
     std::unique_ptr<Work> w_;
+    std::unique_ptr<PromptV70> v70_;
     cudaStream_t copy_ = nullptr;
     cudaEvent_t copied_[2] = {}, done_[2] = {}, staged_ = nullptr;
     int32_t* io_h_ = nullptr;           // pinned [2][kMaxChunk]

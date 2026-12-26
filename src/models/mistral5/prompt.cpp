@@ -17,6 +17,7 @@
 #include "basalt/prefill/mx8_dense.hpp"
 #include "models/mistral5/experts.hpp"
 #include "models/mistral5/pass_plan.hpp"
+#include "models/mistral5/prompt_v70.hpp"
 #include "models/mistral5/session_internal.hpp"
 
 #include <cublas_v2.h>
@@ -128,6 +129,10 @@ bool PromptPath::init(std::string& err) {
         err = "cannot pin the prompt's staging";
         return false;
     }
+    if (basalt::volta::card()) {   // (Lapilli) no cuBLAS, and no staging: each card computes the experts it holds
+        v70_ = std::make_unique<PromptV70>(m_);
+        return v70_->init(kHomeChunk, err);
+    }
     cublasHandle_t h = nullptr;
     if (cublasCreate(&h) != CUBLAS_STATUS_SUCCESS) {
         err = "cannot open cuBLAS for the prompt path";
@@ -236,10 +241,14 @@ void PromptPath::use(int s) {
 
 bool PromptPath::begin(cudaStream_t st, int rows, bool& windows, std::string& err) {
     // the buffers' rows: the read's, in steps of kMinChunk, at most kMaxChunk
-    if (!began_) fit_ = kMaxChunk;   // a fresh read tries the widest buffers again
+    if (!began_) fit_ = v70_ ? PromptV70::widest() : kMaxChunk;   // a fresh read tries the widest buffers again
     const int want = std::min(fit_, (std::max(rows, 1) + kMinChunk - 1) / kMinChunk * kMinChunk);
     if (began_ && rows_ >= want) return true;
     if (began_ && !end(st, err)) return false;
+    if (v70_ && !v70_->ready()) {   // (Lapilli) experts in RAM: read in windows, as upstream does when it has no room
+        windows = true;
+        return true;
+    }
     rows_ = want;
     const Geometry& g = m_.geo();
     core::ExpertTier* tier = m_.tier();
@@ -258,6 +267,7 @@ bool PromptPath::begin(cudaStream_t st, int rows, bool& windows, std::string& er
         return true;
     };
     const auto most_off = [&] {
+        if (v70_) return 0;   // (Lapilli) nothing is staged
         int most = 0;
         for (int l = 0; l < NL; ++l) {
             int n = 0;
@@ -382,6 +392,13 @@ bool PromptPath::begin(cudaStream_t st, int rows, bool& windows, std::string& er
     }
     pass_streams_.assign(1, w_->streams);
     pass_io_.assign(1, w_->io);
+    if (v70_) {   // (Lapilli) the pairs' lists in the sort's place, and no table of staged experts
+        began_ = v70_->open(*w_, act_, out_act_, eb_.tok, eb_.dst);
+        if (began_) return true;
+        free_all();
+        err = "the prompt's buffers are not laid out for a V100's rows";
+        return false;
+    }
     for (int s = 1; s < pass; ++s) {
         bool ok = true;
         float* sb = (float*) bufs_.take((size_t) rows_ * kStreams * g.n_embd * 4, ok);
@@ -653,6 +670,7 @@ mx::Product PromptPath::one(const Mx8& m, const void* act, int rows) const {
 }
 
 void PromptPath::mx8(const Mx8& m, const float* x, int rows, float* y, cudaStream_t st) {
+    if (v70_) return v70_->mx8(m, x, rows, y, st);
     void* planes = y == w_->upd ? out_act_ : act_;
     if (x) mx::quantize_tokens(x, rows, m.K, m.K, planes, st);
     mx8_planes(m, planes, rows, y, st);
@@ -660,6 +678,7 @@ void PromptPath::mx8(const Mx8& m, const float* x, int rows, float* y, cudaStrea
 
 void PromptPath::gdp_input(const GdpWeights& g, const uint16_t* xa, int rows, float* proj, float* ab, int64_t ld,
                            cudaStream_t st) {
+    if (v70_) return v70_->gdp_input(g, xa, rows, proj, ab, ld, st);
     // The decay records can reuse the MXFP8 planes once the input projection has read them.
     mx8_planes(g.in, xa + rows * g.in.K, rows, proj, st);
     gemm_xb(g.ab.w, g.ab.rows, g.ab.K, xa, rows, ab, ld, false, st);
@@ -685,6 +704,7 @@ void PromptPath::mx8_planes(const Mx8& m, const void* planes, int rows, float* y
 }
 
 void PromptPath::mlp(const Mx8& up, const Mx8& down, int rows, float* y, cudaStream_t st) {
+    if (v70_) return v70_->mlp(up, down, rows, y, st);
     if (!up.paired && mx::dense_relu2_fits(up.K, up.w, up.rows, eb_.xq_h)) {
         mx::dense_relu2_mxfp8(up.w, up.rows, up.K, input_planes(), rows, m_.geo().clamp, eb_.xq_h, st);
     } else {

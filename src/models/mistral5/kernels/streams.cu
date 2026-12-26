@@ -6,12 +6,12 @@
 #include "basalt/models/mistral5/kernels.hpp"
 
 #include "basalt/kernels/bf16_bits.hpp"
+#include "basalt/kernels/f16_bits.hpp"
 #include "basalt/kernels/pdl.hpp"
 #include "basalt/kernels/volta_card.hpp"
 #include "basalt/kernels/volta_compat.cuh"   // (Lapilli) BASALT_CLUSTER_*: a V100 compiles the cluster kernel, never launches it
 #include "basalt/prefill/mxfp8_scale.cuh"
 #include "q8_1_put.cuh"
-#include "row_half.cuh"
 
 #include <cooperative_groups.h>
 #include <cuda_fp16.h>
@@ -240,7 +240,7 @@ __global__ void __launch_bounds__(kSplit * kThreads) step_rows_kernel(const Step
             } else {
                 if constexpr (HALF)
                     if (rd.out_f16) {
-                        rd.out_f16[col] = row_half(y);
+                        rd.out_f16[col] = bk::f16_row(y);
                         continue;
                     }
                 rd.out[col] = y;
