@@ -170,8 +170,7 @@ From an *x64 Native Tools Command Prompt for VS 2022* (Ninja needs its environme
 development with C++" workload and the CUDA Toolkit 12.6 to 12.9 installed after it:
 
 ```bat
-cmake -S . -B build70 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=70 -DBUILD_TESTING=ON ^
-  "-DBASALT_MODELS=qwen4exp;deepseek41;qwen35;qwen35moe;hy4flash;inkling2;gemma4"
+cmake -S . -B build70 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=70 -DBUILD_TESTING=ON
 cmake --build build70
 ctest --test-dir build70 -L cpu -j 8 --output-on-failure
 ```

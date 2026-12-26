@@ -1651,19 +1651,17 @@ Depuis une *x64 Native Tools Command Prompt for VS 2022* :
 
 ```bat
 git clone https://github.com/chris83-dev/lapilli-v100 lapilli && cd lapilli
-cmake -S . -B build70 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=70 ^
-  "-DBASALT_MODELS=qwen4exp;deepseek41;qwen35;qwen35moe;hy4flash;inkling2;gemma4"
+cmake -S . -B build70 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=70
 cmake --build build70
 ```
 
 Les exécutables arrivent dans `bin\`, compilés pour les sept familles des dix modèles de [Les modèles](#les-modèles)
-(DaisyRose-27B et Tinfield-1 sont le 27B et le Flash-Next réentraînés). N'oubliez pas `-DBASALT_MODELS` : sans lui, la
-compilation prend `all`. Une liste plus courte comme `qwen4exp;qwen35` en compile moins, et `all` essaie en plus ERNIE-5.5-Flash et
-GLM-5.3-Flash, pas essayés sur V100 : sur une V100, ERNIE-5.5-Flash ne compile pas (un défaut de Basalt, voir le
-[fil 47](https://github.com/chris83-dev/lapilli-v100/issues/47)), donc nommez les sept familles.
-`all` laisse de côté Mistral 5 Nano et Muse Glimmer 1.5 : leurs noyaux utilisent des
-instructions qu'une V100 n'a pas. Leurs pages restent dans `docs\`, avec celles d'ERNIE-5.5-Flash et de GLM-5.3-Flash, comme
-dans les archives de Basalt. Une compilation complète des sept familles de modèles, essais compris, a pris 18 min
+(DaisyRose-27B et Tinfield-1 sont le 27B et le Flash-Next réentraînés). Une liste en compile moins :
+`"-DBASALT_MODELS=qwen4exp;qwen35"` ([leurs noms](docs/building.md#building-only-some-models)). Quatre modèles de Basalt sont
+laissés de côté : ERNIE-5.5-Flash, qui ne compile pas pour une V100 (un défaut de Basalt, voir le
+[fil 47](https://github.com/chris83-dev/lapilli-v100/issues/47)) ; GLM-5.3-Flash, jamais essayé sur une V100 ; Mistral 5 Nano et
+Muse Glimmer 1.5, dont les noyaux utilisent des instructions qu'une V100 n'a pas. Leurs pages restent dans `docs\`, comme dans les
+archives de Basalt. Une compilation complète des sept familles de modèles, essais compris, a pris 18 min
 sur un i9-14900K de 24 cœurs avec 8 travaux en parallèle. La compilation fait aussi l'environnement Python du serveur
 (`.venv`) avec uv, pris dans le `PATH` ou téléchargé à la configuration ; `-DBASALT_PYTHON_ENV=OFF` vous le laisse (`uv sync`). `-DBUILD_TESTING=ON` ajoute les essais de parité (`ctest --test-dir build70 -L
 gpu`). Sous Linux, des utilisateurs l'ont compilé avec les mêmes options CMake (voir leurs rapports).

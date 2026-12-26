@@ -1,17 +1,14 @@
 # Building and testing
 
-(Lapilli) For a V100, build as the [README](../README.md#build) does: with Ninja, naming the seven model families Lapilli is
-built for. The release preset takes the same list:
+One command builds everything a run needs:
 
 ```sh
-cmake --preset release "-DBASALT_MODELS=qwen4exp;deepseek41;qwen35;qwen35moe;hy4flash;inkling2;gemma4"
-cmake --build --preset release
+cmake --workflow --preset release
 ```
 
-It configures `build/`, and builds the engine into `bin/` and the server's Python environment into `.venv`. Basalt's one
-command, `cmake --workflow --preset release`, builds `all`, which stops on ERNIE-5.5-Flash on a V100
-([below](#building-only-some-models)). The rest of this page is for builds of your own: some models, the tests, another
-generator. Windows: [platforms](platforms.md).
+It configures `build/`, and builds the engine into `bin/` and the server's Python environment into `.venv`. (Lapilli) It builds
+for a V100, with the seven model families Lapilli runs there ([below](#building-only-some-models)). The rest of this page is for
+builds of your own: some models, the tests, another generator. Windows: [platforms](platforms.md).
 
 ## What a build needs
 
@@ -132,10 +129,10 @@ run the BOLT steps starting with the `bolt-instrument` build, replacing `build-b
 `-DBASALT_MODELS=<ids>` is a semicolon list of architecture ids, or `all`, the default. A model left out is not compiled at
 all: its C++ and CUDA sources, its kernels and its tests are skipped, which is most of the build time for DeepSeek.
 
-(Lapilli) Do not take `all` on a V100. It leaves out Mistral 5 Nano (`mistral5`) and Muse Glimmer 1.5 (`museglimmer`), and
-it stops on ERNIE-5.5-Flash (`ernie55`), which does not compile for a V100
-([issue 47](https://github.com/chris83-dev/lapilli-v100/issues/47)). GLM-5.3-Flash (`glm5next`) was never tested there.
-Lapilli is built with the seven others.
+(Lapilli) `all` is the seven model families Lapilli runs on a V100. It leaves out ERNIE-5.5-Flash (`ernie55`), which does not
+compile for a V100 ([issue 47](https://github.com/chris83-dev/lapilli-v100/issues/47)), GLM-5.3-Flash (`glm5next`), never tried
+on one, and Mistral 5 Nano (`mistral5`) and Muse Glimmer 1.5 (`museglimmer`), whose kernels use instructions a V100 does not
+have. One named in the list is built all the same.
 
 | Model | Id |
 | --- | --- |
@@ -163,8 +160,8 @@ For single-configuration generators, Basalt defaults to `Release` when no build 
 
 An unknown id or an empty value stops the configure and names the valid ids. A pack of a model the build left out fails at load with
 `architecture is 'deepseek41', a Basalt model this build left out (built with BASALT_MODELS=qwen4exp); rebuild with cmake
--DBASALT_MODELS="qwen4exp;deepseek41;qwen35" to load it`. The value is kept in the build folder's cache: to change it, pass the option again (`-DBASALT_MODELS=all` goes back to every
-model).
+-DBASALT_MODELS="qwen4exp;deepseek41;qwen35" to load it`. The value is kept in the build folder's cache: to change it, pass the option again (`-DBASALT_MODELS=all` goes back to the
+default).
 
 ## Tests
 

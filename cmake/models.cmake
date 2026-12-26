@@ -18,11 +18,12 @@ endif()
 # The resolved list, as a normal variable over the cache entry for the rest of the configure.
 if(BASALT_MODELS STREQUAL "all")
   set(BASALT_MODELS ${BASALT_BUILTIN_MODELS})
-  # (Lapilli) mistral5's and museglimmer's kernels are Blackwell's (mistral5: sdsa.cu, ops.cu, streams.cu; museglimmer:
-  # attn_mma.cu, attn_prompt.cu, vision/kernels.cu: instructions a V100 does not have, not ported yet): `all` leaves them out
-  # of a V100 build. Naming one in the list still builds it.
+  # (Lapilli) For a V100, `all` is the models Lapilli runs there. Left out: ernie55, which does not compile for one (a kernel of
+  # mla_dsa_indexer.cuh that the host compiler never sees, issue 47); glm5next, never tried on one; mistral5 and museglimmer,
+  # whose kernels are Blackwell's (mistral5: sdsa.cu, ops.cu, streams.cu; museglimmer: attn_mma.cu, attn_prompt.cu,
+  # vision/kernels.cu: instructions a V100 does not have, not ported yet). Naming one in the list still builds it.
   if(BASALT_CUDA_CC EQUAL 70)
-    list(REMOVE_ITEM BASALT_MODELS mistral5 museglimmer)
+    list(REMOVE_ITEM BASALT_MODELS ernie55 glm5next mistral5 museglimmer)
   endif()
 endif()
 
