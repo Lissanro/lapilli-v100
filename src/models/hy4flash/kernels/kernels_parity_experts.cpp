@@ -520,25 +520,38 @@ void test_fused_q8_planes() {
         const std::vector<float> ys = host(dy_sub, (size_t) R_sub * M);
         const bool bit_eq = (af == ar) && (yf == yr);
         const bool row_inv = std::equal(ys.begin(), ys.end(), yf.begin());
-        double max_abs = 0.0, max_ref = 0.0;
+        // The 8-bit codes alone put these sums 0.6% to 1.2% away from the fp64 ones, depending on the draw. A gap is therefore read in
+        // standard deviations of that rounding (a step is the block's largest value / 127, its variance step^2 / 12): the worst of
+        // the 2,176 sums is at 3 to 5 of them, in simulation.
+        double max_abs = 0.0, max_ref = 0.0, max_dev = 0.0;
         for (int r = 0; r < R_sub; ++r) {
-            std::vector<double> gated((size_t) C);
+            std::vector<double> gated((size_t) C), var((size_t) C);
             for (int c = 0; c < C; ++c) {
                 const double g = hg[(size_t) r * C + c], x = hx[(size_t) r * C + c];
                 gated[(size_t) c] = swiglu ? (g / (1.0 + std::exp(-g))) * x : x / (1.0 + std::exp(-g));
             }
+            for (int b = 0; b < C; b += 32) {
+                double top = 0.0;
+                for (int i = 0; i < 32; ++i) top = std::max(top, std::fabs(gated[(size_t) (b + i)]));
+                for (int i = 0; i < 32; ++i) var[(size_t) (b + i)] = (top / 127.0) * (top / 127.0) / 12.0;
+            }
             for (int m = 0; m < M; ++m) {
-                double acc = 0.0;
-                for (int c = 0; c < C; ++c) acc += (double) w.vals[(size_t) m * C + c] * gated[(size_t) c];
-                max_abs = std::max(max_abs, std::fabs((double) yf[(size_t) r * M + m] - acc));
+                double acc = 0.0, noise = 0.0;
+                for (int c = 0; c < C; ++c) {
+                    const double wv = w.vals[(size_t) m * C + c];
+                    acc += wv * gated[(size_t) c];
+                    noise += wv * wv * var[(size_t) c];
+                }
+                const double gap = std::fabs((double) yf[(size_t) r * M + m] - acc);
+                max_abs = std::max(max_abs, gap);
                 max_ref = std::max(max_ref, std::fabs(acc));
+                max_dev = std::max(max_dev, gap / std::sqrt(noise));
             }
         }
         const double max_rel = max_ref > 0.0 ? max_abs / max_ref : 0.0;
-        const bool ok = bit_eq && row_inv && max_rel < 1e-2;
-        std::printf("%-30s C=%-5d bitwise=%s row_inv=%s fp64_abs=%.3e fp64_rel=%.3e  %s\n",
-                    label, C, bit_eq ? "exact" : "DIFF", row_inv ? "exact" : "DIFF",
-                    max_abs, max_rel, ok ? "ok" : "FAIL");
+        const bool ok = bit_eq && row_inv && max_dev < 6.5;
+        std::printf("%-30s C=%-5d bitwise=%s row_inv=%s fp64_abs=%.3e fp64_rel=%.3e (%.1f deviations of the codes' rounding)  %s\n",
+                    label, C, bit_eq ? "exact" : "DIFF", row_inv ? "exact" : "DIFF", max_abs, max_rel, max_dev, ok ? "ok" : "FAIL");
         failures += !ok;
         cudaFree(dg); cudaFree(dx); cudaFree(dtmp); cudaFree(dy_f); cudaFree(dy_r); cudaFree(dy_sub);
         cudaFree(act_f); cudaFree(act_r); cudaFree(act_sub); cudaFree(dw_raw); cudaFree(dw_pl); cudaFree(dsc);
