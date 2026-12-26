@@ -1805,6 +1805,7 @@ function preparerMarked() {
     gfm: true, breaks: false,
     renderer: {
       html(t) { const x = esc(t.text || t.raw || ""); return t.block ? `<p>${x}</p>\n` : x; },   // no HTML from the model in the page
+      text(t) { t.escaped = false; return false; },         // (v0.18) all the HTML a model writes stays text
       code(t) {
         const langue = String(t.lang || "").trim().split(/\s+/)[0] || "text";
         // closed: the fence that opened the block also ends it (marked keeps an unclosed block to the end of the text)
@@ -1841,8 +1842,7 @@ function preparerMarked() {
         return h;
       },
       listitem(t) {
-        const h = base.listitem.call(this, t);
-        return t.task ? h.replace(/^<li>/, '<li class="tache">') : h;
+        return base.listitem.call(this, t).replace(/^<li>/, t.task ? '<li class="tache">' : "<li>");
       },
     },
   });

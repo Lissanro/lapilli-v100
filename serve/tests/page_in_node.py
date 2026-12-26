@@ -64,8 +64,7 @@ const json = (o) => ({ok: true, status: 200, json: async () => JSON.parse(JSON.s
   const out = await (async () => {
 /*GESTURES*/
   })();
-  console.log(JSON.stringify({...out, broken}));
-  process.exit(0);
+  process.stdout.write(`${JSON.stringify({...out, broken})}\n`, () => process.exit(0));      // all of it, however long
 })().catch((e) => { console.error(e, broken); process.exit(1); });
 """
 

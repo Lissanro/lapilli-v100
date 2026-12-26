@@ -16,6 +16,7 @@ const CHAT_MD = (() => {
   const md = new Marked({ gfm: true, breaks: true, async: false });
   md.use({ renderer: {
     html: tok => chatEsc(tok.text),
+    text(tok) { tok.escaped = false; return false; },     // (Lapilli) all the HTML a model writes stays text
     image: tok => chatEsc(tok.text || ""),
     heading(tok) { return `<p class="hd"><strong>${this.parser.parseInline(tok.tokens)}</strong></p>`; },
     link(tok) {
