@@ -15,6 +15,7 @@
 //     activations, SwiGLU and its q8_1 rounding redone on the host.
 // (3) iq_mmvq's IQ3_S columns on the tensor-core kernel (MMVQ_MMA, turned on here where the device has it)
 //     against the old kernel, bitwise; with MMVQ_MMA=1 in the environment (1) takes it as well.
+// (4) (Lapilli) a gateless MXFP4 expert at sums that a product's own rounding changes: a row alone, then beside 1 .. 7 others.
 //
 // NVFP4 blocks come in three scale profiles (narrow; pack-like block values with 2e-5..2e-4 tails; pack-like with scale
 // bytes 0x7F, 0xFF, bit 7 set, 0 and subnormals), all of which every path must decode alike.
@@ -911,6 +912,8 @@ void check_mxfp4_cpasync_envelope(cudaStream_t s, std::mt19937& rng) {
     }
 }
 
+#include "iq_multi_parity_widths.inc"
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -952,6 +955,7 @@ int main(int argc, char** argv) {
     auto staged_rng = rng;
     check_grouped(16, 39, 5120, 2304, s, staged_rng);   // IQ2_XXS gate/up with 160 Q8_1 blocks per row
     check_grouped(39, 39, 768, 4096, s, staged_rng);   // staged MXFP4 rows, including the aligned last eight bytes
+    check_gateless_widths(s, staged_rng);   // (Lapilli) a gateless expert's rows at sums past 8,192, 1 .. 8 of them
     if (do_bench) bench(s, rng);
     std::printf("iq_multi_parity: %d failures\n", g_fail);
     cudaStreamDestroy(s);

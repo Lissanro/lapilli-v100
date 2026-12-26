@@ -215,6 +215,18 @@ __global__ void __launch_bounds__(256) native_down_staged_kernel(const unsigned 
     }
 }
 
+// (Lapilli) One pass of the sum below, its roundings written out: the product joins the sum in one fused operation, but the last pass adds
+// the rounded product, as warp_sum's xor-16 step does. Left to the compiler, `sum += product` is fused only where both stand in one basic
+// block: that held for one or two entries and not for three or four, whose rows then had other bits past sums of 8,192.
+__device__ __forceinline__ float st_halfwarp_add(float acc, const Split<39>::W& w, const Mxfp4Q8Half& x, bool last) {
+    int sumi = ggml_cuda_dp4a(w.v[0].x, x.q0, 0);
+    sumi = ggml_cuda_dp4a(w.v[0].y, x.q4, sumi);
+    sumi = ggml_cuda_dp4a(w.v[1].x, x.q1, sumi);
+    sumi = ggml_cuda_dp4a(w.v[1].y, x.q5, sumi);
+    const float d = __fmul_rn(w.dw, x.d);
+    return last ? __fadd_rn(acc, __fmul_rn(d, (float) sumi)) : __fmaf_rn(d, (float) sumi, acc);
+}
+
 // A gateless expert's MXFP4 up rows (n_embd 768), squared ReLU and q8_1 blocks in one kernel, plus with MASK the
 // nonzero-code words of the column-major sparse down (relu2_q8_1_entries_kernel's act_mask). A block owns 32 up rows
 // (one q8_1 block of h an entry); a half-warp takes two rows, its 16 lanes reading the 24 blocks in three passes of
@@ -261,7 +273,7 @@ native_gu_relu2_halfwarp_kernel(const unsigned long long* __restrict__ grp_ptr, 
                 float acc[N][2] = {};
 #pragma unroll
                 for (int pass = 0; pass < 3; pass++) {
-                    // Accumulate blocks 0..7 + 16..23 first, then __fadd_rn blocks 8..15 to match the original XOR-16 step.
+                    // Accumulate blocks 0..7 + 16..23 first, then add blocks 8..15 to match the original XOR-16 step.
                     const int p = pass == 0 ? 0 : 3 - pass;
                     Mxfp4Q8Half x[N];
 #pragma unroll
@@ -271,11 +283,7 @@ native_gu_relu2_halfwarp_kernel(const unsigned long long* __restrict__ grp_ptr, 
                     for (int r = 0; r < 2; r++) {
                         const auto w = mxfp4_load_smem<true, true>(weights + r * 408, (l >> 1) + 8 * p, (l & 1) << 1);
 #pragma unroll
-                        for (int c = 0; c < N; c++) {
-                            const float product = mxfp4_apply_q8_half(w, x[c]);
-                            if (pass == 2) acc[c][r] = __fadd_rn(acc[c][r], product);
-                            else acc[c][r] += product;
-                        }
+                        for (int c = 0; c < N; c++) acc[c][r] = st_halfwarp_add(acc[c][r], w, x[c], pass == 2);
                     }
                 }
 #pragma unroll
@@ -302,15 +310,8 @@ native_gu_relu2_halfwarp_kernel(const unsigned long long* __restrict__ grp_ptr, 
                     for (int c = 0; c < kEnt; c++) {
                         if (c < 3 || n_ent == 4) {
                             const Mxfp4Q8Half xc = st_load_q8_half(reinterpret_cast<const block_q8_1*>(sx) + 24 * c + kbx, iqs);
-                            const float p0 = mxfp4_apply_q8_half(w0, xc);
-                            const float p1 = mxfp4_apply_q8_half(w1, xc);
-                            if (pass == 2) {
-                                acc[c][0] = __fadd_rn(acc[c][0], p0);
-                                acc[c][1] = __fadd_rn(acc[c][1], p1);
-                            } else {
-                                acc[c][0] += p0;
-                                acc[c][1] += p1;
-                            }
+                            acc[c][0] = st_halfwarp_add(acc[c][0], w0, xc, pass == 2);
+                            acc[c][1] = st_halfwarp_add(acc[c][1], w1, xc, pass == 2);
                         }
                     }
                 }
