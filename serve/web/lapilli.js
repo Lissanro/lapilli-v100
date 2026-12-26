@@ -2932,22 +2932,25 @@ function majReflexion(el, m, vivant) {
     if (det.open && !det.dataset.touchee) { det._auto = true; det.open = false; }
   }
 }
+// the blocks that did not change stay the same elements: what a hand does on them (a copy button, a link, a selection) outlives the next words
+function ecrireBlocs(el, html) {
+  const neuf = el.cloneNode(false);
+  neuf.innerHTML = html;
+  const a = [...el.childNodes], b = [...neuf.childNodes];
+  b.forEach((x, i) => { if (!a[i]) el.append(x); else if (!x.isEqualNode(a[i])) a[i].replaceWith(x); });
+  for (const x of a.slice(b.length)) x.remove();
+}
 function majLapilli(el, m, vivant) {
   majReflexion(el, m, vivant);
   majOutils(el, m, vivant);
-  const rep = el.querySelector(".reponse");
-  const outils = aDesOutils(m);
+  const rep = el.querySelector(".reponse"), outils = aDesOutils(m);
   rep.classList.remove("curseur-ecriture");
-  if (m.erreur && !m.texte) {
-    rep.hidden = false;
-    rep.innerHTML = `<div class="erreur-msg">${ic("erreur")}<span></span></div>`;
-    rep.querySelector("span").textContent = m.erreur;
-  } else if (!m.texte && (vivant || outils)) {
+  if (!m.texte && !m.erreur && (vivant || outils)) {
     rep.innerHTML = "";                              // nothing written (yet): the activity line, or the tool call, says what is going on
     rep.hidden = true;
   } else {
     rep.hidden = false;
-    rep.innerHTML = enHtml(m.texte || "") + (m.erreur ? `<div class="erreur-msg">${ic("erreur")}<span>${esc(m.erreur)}</span></div>` : "");
+    ecrireBlocs(rep, enHtml(m.texte || "") + (m.erreur ? `<div class="erreur-msg">${ic("erreur")}<span>${esc(m.erreur)}</span></div>` : ""));
     if (vivant && !outils) {                         // the cursor at the end of the last text block (not during a tool call)
       const dernier = [...rep.querySelectorAll("p, li, h1, h2, h3, h4, td")].pop();
       if (dernier) dernier.classList.add("curseur-ecriture"); else rep.classList.add("curseur-ecriture");
@@ -2956,8 +2959,7 @@ function majLapilli(el, m, vivant) {
       rep.innerHTML = `<p class="doux">${m.arretee ? tr("Stopped before writing a response.", "Arrêté avant d'écrire une réponse.") : !m.meta ? tr("Response interrupted: the page was reloaded while it was being written.", "Réponse interrompue\u00a0: la page a été rechargée pendant son écriture.") : tr("No written response.", "Aucune réponse écrite.")}</p>`;
     }
   }
-  const fin = el.querySelector(".fin");
-  const notes = [];
+  const fin = el.querySelector(".fin"), notes = [];
   // a notice's buttons as one group: they go to the next line together, on the right
   const actions = (b) => (b ? `<span class="fin-note__actions">${b}</span>` : "");
   if (!vivant && outils) {                           // the page has no tools
@@ -3002,8 +3004,7 @@ function majLapilli(el, m, vivant) {
   el.querySelector(".msg__meta .meta-texte").innerHTML = vivant ? "" : morceaux(m.meta || [tr("Interrupted", "Interrompue")]);
   if (m.metaTitre) el.querySelector(".msg__meta .meta-texte").title = m.metaTitre;
   el.querySelector("[data-copier-msg]").hidden = vivant || !m.texte;
-  const c = convCourante();
-  const dernier = c && c.messages[dernierVrai(c)] === m;
+  const c = convCourante(), dernier = c && c.messages[dernierVrai(c)] === m;
   el.querySelector("[data-regenerer]").hidden = vivant || !dernier || !!enCours;
 }
 function dessinerFil() {
@@ -3555,8 +3556,7 @@ async function regenerer() {
 let peintureDemandee = 0, dernierePeinture = 0;
 function peindreBientot() {
   if (peintureDemandee) return;
-  const taille = enCours ? enCours.m.texte.length : 0;
-  const pause = taille > 80000 ? 300 : taille > 20000 ? 150 : 40;    // a long text is re-rendered less often
+  const taille = enCours ? enCours.m.texte.length : 0, pause = taille > 80000 ? 300 : taille > 20000 ? 150 : 40;    // a long text less often
   const attente = Math.max(0, pause - (performance.now() - dernierePeinture));
   peintureDemandee = setTimeout(() => requestAnimationFrame(() => {
     peintureDemandee = 0; dernierePeinture = performance.now();
