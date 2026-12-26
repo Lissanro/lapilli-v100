@@ -219,7 +219,7 @@ class ImagesHookTest(unittest.TestCase):
         im.on_completed = boom
         j2 = image_job()
         im._finish(j2, "completed")
-        self.assertEqual(j2.state, "completed")
+        self.assertEqual((j2.state, j2.view()["error"]), ("completed", "disk full"))     # (v0.18) the page that asked for it says so
         im._finish(image_job(), "failed", "x")                              # not completed: no call
         self.assertEqual(len(seen), 1)
 

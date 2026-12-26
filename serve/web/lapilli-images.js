@@ -638,12 +638,9 @@ const Imagier = (() => {
                      duree: v.finished && v.created ? v.finished - v.created : null, png: null, video: mp4, affiche,
                      images: info.frames || p.frames, fps: info.fps || m.fps || 24, son: !!info.audio,
                      vignette: affiche ? await faireVignette(affiche) : null};
-      const ecriture = garderImages([fiche]);
-      t.vu = true;
-      scene.choix = 0;
-      dessinerGalerie();
-      dessinerScene();
-      relever();
+      const ecriture = garderImages([fiche], v.error);
+      t.vu = true; scene.choix = 0;
+      dessinerGalerie(); dessinerScene(); relever();
       if (vue !== "images") annonce("succes", tr("Your video is ready", "Ta vidéo est prête"), "", 8000, {libelle: tr("Show", "Voir"), faire: () => montrerVue("images")});
       await ecriture;
       return;
@@ -670,9 +667,8 @@ const Imagier = (() => {
                      refs: v.refs || 0, duree: v.finished && v.created ? v.finished - v.created : null,
                      png, vignette: await faireVignette(png)});
       }
-      const ecriture = garderImages(fiches);           // in the gallery at once; in the browser's storage after
-      t.vu = true;                                    // the scene shows the images now
-      scene.choix = 0;
+      const ecriture = garderImages(fiches, v.error);  // in the gallery at once; in the browser's storage after
+      t.vu = true; scene.choix = 0;                   // the scene shows the images now
       dessinerGalerie();
       dessinerScene();
       relever();                                      // the pill: "Image model loaded" now, not at the next reading
@@ -726,8 +722,12 @@ const Imagier = (() => {
       galerie = (toutes || []).sort(ordre);
     } catch (e) { /* kept as it was */ }
   }
-  async function garderImages(fiches) {
+  async function garderImages(fiches, refus = null) {  // (v0.18) refus: why the server could not keep them
     galerie = fiches.concat(galerie.filter((g) => !fiches.some((f) => f.id === g.id))).sort(ordre);
+    if (refus) for (const f of fiches) f.seule = true;  // in this page only: they stay in its list
+    const n = fiches.length > 1;
+    if (refus) annonce("alerte", tr("Not kept by the server", `Pas gardée${n ? "s" : ""} par le serveur`), `${phrase(trServeur(refus))} ${
+      tr(`Download ${n ? "them" : "it"} before you close this page.`, `Télécharge-${n ? "les" : "la"} avant de fermer cette page.`)}`, 10000);
     if (distant || attenteG) return;                 // (v0.9) the server kept them as the job finished
     if (!base) return;
     try {
@@ -1584,7 +1584,7 @@ const Imagier = (() => {
       });
       const ids = new Set(neuve.map((g) => g.id));
       for (const [id, u] of vignettes) if (!ids.has(id)) { URL.revokeObjectURL(u); vignettes.delete(id); }
-      galerie = neuve.sort(ordre);
+      galerie = neuve.concat(galerie.filter((g) => g.seule && !ids.has(g.id))).sort(ordre);
       attenteG = false;                              // the server's gallery is here: it takes the place of "Reading the gallery…"
       dessinerGalerie(); dessinerScene();
     } finally { relectureG = false; }

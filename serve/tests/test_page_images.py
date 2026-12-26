@@ -52,5 +52,58 @@ class AFinishedImageOnItsWay(unittest.TestCase):
         self.assertEqual(self.go("another tab makes one"), {"asked": 1, "kept": {"id": "job2"}})
 
 
+NOT_KEPT = r"""
+  const params = {model: "turbo", prompt: "a cat", width: 64, height: 64, count: 1, seed: 7}, said = [], annonce = ctx.annonce;
+  const other = (travail) => ({id: `${travail}-0`, travail, index: 0, nombre: 1, cree: 1, prompt: "a dog", fichiers: ["image"], empreinte: "e"});
+  const body = (o) => new TextEncoder().encode(JSON.stringify(o)).buffer;
+  let rev = 1;
+  const serve = async (finished = true) => {                                 // the server's side: its gallery has another image, and those it KEPT
+    for (let k = 0; k < 20; k++) {
+      for (const d of asked.splice(0)) {
+        if (/conversations\/list/.test(d.url)) d.ok(json({shared: true, period: "p1", rev: 1, deleted: [], conversations: []}));
+        else if (/galerie\/list/.test(d.url)) d.ok(json({shared: true, rev, items: ["job0", ...(finished ? KEPT : [])].map(other), deleted: []}));
+        else if (/jobs\/job1\?images=0/.test(d.url)) {
+          d.ok(json({id: "job1", kind: "image", state: finished ? "completed" : "generating", error: finished ? WHY : null, params, progress: {},
+            created: 1, finished: finished ? 3 : null, now: 4}));
+        }
+        else if (/jobs\/job1$/.test(d.url)) Object.assign(d, {status: 200, response: body({images: MADE.map(btoa)})}).onload();
+      }
+      await wait(5);
+    }
+    return /\d+ images?/.exec(elements["im-galerie-note"].innerHTML.replace(/<[^>]*>/g, ""))[0];
+  };
+  ctx.annonce = (...x) => { said.push(x.slice(0, 3)); return annonce(...x); };
+  document.hidden = false; await wait(60);
+  run(`Partage.mesures({shared: true, period: "p1", rev: 1})`);
+  const before = await serve(false);
+  await wait(600);                                                          // the page asks for its job twice a second
+  const made = await serve();
+  rev = 2; run(`Imagier.mesures({galerie: {rev: 2}})`);                       // the gallery moved: the page reads its list again
+  return {before, made, later: await serve(), said: said.filter((x) => /ept/.test(x[1]))};
+"""
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class AnImageTheServerCouldNotKeep(unittest.TestCase):
+    """The server keeps the gallery, and its disk is full: the image showed as kept by the server, then was gone at the gallery's next change."""
+
+    def go(self, why: str | None, made: int, kept: list) -> dict:
+        script = NOT_KEPT.replace("WHY", json.dumps(why)).replace("MADE", json.dumps(["a picture"] * made)).replace("KEPT", json.dumps(kept))
+        got = play(script, {"partage-actif": True, "partage-periode": "p1", "images.travail": {"id": "job1"}}, ("lapilli-images.js",))
+        self.assertEqual((got.pop("broken"), got.pop("before")), ([], "1 image"))
+        return got
+
+    def test_the_page_says_it_and_holds_it(self):
+        why = "the item could not be written: [Errno 28] No space left on device"
+        said = "The item could not be written: [Errno 28] No space left on device. Download %s before you close this page."
+        self.assertEqual(self.go(why, 1, []), {"made": "2 images", "later": "2 images", "said": [["alerte", "Not kept by the server", said % "it"]]})
+        # two images, and room for the first one only: shown once
+        self.assertEqual(self.go(why, 2, ["job1"]),
+                         {"made": "3 images", "later": "3 images", "said": [["alerte", "Not kept by the server", said % "them"]]})
+
+    def test_one_that_was_kept_then_deleted_elsewhere_goes(self):
+        self.assertEqual(self.go(None, 1, []), {"made": "2 images", "later": "1 image", "said": []})
+
+
 if __name__ == "__main__":
     unittest.main()

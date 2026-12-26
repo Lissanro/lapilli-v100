@@ -509,6 +509,7 @@ class Images:
             try:
                 self.on_completed(job)
             except Exception as e:                      # the gallery never fails the job
+                job.error = str(e)                      # (v0.18) the page that asked for it says so
                 print(f"[server] the gallery could not keep {job.id}: {e}", flush=True)
         job.state = state
         if error:
