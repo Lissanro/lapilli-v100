@@ -605,6 +605,14 @@ class OfficeFiles(unittest.TestCase):
                                                     f"<w:body>{body}</w:body></w:document>"})
                 self.assertEqual(self.read(data, name="d.docx"), f'<document name="d.docx">\n{want}\n</document>')
 
+    def test_a_paragraph_s_tab_stops_are_not_tabs_in_its_text(self):
+        """(Lapilli) Each stop a paragraph sets came out as a tab before its text: two on every line of a table of contents."""
+        stops = '<w:pPr><w:tabs><w:tab w:val="left" w:pos="440"/><w:tab w:val="right" w:leader="dot" w:pos="9350"/></w:tabs></w:pPr>'
+        body = (f"<w:p><w:r><w:t>Contents</w:t></w:r></w:p><w:p>{stops}<w:r><w:t>1</w:t><w:tab/><w:t>Introduction</w:t><w:tab/>"
+                "<w:t>3</w:t></w:r></w:p>")
+        data = office({"word/document.xml": f"<w:document {W}><w:body>{body}</w:body></w:document>"})
+        self.assertEqual(self.read(data), '<document name="f">\nContents\n1\tIntroduction\t3\n</document>')
+
     def test_powerpoint_in_presentation_order(self):
         self.assertEqual(self.read(PPTX, name="deck.pptx"), '<document name="deck.pptx" slides="2">\n[slide 1]\n'
                          'Roadmap\nShip documents\n\n[slide 2]\nSecond in order\n</document>')

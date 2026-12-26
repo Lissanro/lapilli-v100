@@ -641,7 +641,8 @@ def _paragraphs(root, p_tag: str, t_tag: str) -> str:
 def _docx(root) -> str:
     """The body's paragraphs and tables in order, a content control's in its place."""
     around = (f"{_W}sdt", f"{_W}sdtContent", f"{_W}customXml")          # what may stand around blocks, rows and cells
-    unread = (f"{_MC}Fallback", f"{_W}del", f"{_W}moveFrom")            # a text box again for old readers, and what a change took away
+    # a text box again for old readers, what a change took away, and a paragraph's own settings (its tab stops are <w:tab> too)
+    unread = (f"{_MC}Fallback", f"{_W}del", f"{_W}moveFrom", f"{_W}pPr")
 
     def inside(node, tag: str):
         """The children of `node` named `tag`, those in content controls included."""
