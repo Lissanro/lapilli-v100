@@ -50,7 +50,7 @@ from serve.web_port import serves                          # (Lapilli) with --we
 POST_ONLY_PATHS = frozenset({
     "/v1/chat/completions", "/v1/completions", "/v1/messages", "/v1/messages/count_tokens", "/v1/responses",
     "/tokenize", "/detokenize", "/api/v1/generate", "/api/extra/generate/stream", "/api/extra/tokencount",
-    "/v1/audio/transcriptions", "/v1/audio/speech",
+    "/v1/audio/transcriptions", "/v1/audio/speech", "/v1/images/generations",
 })
 # OpenAI families this server has no route of at all: any path in one - the family or anything under it - is refused
 # as not implemented (501), the same way, rather than as an unknown URL. A family it partly serves is not here

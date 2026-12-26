@@ -279,6 +279,19 @@ def _schemas() -> dict:
             "response_format": {"type": "string", "enum": ["mp3", "opus", "aac", "flac", "wav", "pcm"]},
             "stream_format": {"type": "string", "enum": ["audio"]}},
             "required": ["input"], "additionalProperties": True},
+        # (Lapilli) OpenAI's images route (serve/images.py)
+        "ImageRequest": {"type": "object", "properties": {
+            "prompt": {"type": "string"},
+            "model": {"type": "string", "description": "the fast model when absent or unknown; `base` is the slower and finer one"},
+            "size": {"type": "string", "description": "WIDTHxHEIGHT, each a multiple of 32 from 256 to 2816, at most 2400x1792 pixels in all; "
+                                                    "1024x1024 when absent"},
+            "n": {"type": "integer", "minimum": 1, "maximum": 4},
+            "response_format": {"type": "string", "enum": ["b64_json"]},
+            "seed": {"type": "integer"}, "negative_prompt": {"type": "string"}},
+            "required": ["prompt"], "additionalProperties": True},
+        "ImageList": {"type": "object", "properties": {
+            "created": {"type": "integer"}, "output_format": {"type": "string", "enum": ["png"]},
+            "data": {"type": "array", "items": {"type": "object", "properties": {"b64_json": {"type": "string"}}}}}},
     }
 
 
@@ -381,6 +394,11 @@ def _paths() -> dict:
             "Audio", "createSpeech", "a text spoken by one of the Voice card's voices", "SpeechRequest",
             {"responses": {"200": {"description": "the audio, in the `response_format` asked"}, "400": _err(), "401": _err(),
                            "501": _err(), "503": _err()}})},
+        # (Lapilli) the pictures: with the Images tab set up (--images-server), else 501
+        "/v1/images/generations": {"post": post(
+            "Images", "createImage", "pictures from a text, sent back when they are made", "ImageRequest",
+            {"responses": {"200": {"description": "the pictures", "content": {"application/json": {"schema": _ref("ImageList")}}},
+                           "400": _err(), "401": _err(), "500": _err(), "501": _err(), "503": _err()}})},
     }
 
 
@@ -394,7 +412,7 @@ def spec(version: str | None = None) -> dict:
         "servers": [{"url": "./"}],   # the document's own place: a proxy prefix keeps every API call under it
         "security": [{"bearerAuth": []}, {"apiKey": []}],
         "tags": [{"name": t} for t in ("Chat", "Messages", "Responses", "Models", "Tokenization", "Server",
-                                       "Control", "Compat", "Audio")],
+                                       "Control", "Compat", "Audio", "Images")],
         "paths": _paths(),
         "components": {"schemas": _schemas(), "securitySchemes": {
             "bearerAuth": {"type": "http", "scheme": "bearer", "description": "`--api-key KEY`"},

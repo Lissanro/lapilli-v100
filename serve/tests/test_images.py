@@ -621,6 +621,9 @@ class Routes(Switch):
         self.assertEqual(code, 200, out)
         self.assertEqual(len(out["data"]), 2)
         base64.b64decode(out["data"][0]["b64_json"], validate=True)
+        # the address the page gives, opened in a browser: it says which method it takes, never that it does not exist
+        code, out = self.call("GET", "/v1/images/generations")
+        self.assertEqual((code, out["error"]["message"]), (405, "/v1/images/generations answers a POST, not a GET"))
 
 
 class NotConfigured(unittest.TestCase):
