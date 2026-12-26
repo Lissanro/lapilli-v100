@@ -213,6 +213,16 @@ class Applied(unittest.TestCase):
         self.assertEqual(page.context_of(self.engine.spawn[1]), 32768)  # the previous arguments kept for the next try
         self.assertEqual(page.load(self.svc.page_settings["path"]), {})
 
+    def test_a_model_held_by_post_sleep_is_left_alone_until_the_wake(self):
+        """Its cards are another program's: ending the engine there first asks the driver for its GPU memory back."""
+        self.engine.asleep = self.svc.external_sleep = True             # what POST /sleep leaves
+        self.request("/api/engine-settings", {"context": 65536})
+        time.sleep(0.5)
+        self.assertEqual((self.engine.alive(), self.svc.engine_settings()["state"]["status"]), (True, "pending"))
+        self.engine.asleep = self.svc.external_sleep = False            # POST /wake
+        self.assertEqual(self.wait_state("ok", "failed")["status"], "ok")
+        self.assertEqual(self.engine.max_context, 65536)
+
     def test_refusals(self):
         code, body = self.request("/api/engine-settings", {"context": 1024})
         self.assertEqual(code, 400)

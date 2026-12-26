@@ -391,7 +391,7 @@ class ServiceTurn:
 
         def take(lock):
             return lock.acquire(timeout=wait) if wait else lock.acquire(blocking=False)
-        if not take(self.fifo):
+        if self.external_sleep or not take(self.fifo):   # held by POST /sleep: its cards are another program's until POST /wake
             return None
         ctl = getattr(self.engine, "ctl", None) if getattr(self.engine, "batch", 0) else None
         if ctl is not None and not take(ctl):
@@ -399,7 +399,7 @@ class ServiceTurn:
             return None
         done = False
         try:
-            if self.live_reqs:
+            if self.live_reqs or self.external_sleep:
                 return None
             with self.vram_cv:
                 if self.settings_queued is not job:      # replaced meanwhile: the worker takes the newer one
