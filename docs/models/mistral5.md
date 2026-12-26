@@ -181,6 +181,8 @@ tokens of prompt (at 10%, 50% and 90% of the filler at the first two, 30% at the
 length. `tools/mistral5_long_gate.py` runs it against a server. The DeltaProduct layers carry no cache that grows with the
 context, and each sparse attention layer reads its best 2,048 keys, so a long read costs the cells above and a prompt-read
 rate that falls with the length.
+(Lapilli) On two V100s the passphrase came back exactly at about 107,700 tokens (at 10%, 50% and 90% of the filler) and at 827,838
+(at 90%), with `--max-context` 262,144 and 1,048,576.
 
 ## Two cards
 
@@ -230,7 +232,27 @@ there. Under Linux too, where no figure of this page was measured.
 
 ## Speed
 
-(Lapilli) Basalt's measurements, on Blackwell.
+(Lapilli) Two V100 32 GB under Windows, on PCIe 3.0 x16 and x4, `--gpu 0,1` and the default FP8 cache, greedy, one request at a time.
+`basalt-bench`, the median of three runs in one start, tok/s (without the drafter, structured output was not measured):
+
+| Drafter | Conversation | Structured output | Prose |
+| --- | ---: | ---: | ---: |
+| off (`--spec 0`) | 86 | | 85 |
+| one draft (`--spec 2`) | 121 | 149 | 118 |
+| MTP (`--spec 4`, the default) | 134 | 527 | 126 |
+
+Prompt read with the default drafter, by the prompt's real length:
+
+| Tokens | 494 | 1,884 | 7,444 | 29,681 | 118,631 | 226,243 | 827,838 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| tok/s | 2,404 | 3,961 | 4,207 | 3,924 | 3,336 | 2,614 | 1,453 |
+
+The last one is the server's, with `--max-context 1048576`: 9 min 30 s, and an answer written at 82 tok/s. After 226,243 tokens it writes
+211 tok/s, on that prompt's text. With one slot every expert is on the cards, up to the longest context; the engine and its server took
+3.4 GB of RAM. On one V100 239 of the 512 experts of a layer live in RAM (21.6 GiB), and prompts are read 16 rows at a time: slower, and
+not measured.
+
+What follows is Basalt's, on Blackwell.
 
 `basalt-bench`, `--kv int8`, `--seed 1`, the default `--max-context`, one request at a time, each row a cold engine (the mean of
 two runs). RTX 5090 at 400 W alone, and with an RTX 5060 Ti at 180 W as a peer (`--gpu 0,1 --gpu-mode peer`).
