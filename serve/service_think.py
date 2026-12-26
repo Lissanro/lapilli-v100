@@ -162,6 +162,11 @@ class ServiceThink:
                 return extra, close_n, force, "room"        # no room for the call: "length"
         return extra, close_n, force, None
 
+    def _takes_no_ban(self, sampling) -> bool:
+        """The dialect bans its thinking header after a forced close, and this engine cannot (several slots, a model whose slots
+        take no logit bias): a thinking the model opens again is closed again."""
+        return bool(self.dialect.reasoning_ban) and self._ban_reasoning(sampling) is sampling
+
     def _ban_reasoning(self, sampling):
         """Keep the answer phase after a forced close by banning the thinking header for this turn."""
         if self.dialect.reasoning_ban:

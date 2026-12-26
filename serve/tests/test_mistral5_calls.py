@@ -213,6 +213,22 @@ class Replies(Base):
                                                            headers={"Content-Type": "application/json"}), timeout=20) as r:
             self.assertNotIn("tool_use", r.read().decode())
 
+    def test_a_thinking_opened_again_after_a_forced_close_is_closed_when_the_engine_takes_no_ban(self):
+        from serve.api.logit_bias import REQUEST_KEY as BIAS_KEY
+        ban = Tok().encode("[THINK]", parse_special=True)[0]
+        for batch, slot_bias, tools in ((0, 0, None), (2, 1, None), (2, 0, None), (2, 0, TOOLS)):
+            with self.subTest(batch=batch, slot_bias=slot_bias, tools=bool(tools)):
+                self.serve("[THINK]" + "one " * 30, "[THINK]" + "again " * 60, "[THINK]" + "and again " * 60, "It is 4.")
+                self.engine.batch, self.engine.info = batch, {"context": 8192, "logit_bias": 1, "slot_bias": slot_bias}
+                banned = not batch or slot_bias
+                if banned:                    # the engine keeps the header out: the pass after the close is the answer
+                    self.engine.scripts[1] = self.engine.scripts[3]
+                c = self.post({"messages": self.MSG, "tools": tools, "reasoning_budget_tokens": 20, "max_tokens": 400})["choices"][0]
+                self.assertEqual((c["message"]["content"], c["finish_reason"]), ("It is 4.", "stop"))
+                self.assertNotIn("again", c["message"]["reasoning_content"])
+                self.assertEqual([s.get(BIAS_KEY) or {} for _, s in self.engine.requests],
+                                 [{}, {ban: -100.0}] if banned else [{}] * 4)
+
     def test_tool_results_in_a_follow_up_turn(self):
         self.serve(ONE, "[THINK]Done.[/THINK]Sunny in Paris.")
         first = self.post({"messages": self.MSG, "tools": TOOLS})["choices"][0]["message"]

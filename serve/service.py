@@ -389,7 +389,8 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceTurn
                                         was_thinking = True
                                 if (thinking_closed and reopen_closes < 2 and parser.state == "reasoning"
                                         and not parser.buf and not detok.pending()
-                                        and self.dialect.answer_lead_for(None) != self.dialect.answer_lead_for(tools)):
+                                        and (self.dialect.answer_lead_for(None) != self.dialect.answer_lead_for(tools)
+                                             or self._takes_no_ban(sampling))):
                                     wrap = looped = True
                                     loop_reason = "reopened after closing"
                                     forced_answer_lead = self.dialect.answer_lead_for(None)
