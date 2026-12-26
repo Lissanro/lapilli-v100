@@ -12,6 +12,7 @@ import threading
 import time
 import types
 import unittest
+from html.parser import HTMLParser
 from pathlib import Path
 
 from serve import router as R
@@ -113,6 +114,18 @@ class FrenchPageWords(unittest.TestCase):
             with self.subTest(marker=marker):
                 said = next(s for s in literals("serve/images.py", marker) if marker in s)
                 self.assertSaidByOneForm(re.sub(r"\{[^}]+\}", "1", said), marker)
+
+    def test_each_tooltip_placeholder_and_label_of_the_html_has_its_french(self):
+        """(v0.18) As traduirePage puts them in place (data-fr-title...): the seed's "Random" and a few "Close" had none."""
+        alone = []
+
+        class Page(HTMLParser):
+            def handle_starttag(self, tag, attrs):
+                a = dict(attrs)
+                alone.extend(f"{a.get('id')}: {n}={a[n]!r}" for n in ("title", "placeholder", "aria-label", "alt")
+                             if a.get(n) and f"data-fr-{n}" not in a and a[n] not in ("Images", "Experts", "Conversations"))
+        Page().feed((ROOT / "serve" / "web" / "lapilli.html").read_text(encoding="utf-8"))
+        self.assertEqual(alone, [])
 
     def test_the_engines_refusals_stay_as_the_engine_writes_them(self):
         """v0.16's rule: no form of the page takes an engine line; with the handler's hint around it, only the hint is said in

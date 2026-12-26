@@ -880,9 +880,9 @@
 
 
 <!-- ================================ Response settings ================================ -->
-<aside class="tiroir" id="tiroir" data-ouvert="false" aria-label="Response settings" aria-hidden="true">
+<aside class="tiroir" id="tiroir" data-ouvert="false" aria-label="Response settings" data-fr-aria-label="Réglages des réponses" aria-hidden="true">
   <div class="tiroir__tete"><span class="carte__titre" data-fr="Réglages des réponses">Response settings</span>
-    <button class="btn btn--icone" id="tiroir-fermer" type="button" aria-label="Close settings" data-fr-aria-label="Fermer les réglages" title="Close">
+    <button class="btn btn--icone" id="tiroir-fermer" type="button" aria-label="Close settings" data-fr-aria-label="Fermer les réglages" title="Close" data-fr-title="Fermer">
       <svg class="ic"><use href="web/lapilli-icons.svg#i-croix"/></svg></button></div>
   <div class="tiroir__corps">
     <div class="champ">
@@ -965,7 +965,7 @@
         </div>
         <div class="champ">
           <label class="champ__libelle" for="r-graine" data-fr-texte="Graine">Seed <output data-fr="vide&nbsp;: au hasard">empty: random</output></label>
-          <input class="entree" id="r-graine" type="number" min="0" step="1" placeholder="Random">
+          <input class="entree" id="r-graine" type="number" min="0" step="1" placeholder="Random" data-fr-placeholder="Au hasard">
         </div>
         <p class="doux petit" id="r-defauts"></p>
       </div>
@@ -982,15 +982,15 @@
 <div class="im-visionneuse" id="im-visionneuse" role="dialog" aria-modal="true" aria-labelledby="iv-titre" hidden>
   <div class="im-visionneuse__barre">
     <span class="im-visionneuse__titre" id="iv-titre"></span>
-    <button class="btn btn--icone" id="iv-fermer" type="button" title="Close" aria-label="Close">
+    <button class="btn btn--icone" id="iv-fermer" type="button" title="Close" data-fr-title="Fermer" aria-label="Close" data-fr-aria-label="Fermer">
       <svg class="ic"><use href="web/lapilli-icons.svg#i-croix"/></svg></button>
   </div>
   <div class="im-visionneuse__scene" id="iv-scene">
-    <button class="im-visionneuse__fleche im-visionneuse__fleche--g" id="iv-avant" type="button" title="Previous image" data-fr-title="Image précédente" aria-label="Previous image">
+    <button class="im-visionneuse__fleche im-visionneuse__fleche--g" id="iv-avant" type="button" title="Previous image" data-fr-title="Image précédente" aria-label="Previous image" data-fr-aria-label="Image précédente">
       <svg class="ic"><use href="web/lapilli-icons.svg#i-chevron"/></svg></button>
     <img class="im-visionneuse__img" id="iv-img" alt="">
     <video class="im-visionneuse__img im-visionneuse__video" id="iv-video" controls loop playsinline preload="auto" hidden></video>
-    <button class="im-visionneuse__fleche im-visionneuse__fleche--d" id="iv-apres" type="button" title="Next image" data-fr-title="Image suivante" aria-label="Next image">
+    <button class="im-visionneuse__fleche im-visionneuse__fleche--d" id="iv-apres" type="button" title="Next image" data-fr-title="Image suivante" aria-label="Next image" data-fr-aria-label="Image suivante">
       <svg class="ic"><use href="web/lapilli-icons.svg#i-chevron"/></svg></button>
   </div>
   <div class="im-visionneuse__legende">
