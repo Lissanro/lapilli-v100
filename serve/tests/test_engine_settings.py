@@ -8,6 +8,7 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 from serve.engine import settings as page
 from serve.engine.errors import EngineStartError
@@ -113,6 +114,8 @@ class Applied(unittest.TestCase):
     def tearDown(self):
         self.httpd.shutdown()
         self.httpd.server_close()
+        if self.svc.vision is not None:
+            self.svc.vision.close()                                     # its work folder goes with it
         self.dir.cleanup()
 
     def wait_state(self, *done, timeout=10.0):
@@ -165,6 +168,27 @@ class Applied(unittest.TestCase):
         self.assertIsNotNone(self.svc.vision)
         self.assertIn("--vision", self.engine.starts[-1])
         self.assertEqual(page.load(self.svc.page_settings["path"]), {"vision": "on"})
+
+    def test_an_image_input_that_does_not_start_leaves_no_folder(self):
+        self.request("/api/engine-settings", {"vision": "off"})
+        self.assertEqual(self.wait_state("ok", "failed")["status"], "ok")
+        made, start = [], self.engine.restart
+
+        def folder(exe=None):
+            made.append(Path(tempfile.mkdtemp(dir=self.dir.name)))
+            return made[-1]
+
+        def restart(tries=None):
+            if "--vision" in self.engine.spawn[1]:
+                raise EngineStartError("no room for the image input")
+            start(tries)
+        self.engine.restart = restart
+        with mock.patch("serve.engine.vision._vision_dir", folder):
+            self.request("/api/engine-settings", {"vision": "on"})
+            st = self.wait_state("failed", "ok")
+        self.assertEqual((st["status"], st["restored"]), ("failed", True))
+        self.assertIsNone(self.svc.vision)
+        self.assertEqual([p.exists() for p in made], [False])           # the encoder that never served took its folder along
 
     def test_a_context_that_does_not_start_goes_back(self):
         self.engine.fits = 32768

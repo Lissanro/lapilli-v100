@@ -458,6 +458,8 @@ class ServiceTurn:
                     pass
                 eng.spawn = old_spawn
                 if "vision" in job:
+                    if self.vision is not None and self.vision is not old_vision:
+                        self.vision.close()              # it never served: its work folder goes
                     self._set_engine_vision(old_vision is not None, old_vision)
                 self.lora = old_lora                     # (v0.16) the adapters that ran, with their names
                 again = None                             # the previous settings' own failure, if they fail too
