@@ -1733,7 +1733,8 @@ gpu`). Sous Linux, des utilisateurs l'ont compilé avec les mêmes options CMake
   des points fixes, comme jusqu'à la v0.11 (`--adapt-fixed`, éteinte par défaut) ; les conversations de la page et sa
   galerie gardées par le serveur quand on le demande (`/api/conversations/`, `/api/galerie/`) ; la carte des experts et les
   chiffres des créneaux sur `/metrics` et `/slots` ; `fit_max_tokens: true` dans une requête ramène son `max_tokens` à la
-  place que laisse le contexte ; une conversation qui finit par un message de l'assistant le continue ; les réglages du
+  place que laisse le contexte, et `calls_without_tools: true` rend comme un appel d'outil celui que le modèle écrit de lui-même quand la requête ne
+  propose aucun outil ; une conversation qui finit par un message de l'assistant le continue ; les réglages du
   moteur de la page (`/api/engine-settings`), avec les réponses par défaut des requêtes qui n'en donnent pas,
   l'interrupteur des brouillons, les demandes servies à la fois et les adaptateurs LoRA ; les adaptateurs LoRA sur Gemma 4,
   avec les options et le champ de requête de llama.cpp et les routes de vLLM ([docs/lora.md](docs/lora.md), en anglais) ; une fois par jour, la recherche d'une nouvelle version de Lapilli (`--no-update-check`
