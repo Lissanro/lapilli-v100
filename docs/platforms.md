@@ -162,7 +162,8 @@ export LD_LIBRARY_PATH="$(dirname "$(ls /usr/lib/wsl/drivers/nv_dispi.inf_amd64_
 - No shared arena files and no cgroup limits. `--ple-io direct` reads through the file cache.
 - `basalt serve` runs the Python server as a child.
 - The driver gives a V100 no virtual memory (CUDA VMM) under Windows, so the KV pool stays off there (each slot holds its
-  whole context, one request at a time unless `--max-running` asks for more); under Linux it has it.
+  whole context, one request at a time unless `--max-running` asks for more), and DeepSeek 4.1 lends a prompt the end of its expert arena
+  instead of unmapping it; under Linux it has it.
 
 ## Building on Windows
 

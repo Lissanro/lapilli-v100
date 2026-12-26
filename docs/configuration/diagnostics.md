@@ -262,10 +262,13 @@ Three are Lapilli's own:
   bytes on its link: on two V100s, the second with four PCIe lanes, the Coder reads 1,000 tokens 8% faster, 4,000 13%, 8,000 20% and 16,000
   24%. The sums' buffers take about 90 MiB of that card. The replies can differ in their last bits, as they do when an expert is held
   elsewhere; the quality gate gives the same score (KLD 0.854 against 0.855, same top-1 70.3% against 70.4%).
-- `--exp ds_arena_loan=1`, off until it is measured: on DeepSeek 4.1 under Windows, a prompt's workspaces go into the end of the main card's
-  arena of expert copies. Without it the arena is freed for the prompt and comes back empty. With it, most copies stay: the prompt and the
-  first words of its reply find them. The replies can differ in their last bits, as above. `2` also fills the borrowed memory with NaN
-  before the prompt uses it: a read that counted on bytes it has not written would show.
+- `--exp ds_arena_loan=0`: on DeepSeek 4.1 under Windows, a prompt frees the main card's whole arena of expert copies for its workspaces and
+  gets it back empty. By default on a V100 they go into the end of that arena, and most copies stay for the prompt and for the first words of
+  its reply: on two V100s the Coder reads 300 tokens 72% faster, 1,000 57%, 4,000 22%, 8,000 8% and 16,000 7%, and writes the first 64 tokens
+  after a prompt 54% faster (they find 97% of their experts on the cards, against 72%). It takes 1 GiB free beside the arena
+  (`--vram-reserve-mib 700` leaves it with one slot); with less, the log says that the arena cannot lend its end and the prompt frees it. The
+  replies can differ in their last bits, as above; the quality gate gives the same score (KLD 0.854 both ways, same top-1 70.3%). `2` also
+  fills the borrowed memory with NaN before the prompt uses it: a read that counted on bytes it has not written would show.
 - `--exp ds_x_first=0`: on DeepSeek 4.1 with two cards (`--gpu-mode peer`), a layer's activations leave for the second card on a stream of
   the main card's lowest priority, as in Basalt: they are turned into bytes 2,048 tokens at a time, and each of those pieces waits for a
   pause in the main card's own products. There is none when that card holds a copy of every expert it computes, which a prompt's loan makes
