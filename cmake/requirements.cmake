@@ -8,7 +8,7 @@
 # the V100 only, _basalt_cuda_min below). nvcc names its version as major.minor, so that is
 # what is compared.
 
-set(_basalt_cuda_url "https://developer.nvidia.com/cuda-downloads")
+set(_basalt_cuda_url "https://developer.nvidia.com/cuda-toolkit-archive")   # (Lapilli) CUDA 12's releases: the downloads page gives CUDA 13
 
 # the arguments joined: one line of text
 function(_basalt_requirement_failed)
@@ -43,12 +43,11 @@ function(basalt_check_build_tools)
     endif()
     if(CMAKE_HOST_WIN32 AND NOT DEFINED ENV{VCINSTALLDIR})
       _basalt_requirement_failed("Ninja on Windows needs the Visual Studio environment, which this shell does not have: "
-                                 "run `cmake --workflow --preset release` (it uses the Visual Studio generator), or "
-                                 "configure from a Developer prompt for VS 2022 (vcvarsall.bat x64)")
+                                 "configure from the x64 Native Tools prompt of VS 2022 (vcvarsall.bat x64); docs/building.md has the commands")
     endif()
   elseif(NOT CMAKE_GENERATOR STREQUAL "Unix Makefiles")
-    _basalt_requirement_failed("the ${CMAKE_GENERATOR} generator is not supported: use Ninja (-G Ninja), or "
-                               "`cmake --workflow --preset release`")
+    _basalt_requirement_failed("the ${CMAKE_GENERATOR} generator is not supported: use Ninja (-G Ninja); docs/building.md has "
+                               "the commands")
   endif()
 
   # nvcc: the one the configure will use. A Visual Studio generator takes it from the toolset's cuda= path or from

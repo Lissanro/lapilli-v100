@@ -34,9 +34,9 @@ int main() {
     ok = ok && require(sub + "cublas64_" + major + ".dll and " + sub + "cublasLt64_" + major + ".dll");
     ok = ok && require("beside basalt.exe");
     ok = ok && require("PATH");
-    ok = ok && require("https://developer.nvidia.com/cuda-downloads");
+    ok = ok && require("https://developer.nvidia.com/cuda-toolkit-archive");
 #else
-    ok = ok && require("https://developer.nvidia.com/cuda-downloads");
+    ok = ok && require("https://developer.nvidia.com/cuda-toolkit-archive");
     ok = ok && require("ldconfig");
     ok = ok && require("LD_LIBRARY_PATH");
 #endif

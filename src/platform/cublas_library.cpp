@@ -168,11 +168,11 @@ std::string cublas_missing_line(const CublasLibrary& lib) {
            " libcublas zip from https://developer.download.nvidia.com/compute/cuda/redist/libcublas/" +
            redist_arch + "/ and copy " + dlls +
            " beside basalt.exe (or put that folder on PATH), or install the CUDA " + major +
-           " toolkit from https://developer.nvidia.com/cuda-downloads";
+           " toolkit from https://developer.nvidia.com/cuda-toolkit-archive";
 #else
     const std::string where = "put its library folder on the loader path (ldconfig, or LD_LIBRARY_PATH)";
     return "cuBLAS " + major + " did not load (" + lib.problem + "): install the CUDA " + major +
-           " toolkit or its cuBLAS package from https://developer.nvidia.com/cuda-downloads and " + where;
+           " toolkit or its cuBLAS package from https://developer.nvidia.com/cuda-toolkit-archive and " + where;
 #endif
 }
 
