@@ -264,6 +264,9 @@ class Replies(Base):
                                  (thinking, answer, "stop"))
                 self.assertFalse(c["message"].get("tool_calls"))
                 self.assertEqual(self.streamed(body), (thinking, answer, [], "stop"))
+        self.serve(f"[THINK]plan[/THINK]{call}")            # (Lapilli) and a call when the request asks for it, as our page does
+        c = self.post({"messages": self.MSG, "calls_without_tools": True})["choices"][0]
+        self.assertEqual([t["function"]["name"] for t in c["message"].get("tool_calls") or []], ["get_weather"])
 
 
 class Effort(Base):

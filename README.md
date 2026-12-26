@@ -1646,7 +1646,8 @@ options (see their reports).
 - **Server**: the exact resume of a follow-up turn (`--exact-resume`); the adaptive expert tier's moves at fixed points, as
   up to v0.11 (`--adapt-fixed`, off by default); the page's conversations and its gallery kept by the server when asked
   (`/api/conversations/`, `/api/galerie/`); the expert map and the slots' figures on `/metrics` and `/slots`; a request's
-  `fit_max_tokens: true` cuts its `max_tokens` to the room the context leaves; a conversation that ends with an assistant
+  `fit_max_tokens: true` cuts its `max_tokens` to the room the context leaves, and its `calls_without_tools: true` returns a
+  call the model writes on its own as a call when no tools are offered; a conversation that ends with an assistant
   message continues it; the page's engine settings (`/api/engine-settings`), with the default answers of the requests that
   set none, the drafts switch, the requests served at once and the LoRA adapters; LoRA adapters on Gemma 4, with llama.cpp's options
   and request field and vLLM's routes ([docs/lora.md](docs/lora.md)); once a day, a look for a newer Lapilli release (`--no-update-check` turns it off); images

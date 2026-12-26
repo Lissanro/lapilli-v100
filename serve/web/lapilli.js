@@ -3077,9 +3077,8 @@ $("fil").addEventListener("toggle", (e) => {
 }, true);
 
 // ------------------------------------------------------------------ tool calls
-// The server sends a tool call the model writes on its own ("tool_calls"), even when the page declares no tools: the
-// name, then the arguments (JSON) in chunks. They are shown collapsed (a whole file can weigh 40 KB) and are sent
-// back with the history.
+// The page offers no tools; it asks for a call the model writes on its own as "tool_calls" (calls_without_tools): the name, then
+// the arguments (JSON) in chunks. They are shown collapsed (a whole file can weigh 40 KB) and are sent back with the history.
 function aDesOutils(m) { return Array.isArray(m.outils) && m.outils.length > 0; }
 function lireArgs(texte) {
   // a call's arguments: a JSON object, read even when cut off or still being written (we try to close it)
@@ -3657,7 +3656,8 @@ async function demander(c, rattrapage = false, suite = null) {
   relever();
 
   const corps = {model: (mesures && mesures.engine && mesures.engine.model) || sante.model || "flash-next",
-                 messages: suite ? messagesDe(vueModele(c.messages)) : messagesApi(c, m), stream: true, reasoning_effort: reglages.reflexion};
+                 messages: suite ? messagesDe(vueModele(c.messages)) : messagesApi(c, m), stream: true, reasoning_effort: reglages.reflexion,
+                 calls_without_tools: true};
   Voix.corps(corps);
   if (suite) corps.continue_final_message = true;  // llama.cpp's request field: this response goes on
   if (reglages.longueur > 0) {   // a cap the server fits to the room the conversation leaves (fit_max_tokens), never a refusal

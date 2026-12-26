@@ -73,6 +73,9 @@ class CallsWithoutTools(unittest.TestCase):
                              [("read", {"path": "a.py"})])
             self.assertEqual(text_of(events, "content"), "")
 
+        # (Lapilli) [{}]: nothing offered, and the request asks for a call as a call (calls_without_tools)
+        self.check([{}], False, lambda close, call: call, want)
+        self.check([{}], True, lambda close, call: "plan" + close + call, want)
         self.check([TOOL], False, lambda close, call: call, want)
         self.check([TOOL], True, lambda close, call: "plan" + close + call, want)
 

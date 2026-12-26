@@ -210,6 +210,18 @@ class OpenAI(Base):
                     streamed = self.call_of(*self.chat(tool_choice=choice, stream=True, **extra), True)
                     self.assertEqual(streamed[:2], (finish, [("search", {"q": "2+2"})] if choice == "auto" else []))
 
+    def test_a_request_that_asks_for_it_reads_a_call_no_tool_was_offered_for(self):
+        """(Lapilli) The page offers no tools and shows such a call folded: it asks for the call, not for its text."""
+        self.engine.ANSWER = self.opening("search") + ARGS
+        for tools in ({"tools": []}, {"tool_choice": "none"}):
+            for asked, want in ((True, ("tool_calls", [("search", {"q": "2+2"})])), (False, ("stop", [])), ("yes", ("stop", []))):
+                for stream in (False, True):
+                    with self.subTest(tools=tools, asked=asked, stream=stream):
+                        out = self.chat(calls_without_tools=asked, stream=stream, **tools)
+                        self.assertEqual(self.call_of(*out, stream)[:2], want)
+                        self.assertFalse(self.offered())
+        self.assertIn("calls_without_tools: true", (ROOT / "serve/web/lapilli.js").read_text(encoding="utf-8"))
+
     def test_flat_shape_names_a_function(self):
         finish, calls, _ = self.call_of(*self.chat(tool_choice={"type": "function", "name": "search"}), False)
         self.assertEqual((finish, calls), ("tool_calls", [("search", {"q": "2+2"})]))

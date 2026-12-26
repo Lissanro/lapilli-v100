@@ -85,7 +85,9 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceTurn
                 seq = self.think_close_seq()
                 if 1 < len(seq) <= 4:
                     sampling["think_close_seq"] = ",".join(str(i) for i in seq)
-        parser = self.dialect.parser_for_prompt(ids, self.tok, thinking, tools, stream_tools=stream_tools, grammar=spec)
+        # (Lapilli) no tools offered: a call the model writes on its own is text, unless the request asks to read it as one
+        offered = tools or ([{}] if (sampling or {}).get("calls_without_tools") is True else tools)
+        parser = self.dialect.parser_for_prompt(ids, self.tok, thinking, offered, stream_tools=stream_tools, grammar=spec)
         declared = [t.get("name") for t in tools or [] if t.get("name")]
         # The answer's text from a call opener at the start of a line is held until the reply shows whether it was a
         # call, so a reply that ends in call markup the parser did not read can be written again (once) in its place.
