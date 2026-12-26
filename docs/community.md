@@ -2,6 +2,9 @@
 
 [basaltllm.com/community](https://basaltllm.com/community/) lists benchmark runs submitted by users, all taken with the same preset so the rows compare. Each run is one file, `docs/community/runs/<model>/<id>.json`, and the preset all of them share is `docs/community/preset.json`. When a run lands on `main`, an action copies the files into the table the page reads, so a merged run shows up within minutes.
 
+(Lapilli) This page is Basalt's, and so is its table. The runs that people shared on their V100s are in the
+[README](../README.md#tested-by-the-community).
+
 ## Add your run
 
 1. Stop any running Basalt server to free the GPUs, then run `basalt-bench --community --model PACK --submitter NAME`. The bench starts the engine once per measurement, shows load progress on stderr, writes its row under `docs/community/runs/` and prints it. GPU 0 runs alone by default. For more cards, list the main card first and give a mode, for example `--gpu 0,1 --gpu-mode peer` or `--gpu 0,1 --gpu-mode split --gpu-share 3,1`. The row records power and sampled clocks for each card the engine identifies, including peers. See [GPUs](configuration/gpus.md) for the modes and shares each model supports.

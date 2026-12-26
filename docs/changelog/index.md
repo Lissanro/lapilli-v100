@@ -4,6 +4,9 @@ Releases, newest first. Versions are 0.x: a minor release adds a model or anothe
 
 From 0.10.1 an entry has this skeleton: the title `# X.Y.Z`; `Summary: <text>` on the line after the blank one below it, one line of at most 280 characters, which the Discord announcement posts and the GitHub Release body opens with (`python3 tools/check_changelog.py --body vX.Y.Z --repo jesdga95/basalt` writes that body); an intro paragraph; `## Highlights` with 3 to 6 bullets; any other sections; `## Upgrading` (never empty: "Nothing to change." when nothing does), which names every flag removed since the previous release; and `## Contributors` last, naming every pull request author since the previous release as `@login` (the owner included, bots aside). The entry's row below carries the same summary. `tools/check_changelog.py` checks the skeleton and the row in CI, and before a release is built also the Contributors and Upgrading against the history since the previous release tag.
 
+(Lapilli) These are Basalt's releases. What each release of Lapilli brings is in the [README](../../README.md); a V100 does not take
+everything listed here.
+
 | Release | Date | Summary |
 | --- | --- | --- |
 | [0.11.0](0.11.0.md) | 2026-12-23 | Mistral 5 Nano writes about 40% faster on one card, and two cards can now split every layer of Mistral 5 Nano and Qwen4. Ask Salty to change your config, or edit it yourself right in the web console. Muse Glimmer 1.5 also runs from 8-bit packs. |

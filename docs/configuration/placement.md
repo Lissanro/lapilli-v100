@@ -48,7 +48,8 @@ What it changes depends on the model:
   session reports timed windows. Flash-Next and Qwen4-35B-A3B do not; their own serve loop sets fixed costs for the expert
   dispatch.
 - Batch rounds (`src/program/serve/batch_round.cpp`): the fixed rules replace measured rounds, for the models that measure
-  rounds: DeepSeek V4.1 and Mistral 5.
+  rounds: DeepSeek V4.1 and Mistral 5. (Lapilli) On a V100, Flash-Next and Qwen4-35B-A3B with several slots also price their
+  draft rows from the windows' measured times; `--reproducible` goes back to every slot's whole window.
 - Flash-Next and Qwen4-35B-A3B only: adaptive swaps take their next phase at each round, the expert split plans with the link
   rate the driver reports instead of a probe, the prompt split's stage cut is not retuned, and the elastic KV plans from the
   free VRAM at startup.
