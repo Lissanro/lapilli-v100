@@ -3520,7 +3520,7 @@ async function envoyer(dit = null) {                 // dit: {texte, coupe}, wha
     if (fait === "arrete") {                       // stopped by hand: the message goes back to the input, unsent
       const k = c.messages.indexOf(message);
       if (k >= 0) c.messages.splice(k, 1);
-      $("saisie").value = [dit ? $("saisie").value : "", texte].filter((x) => x).join(" "); pieces = piecesAvant; dessinerPieces(); ajusterSaisie();
+      $("saisie").value = [dit ? $("saisie").value : "", message.texte].filter((x) => x).join(" "); pieces = piecesAvant; dessinerPieces(); ajusterSaisie();
       garderConvs(); dessinerFil();
       return;
     }

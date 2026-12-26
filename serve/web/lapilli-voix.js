@@ -47,7 +47,8 @@ const Voix = (() => {
   function repos() {                                 // the state when nobody speaks
     if (!s) return;
     const r = s.rep;
-    poser(!s.pret ? "prepare" : s.parole ? "entend" : r && r.debute && !r.finie ? "parle" : r ? "reflechit" : s.coupe ? "coupe" : s.tient ? "appuie" : "ecoute");
+    poser(!s.pret ? "prepare" : s.parole ? "entend" : r && r.debute && !r.finie ? "parle" : r || enAttente() ? "reflechit"
+      : s.coupe ? "coupe" : s.tient ? "appuie" : "ecoute");
   }
 
   // ------------------------------------------------------------------------------------------------------ the connection
@@ -366,26 +367,43 @@ const Voix = (() => {
   }
 
   // ------------------------------------------------------------------------------------------------------------- a turn
+  /** The message that waits for a summary of the conversation, when it was spoken; null otherwise. */
+  function enAttente() {
+    const m = compactage && compactage.c === convCourante() ? compactage.c.messages[compactage.c.messages.length - 1] : null;
+    return m && m.parle ? m : null;
+  }
   /** What was said becomes a message: a new one, or the rest of the last one when its answer was not listened to. */
   async function tour(texte) {
-    const moi = s, r = s.rep, c = convCourante(), coupe = r ? jusquOu(r) : s.coupee;
+    const moi = s, r = s.rep, c = convCourante(), fin = r ? {c: r.c, mots: jusquOu(r)} : s.coupee, coupe = fin && fin.c === c ? fin.mots : null;
     s.coupee = null;
     autre(false);
     dire("hush");
     s.voix.port.postMessage({ordre: "vider"});
     s.tenu = false; s.rep = null;
     poser("reflechit");
+    const attend = enAttente();
+    if (attend) {                                    // (v0.18) not sent yet: it goes on
+      attend.texte = `${attend.texte} ${texte}`;
+      c.modifie = Date.now();
+      garderConvs(); dessinerFil();
+      return;
+    }
     const i = r && c === r.c ? c.messages.indexOf(r.m) : -1;
     const avant = i > 0 && i === c.messages.length - 1 && r.entendu < REPRISE_S ? c.messages[i - 1] : null;
-    if (enCours) enCours.controleur.abort();
-    while (enCours || compactage) await new Promise((f) => moi.attente.push(f));      // looked at with each piece of the microphone
+    while (enCours || compactage) {                  // looked at with each piece of the microphone
+      if (enCours) enCours.controleur.abort();
+      await new Promise((f) => moi.attente.push(f));
+    }
     if (s !== moi) return;                           // closed meanwhile: what was said is not sent without its speaker
     if (avant && avant.parle) {
       const k = c.messages.indexOf(avant);
       c.messages.splice(k + 1);
       avant.texte = `${avant.texte} ${texte}`;
       demander(c);
-    } else envoyer({texte, coupe: coupe && interrompu(coupe)});
+    } else {
+      await envoyer({texte, coupe: coupe && interrompu(coupe)});
+      if (s === moi) repos();                        // (its summary stopped by hand: nothing was sent)
+    }
   }
 
   /** An answer cut off: the last words of it that were heard; null when it was heard to its end, or not at all. */
@@ -429,7 +447,7 @@ const Voix = (() => {
 
   function taire() {
     if (!s || !s.rep) return;
-    s.coupee = jusquOu(s.rep);                       // for the next message
+    s.coupee = {c: s.rep.c, mots: jusquOu(s.rep)};   // for the next message there
     dire("hush");
     s.voix.port.postMessage({ordre: "vider"});
     s.tenu = false; s.rep = null;
