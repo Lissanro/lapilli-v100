@@ -114,6 +114,17 @@ class CardLoans:
                 hasattr(r.engine, "unload") and r.loaded() and (s in self.active or getattr(r.engine, "asleep", False) is not True)
                 for r in self.replicas_for(s))]
 
+    def end_woken(self) -> bool:
+        """End the models the books say are parked in RAM and whose engine runs on its card, woken by an adapter (loaded_on), before
+        another program is told that the cards are free. Whether there was one."""
+        if self.cache is None:
+            return False
+        with self.park_lock:
+            woken = [s for s in self.cache.keys() if s.loaded() and getattr(s.engine, "asleep", False) is not True]
+            for svc in woken:
+                self._evict(svc, "another program takes the cards")
+        return bool(woken)
+
     def take(self, loan: Loan) -> bool:
         """End what is loaded on a loan's cards, and have them. False when one of the models cannot leave yet (its last request closes
         its books, its new settings are being applied): the caller asks again."""

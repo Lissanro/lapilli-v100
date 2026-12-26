@@ -725,6 +725,19 @@ class Parked(Beside):
         self.assertEqual(self.story()[:4], [("wake", "A"), ("evict", "A"), ("start", ME), ("image", "1")])
 
 
+    def test_one_that_an_adapter_woke_leaves_them_to_another_program(self):
+        """POST /sleep and POST /pause with unload say the cards are free: it had kept its own."""
+        for path, body, said in (("/sleep", {}, '"status": "asleep"'), ("/pause", {"unload": True}, '"unload": "unloaded"')):
+            with self.subTest(path=path):
+                self.park_a()
+                self.svcs["A"].lora_change(lambda engines: None)
+                self.assertIn("A", self.up())
+                status, text = self.post(path, body)
+                self.assertEqual((status, said in text), (200, True), text)
+                self.assertEqual([n for n in self.up() if not self.engines[n].asleep], [])
+                self.assertEqual(self.post("/wake", {})[0], 200)
+
+
 class ParkedOneAtATime(Parked):
     """The same with one model at a time: the image server is there after each image, and one model of two is parked."""
     NAMES = ("A", "B")

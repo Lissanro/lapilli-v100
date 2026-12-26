@@ -88,8 +88,8 @@ def leave_cards(router) -> str:
     """(v0.18) Another program takes the cards until POST /wake: once the chat models have left them, the image server and what the voice
     runs on a card do too. No image is being made: one under way holds its turn, and the router answered "busy". "unloaded" when one of them
     left, "busy" when one would not end (asked again, it is tried again), else "not loaded"."""
-    images, voice = getattr(router, "images", None), getattr(router, "voice", None)
-    leaving = []
+    images, voice, woken = (getattr(router, k, None) for k in ("images", "voice", "end_woken"))
+    leaving = [woken] if woken is not None else []       # and a parked model that an adapter woke
     if images is not None:
         leaving.append(images.release_gpu)
     if voice is not None:
