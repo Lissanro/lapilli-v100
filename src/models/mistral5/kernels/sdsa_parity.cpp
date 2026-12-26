@@ -832,7 +832,7 @@ void test_attend_h8_parity(cudaStream_t st) {
         }
         char msg[160];
         std::snprintf(msg, sizeof(msg), "sdsa_attend h8 vs h16-pad bit-exact & fp64 (fmt=%d max=%.2e rows=%.2e)", (int) fmt, max_abs, max_abs_r);
-        expect(exact_a && exact_r && max_abs < 5e-3 && max_abs_r < 5e-3, msg);
+        expect(v100::heads8_ok(exact_a && exact_r) && max_abs < 5e-3 && max_abs_r < 5e-3, msg);
         cudaFree(c.kv);
     }
     for (void* p : {(void*) dk, (void*) dv, (void*) dq8, (void*) dq16, (void*) d_all, (void*) d_qpos, (void*) d_sel,

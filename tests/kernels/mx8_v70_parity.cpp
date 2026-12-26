@@ -33,6 +33,7 @@ namespace mx = basalt::kernels::mx8_v70;
 namespace {
 
 int g_fail = 0;
+cudaStream_t g_stream = nullptr;   // native_quantize_q8_1 takes no default stream
 constexpr int kBlock = 132;
 
 void ck(cudaError_t e, const char* w) {
@@ -135,7 +136,8 @@ void shape(int rows, int K) {
     ck(cudaMemcpy(dx, x.data(), x.size() * 4, cudaMemcpyHostToDevice), "upload");
     const size_t xqb = (size_t) kMost * (size_t) (K / 32) * 36;
     uint8_t* xq = dalloc<uint8_t>(xqb);
-    k::native_quantize_q8_1(dx, xq, K, kMost, nullptr);
+    k::native_quantize_q8_1(dx, xq, K, kMost, g_stream);
+    ck(cudaStreamSynchronize(g_stream), "quantize");
     std::vector<uint8_t> hq(xqb);
     ck(cudaMemcpy(hq.data(), xq, xqb, cudaMemcpyDeviceToHost), "download");
     constexpr int kRef = 3;   // columns of the reference
@@ -282,7 +284,8 @@ void draft_head() {
         }
         for (float& v : x) v = 0.3f * n01(rng) + (t % 4 ? (float) (25.0 / square) * v : 0.0f);
         float* dx = up(x);
-        k::native_quantize_q8_1(dx, xq, K, 1, nullptr);
+        k::native_quantize_q8_1(dx, xq, K, 1, g_stream);
+        ck(cudaStreamSynchronize(g_stream), "quantize");
         mx::mmvq(w, xq, y, K, N, N, 1, nullptr);
         const std::vector<float> all = down(y, N);
         std::vector<int> list(kCap);
@@ -437,6 +440,7 @@ int main(int argc, char** argv) {
         std::printf("not a V100: skipped\n");
         return 77;
     }
+    ck(cudaStreamCreate(&g_stream), "stream");
     shape(8, 128);
     shape(24, 640);
     shape(3072, 1536);

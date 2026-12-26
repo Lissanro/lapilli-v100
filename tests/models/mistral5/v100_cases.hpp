@@ -62,4 +62,8 @@ inline std::vector<float> queries_as_read(std::vector<float> q) {
 inline bool rows_ok(double from_fp64, double from_chunks) { return from_fp64 < 2e-2 && from_chunks < 5e-3; }
 inline bool stress_ok(double rows_rel, double chunks_rel) { return std::max(rows_rel, chunks_rel) < 3e-2; }
 
+/// Whether 8 heads give the bits of 16: asked of the other cards alone. They are the tensor mode's, which a V100 does not run, and its products
+/// are FP32 sums that the compiler fuses in each kernel as it finds best: there FP64 judges the two.
+inline bool heads8_ok(bool same_bits) { return basalt::volta::card() || same_bits; }
+
 }  // namespace basalt::models::mistral5::v100

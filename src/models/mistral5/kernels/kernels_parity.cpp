@@ -297,10 +297,11 @@ void test_gdp() {
     gdp_gate_norm(d_out, d_g, ld, d_gw, 1e-5f, R, s, d_y, d_gq, GdpCodes::Q8_1, nullptr);
     cudaStream_t qs;
     cudaStreamCreate(&qs);
-    basalt::kernels::native_quantize_q8_1(d_y, d_gqr, H * kGdpV, R, qs);
+    // (Lapilli) the quantizer built as this kernel is: native_quantize_q8_1 has fast math, whose division rounds a few values the other way
+    basalt::kernels::quantize_q8_1_rows(d_y, R, H * kGdpV, d_gqr, qs);
     cudaStreamSynchronize(qs);
     cudaStreamDestroy(qs);
-    expect(host(d_gq, gq) == host(d_gqr, gq), "gdp_gate_norm: q8_1 codes are native_quantize_q8_1's bits");
+    expect(host(d_gq, gq) == host(d_gqr, gq), "gdp_gate_norm: q8_1 codes are quantize_q8_1_rows' bits");
     namespace mx = basalt::prefill::mxfp8;
     const int width = H * kGdpV;
     const size_t nb = mx::act_bytes(R, width);
@@ -717,8 +718,9 @@ void test_vision(bool f16) {   // (Lapilli) with `f16`, a V100's rows
     double herr = 0;
     for (int r = 0; r < 3; ++r)
         for (int i = 0; i < 40; ++i) {
-            const double g = gu[r * 80 + i], ref = g * sig(g) * gu[r * 80 + 40 + i];
-            herr = std::max(herr, std::fabs(val(hh[r * 40 + i]) / gate - ref) / (std::fabs(ref) + 1e-2));
+            const double g = gu[r * 80 + i], ref = g * sig(g) * gu[r * 80 + 40 + i], got = val(hh[r * 40 + i]) / gate;
+            if (f16 && got == 0 && std::fabs(ref) * gate < 0x1p-14) continue;   // f16_row: a zero below fp16's normal numbers
+            herr = std::max(herr, std::fabs(got - ref) / (std::fabs(ref) + 1e-2));
         }
     expect(herr < 8e-3, name("v_swiglu").c_str());
     if (f16) {
