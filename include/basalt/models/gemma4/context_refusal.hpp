@@ -16,4 +16,10 @@ inline std::string context_refusal(int64_t context, uint64_t need, uint64_t rese
            " MiB available; lower --max-context" + (kv == KvType::F8 ? "" : " or use --kv fp8");
 }
 
+/// (Lapilli, V100) What the start of a card without virtual memory management can give up (model.cpp whole_slots_refusal): there each slot
+/// holds its whole context, so fewer slots are a way out too.
+inline std::string whole_slots_advice(KvType kv) {
+    return std::string("a smaller --max-context") + (kv == KvType::F8 ? "" : ", --kv fp8") + " or a lower --max-running";
+}
+
 }  // namespace basalt::models::gemma4

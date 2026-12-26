@@ -204,7 +204,7 @@ std::string whole_slots_refusal(const Geometry& g, int64_t n_ff_pad, bool mlp_nv
     return "--max-context " + std::to_string(want) + " with " + std::to_string(n_sess) + " slot" + (n_sess == 1 ? "" : "s") +
            " needs " + std::to_string((at(want) + beside) >> 20) + " MiB beside the weights (each slot holds its whole context: no " +
            "virtual memory management on this card), " + std::to_string(free_b >> 20) + " MiB are free: at most about " +
-           std::to_string(fits) + " positions fit (a smaller --max-context, --kv fp8 or a lower --max-running)";
+           std::to_string(fits) + " positions fit (" + whole_slots_advice(kv) + ")";
 }
 
 }  // namespace

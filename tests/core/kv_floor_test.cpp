@@ -140,6 +140,9 @@ int main() {
         check(context_refusal(8192, 4080 * kMiB, 2560 * kMiB, 2523 * kMiB, KvType::F16) ==
                   "--max-context 8192 needs 4080 MiB (2560 MiB of it VRAM reserve), 2523 MiB available; lower --max-context or use --kv fp8",
               "fp16: the reserve is named and fp8 is suggested");
+        // (Lapilli, V100) the refusal of a card whose slots hold their whole context: its way out follows --kv too
+        check(whole_slots_advice(KvType::F8) == "a smaller --max-context or a lower --max-running", "whole slots, fp8: no fp8");
+        check(whole_slots_advice(KvType::F16) == "a smaller --max-context, --kv fp8 or a lower --max-running", "whole slots, fp16: fp8 too");
     }
     if (fails == 0) std::printf("kv_floor_test: ok\n");
     return fails == 0 ? 0 : 1;
