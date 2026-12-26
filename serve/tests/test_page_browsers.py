@@ -58,5 +58,19 @@ class APhoneHeldSideways(unittest.TestCase):
         self.assertFalse(cover and "safe-area-inset-left" not in styles)
 
 
+@unittest.skipUnless(NODE, "node runs the page")
+class AMicrophoneThatDoesNotStart(unittest.TestCase):
+    def test_what_each_browser_says_of_it_has_its_sentence(self):
+        """Firefox says AbortError, "Starting audioinput failed", where the others say NotReadableError: the page showed those words."""
+        got = play("""
+          const says = (name) => run(`Voix.refusMicro({name: "${name}", message: "the browser's own words"})`);
+          return {firefox: says("AbortError"), others: says("NotReadableError"), refused: says("NotAllowedError"), none: says("NotFoundError")};
+        """, scripts=("lapilli-voix.js",))
+        self.assertEqual(got, {"firefox": "The microphone did not start: another program may be using it.",
+                               "others": "Another program is using the microphone.",
+                               "refused": "The browser refused the microphone: allow it for this page, beside its address.",
+                               "none": "No microphone was found on this device.", "broken": []})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -81,6 +81,7 @@ const Voix = (() => {
       return tr("The browser refused the microphone: allow it for this page, beside its address.", "Le navigateur a refusé le micro\u00a0: autorise-le pour cette page, à côté de son adresse.");
     if (e.name === "NotFoundError" || e.name === "OverconstrainedError") return tr("No microphone was found on this device.", "Aucun micro n'a été trouvé sur cet appareil.");
     if (e.name === "NotReadableError") return tr("Another program is using the microphone.", "Un autre programme se sert du micro.");
+    if (e.name === "AbortError") return tr("The microphone did not start: another program may be using it.", "Le micro n'a pas démarré\u00a0: un autre programme s'en sert peut-être.");      // Firefox
     return String(e.message || e);
   }
 
