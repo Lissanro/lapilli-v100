@@ -517,6 +517,7 @@ public:
     void prompt_command(const std::string& line);
     std::atomic<bool> stop_req{};
     std::atomic<bool> stdin_lost{};
+    std::atomic<bool> ram_stop{};   ///< (Lapilli) ram_stop_reason is set: this request stops, whether the RAM comes back or not
     std::thread reader_{};
     std::atomic<bool> reader_stop_{};
     std::mutex in_mu{};
@@ -773,6 +774,11 @@ public:
     std::vector<int64_t> cur{};
     int next_line_within(std::string& out, int ms);
     bool halted();
+    /// (Lapilli) This request stops for the RAM, for the reason `why`; the caller holds ram_stop_mu.
+    void stop_for_ram(std::string why) {
+        ram_stop_reason = std::move(why);
+        ram_stop.store(true);
+    }
     bool ram_stopped() {
         std::lock_guard<std::mutex> lock(ram_stop_mu);
         return !ram_stop_reason.empty();

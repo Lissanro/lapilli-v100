@@ -12,6 +12,7 @@ Flow Request::parse() {
     {
         std::lock_guard<std::mutex> lock(runtime_.ram_stop_mu);
         runtime_.ram_stop_reason.clear();
+        runtime_.ram_stop.store(false);
     }
     runtime_.err.clear();
     if (!parse_begin()) { std::printf("ERR %s\n", runtime_.err.c_str()); return Flow::error; }   // (batch windows swap the draft K/V)

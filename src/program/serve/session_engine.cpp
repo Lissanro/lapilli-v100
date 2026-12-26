@@ -179,15 +179,21 @@ void SessionRuntime::print_info() {
     std::printf("INFO vmm=%d\n", basalt::core::vmm::supported() ? 1 : 0);
 }
 
+/// (Lapilli) Whether a stop, or RAM critical now, holds the slots' windows back. Asking it stops no request, as halted() does.
+static bool windows_held(const Runtime& r) {
+    return r.stop_req.load() || r.stdin_lost.load() ||
+           basalt::platform::ram_guard_level() == basalt::platform::RamLevel::Critical;
+}
+
 bool SessionRuntime::prompt_window_ready() {
-    if (halted() || !batch_on()) return false;
+    if (windows_held(*this) || !batch_on()) return false;
     std::lock_guard<std::mutex> lk(in_mu);
     return prompt_window_queue(in_lines, bs, [this](const std::string& l) { batch_stop(l); }, [this](int b) { return stopped(b); });
 }
 
 /// A window during a prompt read, beside a chunk or between two (prompt_read_queue).
 bool SessionRuntime::read_window_ready() {
-    if (halted() || !batch_on()) return false;
+    if (windows_held(*this) || !batch_on()) return false;
     std::lock_guard<std::mutex> lk(in_mu);
     return prompt_read_queue(in_lines, bs, [this](const std::string& l) { batch_stop(l); }, [this](int b) { return stopped(b); });
 }

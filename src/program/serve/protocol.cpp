@@ -264,8 +264,11 @@ int Runtime::next_line_within(std::string& out, int ms) {
     return 1;
 }
 
+// (Lapilli) A stop for the RAM holds until the next request (parse). A model ends a stopped read without an error, and its
+// caller asks again once the card is done, up to seconds later: with the RAM back by then, the tokens left out passed for
+// read, and the conversation was kept with them.
 bool Runtime::halted() {
-    if (stop_req.load() || stdin_lost.load()) return true;
+    if (stop_req.load() || stdin_lost.load() || ram_stop.load()) return true;
     if (basalt::platform::ram_guard_level() != basalt::platform::RamLevel::Critical) return false;
     std::lock_guard<std::mutex> lock(ram_stop_mu);
     if (!ram_stop_reason.empty()) return true;
@@ -274,7 +277,7 @@ bool Runtime::halted() {
     basalt::platform::MemoryStalls stalls;
     if (basalt::platform::ram_guard_level(&avail, &floor, &stalls, &cgroup, &commit) != basalt::platform::RamLevel::Critical) return false;
     if (commit) {
-        ram_stop_reason = basalt::platform::commit_exhausted_message(": request stopped");
+        stop_for_ram(basalt::platform::commit_exhausted_message(": request stopped"));
         return true;
     }
     const basalt::platform::ProcessMemory pm = basalt::platform::process_memory();
@@ -288,8 +291,8 @@ bool Runtime::halted() {
     const uint64_t own = std::max(priv_grew, rss_grew) + (cache > ready_file_cache ? cache - ready_file_cache : 0);
     const uint64_t ready_base = cgroup ? ready_cgroup_avail : ready_avail;
     const uint64_t drop = ready_base > avail ? ready_base - avail : 0;
-    ram_stop_reason = basalt::platform::ram_stop_message(avail, floor, basalt::platform::ram_hard_floor(floor),
-                                                         stalls, drop > own ? drop - own : 0, own);
+    stop_for_ram(basalt::platform::ram_stop_message(avail, floor, basalt::platform::ram_hard_floor(floor),
+                                                    stalls, drop > own ? drop - own : 0, own));
     return true;
 }
 
@@ -520,6 +523,7 @@ int Runtime::init_protocol() {
     {
         std::lock_guard<std::mutex> lock(ram_stop_mu);
         ram_stop_reason.clear();
+        ram_stop.store(false);
     }
 
     after_input_start();
