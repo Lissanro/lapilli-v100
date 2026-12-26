@@ -173,7 +173,7 @@ class Mix(Beside):
         with self.router.cv:
             if not self.began:                          # the image whose card was had before the pause goes on
                 self.began = len(self.events)
-                had = any(loan.held for loan in self.router.loans) or self.MAX == 1 and not self.router.loans   # it had its turn
+                had = any(loan.held for loan in self.router.loans)
                 self.under_way = [j.id.split("-")[1] for j in self.jobs if had and not j.done.is_set()][:1]
         self.given = said in ("unloaded", "not loaded")
         self.had = self.given or said is None
@@ -199,7 +199,7 @@ class Mix(Beside):
             if self.router.swap is None and self.router._unloading is None:
                 parked = [r.engine.name for r in self.router.cache.keys()] if self.router.cache else []
                 runs, books = {n.rstrip("'") for n, e in self.engines.items() if e.up and n not in parked}, {s.model for s in self.router.active}
-                if self.MAX == 1:                       # a job in its turn ends the engine and leaves the books as they are, as always
+                if not self.router.multi:               # a router of one model keeps it in its books
                     books &= runs
                 self.assertEqual(runs, books)
             if self.router.paused and self.began:
@@ -246,8 +246,15 @@ class MixWithSlots(Mix):
 
 
 class MixOneAtATime(Mix):
-    """One model at a time, two of them on engines of slots: some jobs run in a turn, the others borrow every card."""
+    """One model at a time, two of them on engines of slots."""
     SLOTS = {"A": 2, "C": 1}
+    MAX = 1
+
+
+class MixOneModel(Mix):
+    """A server started with no option: one model, one answer at a time."""
+    NAMES = ("A",)
+    CARDS = {"A": [0]}
     MAX = 1
 
 

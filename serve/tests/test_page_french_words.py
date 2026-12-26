@@ -101,7 +101,7 @@ class FrenchPageWords(unittest.TestCase):
         self.assertSaidByOneForm(str(e.exception), "working for the Images tab")
 
     def test_an_image_asked_for_while_the_server_starts(self):
-        # (v0.18) the Images tab is there before the models are checked: Images.lent_at_once asks the router for the one shown
+        # (v0.18) the Images tab is there before the models are checked: a job asks the router for the one shown (on_lent_cards)
         registry = types.SimpleNamespace(done=False, status=lambda: {"checked": 0, "total": 1})
         router = R.Router([], shared=types.SimpleNamespace(), registry=registry)
         with self.assertRaises(R.ServerStarting) as e:

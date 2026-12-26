@@ -1,72 +1,38 @@
-"""(Lapilli) The Images tab and the chat models' cards. With one model loaded at a time (the default, even with several registered) a job
-runs as it always did (Images._run_in_turn): it takes the shown model's turn and its fifo, and ends its engine. (v0.18) With several
-loaded at once (--max-loaded-models), it borrows its own card from the router, and that one only (serve/images_cards.py, on_lent_cards;
-serve/router_loans.py): the other models go on serving and loading. With one at a time on an engine of several slots, it borrows every
-card: the answers hold no fifo, and only the router knows when they have ended."""
+"""(Lapilli) The Images tab and the chat models' cards. (v0.18) A job borrows its cards from the router (serve/images_cards.py,
+on_lent_cards; serve/router_loans.py): every card with one model loaded at a time (the default, even with several registered); with
+several loaded at once (--max-loaded-models) its own card, and that one only: the other models go on serving and loading."""
 from __future__ import annotations
 
 import threading
 import time
 import types
 import unittest
-from unittest import mock
 
-from serve import images as I
 from serve.engine.errors import EngineDied, GpuBusy, ServerPaused
 from serve.router import Router
 from serve.service import Service
 from serve.tests.images_beside import CARD_MIB, ENGINE_MIB, ME, Beside, SlotEngine
-from serve.tests.test_co_resident import CardEngine, CoResident
+from serve.tests.test_co_resident import CardEngine
 
 PAUSED = "the server is paused; POST /wake to serve requests again"
 
 
-class ImageJob:
-    """One job of the Images tab, run as the tab's worker runs it, sd-server faked (never started): the job, and what the
-    engines and the router's books were while it generated."""
-
-    def image(self, card):
-        seen = {}
-        im = I.Images.__new__(I.Images)                 # no __init__: no worker thread, no installer
-        im.router, im.proc = self.router, None
-        im.cfg = I.ImagesConfig(server="sd-server", models="models", card=card)
-        im._alive = lambda: True                        # sd-server already up on its card
-
-        def generate(job):
-            seen["engines"] = {n: self.engines[n].alive() for n in self.NAMES}
-            seen["books"] = self.loaded()
-        im._generate = generate
-        job = I.Job(id="1", params={})
-        with mock.patch.object(I, "on_lent_cards", side_effect=AssertionError("the router lends its cards")):
-            im._run(job)
-        return job, seen
-
-    def fresh(self, *names):
-        """`names` loaded, in that order (the last one shown), no request running, the events cleared."""
-        for name in names:
-            self.assertEqual(self.chat(name)[0], 200)
-        self.wait_until(self.idle)
-        self.assertEqual(self.loaded(), list(names))
-        del self.events[:]
-
-
-class OneAtATimeSeveralRegistered(ImageJob, CoResident):
-    """--max-loaded-models 1 (the default) with several models registered: the path of before, line for line."""
+class OneAtATimeSeveralRegistered(Beside):
+    """--max-loaded-models 1 (the default) with several models registered: the one that runs leaves the cards, whatever its own."""
     NAMES = ("A", "B")
     CARDS = {"A": [0], "B": [1]}
     MAX = 1
 
-    def test_the_job_runs_as_before(self):
+    def test_the_model_that_runs_leaves_the_cards(self):
         self.assertEqual((self.router.multi, self.router.max_loaded), (True, 1))
-        self.fresh("B")                                 # B on card 1, the shown model
-        job, seen = self.image(0)
-        self.assertEqual(seen["engines"], {"A": False, "B": False})   # the shown model ends, whatever its card
-        self.assertEqual(seen["books"], ["B"])          # its books as before
-        self.assertEqual(self.order(), [("end", "B")])
-        self.assertIn("[server] chat model unloaded: the cards make images", self.out.getvalue())
-        self.assertNotEqual(job.state, "failed")
+        self.fresh("B")
+        job = self.making()
+        self.assertEqual((self.up(), self.loaded(), self.router.shown().model), ([], [], "B"))
+        self.assertIn("[server] B unloaded: card 0 makes images", self.out.getvalue())
+        self.tab.free.set()
+        self.made(job)
         self.assertEqual(self.chat("B")[0], 200)        # its next request loads it again
-        self.assertEqual(self.order(), [("end", "B"), ("start", "B")])
+        self.assertEqual(self.story(), [("end", "B"), ("start", ME), ("image", "1"), ("end", ME), ("start", "B")])
 
 
 class OneAtATimeNoneLoaded(Beside):
@@ -101,24 +67,128 @@ class OneAtATimeNoneLoaded(Beside):
         self.assertEqual((replies["A"][0], self.story()), (200, [("start", ME), ("image", "1"), ("end", ME), ("start", "A")]))
 
 
-class OneModel(ImageJob, CoResident):
-    """A router of one model: the job takes its turn and its fifo and ends its engine, whatever its card, as before."""
+class OneModel(Beside):
+    """A router of one model: its engine leaves the cards, whatever its own, and it stays in the books."""
     NAMES = ("A",)
     CARDS = {"A": [1]}
     MAX = 1
 
-    def test_one_model_leaves_the_cards_as_before(self):
+    def test_the_model_leaves_the_cards(self):
         self.assertFalse(self.router.multi)
-        job, seen = self.image(0)                       # not loaded: nothing ends, nothing loads
-        self.assertEqual((seen["engines"], self.order()), ({"A": False}, []))
+        self.made(self.image())                         # not loaded: nothing ends, nothing loads
+        self.assertEqual(self.story(), [("start", ME), ("image", "1")])
         self.fresh("A")
-        job, seen = self.image(0)
-        self.assertEqual(seen["engines"], {"A": False})
-        self.assertEqual(seen["books"], ["A"])          # a router of one model keeps it in its books, as before
-        self.assertEqual(self.order(), [("end", "A")])
-        self.assertIn("[server] chat model unloaded: the cards make images", self.out.getvalue())
+        job = self.making()
+        self.assertEqual((self.up(), self.loaded()), ([], ["A"]))
+        self.assertEqual(self.router.unload(self.svcs["A"]), "not loaded")
+        self.tab.free.set()
+        self.made(job)
         self.assertEqual(self.chat("A")[0], 200)
-        self.assertEqual(self.order(), [("end", "A"), ("start", "A")])
+        self.assertEqual(self.story(), [("end", "A"), ("start", ME), ("image", "2"), ("end", ME), ("start", "A")])
+
+
+class InLine(Beside):
+    """(v0.18) Questions and jobs go in the order they came, on a server started with no option: one model, one answer at a time. A job in
+    line passed a question that came during the job before it, and ended the model that was loaded for this question; and it waited for
+    ever while questions followed each other."""
+    NAMES = ("A",)
+    CARDS = {"A": [0]}
+    MAX, SLOTS = 1, 0
+
+    def setUp(self):
+        super().setUp()
+        self.engines["A"].slots = self.SLOTS
+
+    def asked(self, n):
+        """`n` questions and jobs have the cards or wait for them, but for the jobs behind another one."""
+        self.wait_until(lambda: self.router.running + len(self.queued()) == n)
+        time.sleep(0.1)
+
+    def told(self):
+        return self.order(("start", "image", "done", "end"))
+
+    def test_a_question_goes_before_the_jobs_not_begun(self):
+        self.fresh("A")
+        jobs, replies = [self.making()], {}
+        jobs += [self.image(), self.image()]
+        question = self.chat_later("A", replies)
+        self.asked(2)
+        self.engines["A"].hold_start = True             # its model takes a moment to load: the next job comes meanwhile
+        self.tab.free.set()
+        self.wait_until(lambda: ("start", "A") in self.events)
+        self.asked(2)
+        self.engines["A"].gate.set()
+        question.join(10)
+        for job in jobs:
+            self.made(job)
+        self.assertEqual(replies["A"][0], 200)
+        self.assertEqual(self.told(), [("end", "A"), ("start", ME), ("image", "1"), ("end", ME), ("start", "A"), ("done", "A"),
+                                       ("end", "A"), ("start", ME), ("image", "2"), ("image", "3")])
+
+    def test_a_job_waits_for_the_questions_before_it_only(self):
+        self.fresh("A")
+        replies = {}
+        questions = [self.answering("A", replies, key="before")]
+        job = self.image()
+        self.asked(2)
+        questions += [self.chat_later("A", replies, key=k) for k in ("after", "after too")]
+        self.asked(4)
+        time.sleep(0.6)
+        self.engines["A"].release.set()
+        for t in questions:
+            t.join(10)
+        self.made(job)
+        self.assertEqual([r[0] for r in replies.values()], [200] * 3)
+        self.assertEqual(self.told(), [("done", "A"), ("end", "A"), ("start", ME), ("image", "1"), ("end", ME), ("start", "A"),
+                                       ("done", "A"), ("done", "A")])
+
+    def test_a_job_cancelled_while_it_waits(self):
+        self.fresh("A")
+        replies = {}
+        questions = [self.answering("A", replies, key="before")]
+        job, last = self.image(), self.image()
+        self.asked(2)
+        questions.append(self.chat_later("A", replies, key="between"))
+        self.asked(3)
+        self.tab.cancel(job.id)
+        self.assertTrue(job.done.wait(10))
+        self.assertEqual((job.state, job.error), ("cancelled", "cancelled while waiting for the cards"))
+        self.engines["A"].release.set()
+        for t in questions:
+            t.join(10)
+        self.made(last)
+        self.assertEqual([r[0] for r in replies.values()], [200] * 2)
+        self.assertEqual(self.told(), [("done", "A"), ("done", "A"), ("end", "A"), ("start", ME), ("image", "2")])
+
+    def test_a_pause_while_a_question_and_a_job_wait(self):
+        self.fresh("A")
+        jobs, replies = [self.making(), self.image()], {}
+        question = self.chat_later("A", replies)
+        self.asked(2)
+        self.assertEqual(self.router.pause(unload=True), "busy")    # an image is being made, and the question was asked before
+        self.tab.free.set()
+        question.join(10)
+        self.made(jobs[0])
+        self.made(jobs[1], "failed", PAUSED)
+        self.assertEqual(replies["A"][0], 200)
+        self.wait_until(self.idle)
+        self.assertEqual(self.router.pause(unload=True), "unloaded")
+        self.assertEqual((self.told(), self.up(), self.tab.up), ([("end", "A"), ("start", ME), ("image", "1"), ("end", ME), ("start", "A"),
+                                                                 ("done", "A"), ("end", "A")], [], False))
+
+
+class InLineOfSlots(InLine):
+    SLOTS = 2
+
+
+class InLineSeveralRegistered(InLine):
+    """--max-loaded-models 1 (the default) with several models registered."""
+    NAMES = ("A", "B")
+    CARDS = {"A": [0], "B": [1]}
+
+
+class InLineSeveralLoaded(InLineSeveralRegistered):
+    MAX = 2
 
 
 class OneModelOfSlots(Beside):
@@ -159,10 +229,10 @@ class OneModelOfSlots(Beside):
         engine.held, engine.hold_start = {1, 2}, True
         writing = [self.chat_later("A", replies, key="first")]
         self.wait_until(lambda: ("start", "A") in self.events)
+        writing.append(self.chat_later("A", replies, key="second"))
+        self.wait_until(lambda: self.router.running + len(self.queued()) == 2)
         job = self.image()
         self.wait_until(lambda: job.state == "waiting")
-        writing.append(self.chat_later("A", replies, key="second"))
-        self.wait_until(lambda: self.router.running + len(self.queued()) == 3)
         engine.gate.set()
         self.wait_until(lambda: engine.generating == 2)
         engine.held.discard(1)

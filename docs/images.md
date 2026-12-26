@@ -6,11 +6,11 @@ seconds, with their sound for LTX-2.3. Behind it, the Lapilli server runs [stabl
 
 <p align="center"><img src="img/lapilli-images.png" alt="The Images tab: a picture made by Qwen Image 2.1 Turbo from a prompt" width="390">&nbsp;&nbsp;<img src="img/lapilli-video.png" alt="The Images tab with LTX-2.3 Video: a video with its sound, ready to play" width="462"></p>
 
-The cards hold one engine at a time. A picture or a video takes the chat model's turn, like a chat request: once the
-answers being written have ended, the server unloads the chat model and starts `sd-server` on one card. The next chat
-message waits for the job to end, then the server stops `sd-server` and loads the chat model again, or wakes it when it
-was [parked in RAM](configuration/models.md#parking-models-in-ram). `sd-server` listens on `127.0.0.1` only, behind the
-Lapilli server.
+The cards hold one engine at a time. A picture or a video waits for its turn, like a chat message: once the answers to the
+messages that came before it have ended, the server unloads the chat model and starts `sd-server` on one card. A message
+that comes meanwhile waits for this job to end, and is answered before the next one begins: the server stops `sd-server` and
+loads the chat model again, or wakes it when it was [parked in RAM](configuration/models.md#parking-models-in-ram).
+`sd-server` listens on `127.0.0.1` only, behind the Lapilli server.
 
 With several models loaded at once ([`--max-loaded-models`](configuration/models.md#several-models-loaded-at-once) 2 or more), a job
 takes only the card `sd-server` runs on (`--images-card`). The models on that card finish the answers they are writing, then leave it;

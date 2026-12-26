@@ -3,12 +3,11 @@ server as a second engine on the same cards.
 
 sd-server (leejet/stable-diffusion.cpp, MIT) is used as it is published: this module starts it on 127.0.0.1 only (behind this
 server, on its port), on one card, without peer access between the cards, and talks to its native job API
-(/sdcpp/v1/img_gen, /sdcpp/v1/jobs/{id}, .../cancel). The cards hold one engine at a time: an image job takes the shown
-model's turn and its fifo, like a chat request, unloads the chat engine and starts sd-server; it keeps the fifo until it ends.
-A chat request that comes next waits for it, then Service.ensure_loaded calls release_gpu (this module's stop) before it
-loads the chat engine again. (v0.18) With several chat models loaded at once (--max-loaded-models), a job takes its own card
-only, and the models of the other cards go on serving; an engine of several slots, whose answers hold no fifo, ends them first
-(serve/images_cards.py, on_lent_cards).
+(/sdcpp/v1/img_gen, /sdcpp/v1/jobs/{id}, .../cancel). The cards hold one engine at a time: an image job borrows them from the
+router (serve/images_cards.py, on_lent_cards): the chat engine ends the answers asked for before, then leaves, and sd-server
+starts. A chat request that comes next waits for this job, and goes before the jobs behind it: Service.ensure_loaded calls
+release_gpu (this module's stop) before it loads the chat engine again. (v0.18) With several chat models loaded at once
+(--max-loaded-models), a job takes its own card only, and the models of the other cards go on serving.
 
 Jobs are this server's own (ids, states, progress, the newest preview, the images): the page polls them; the OpenAI route
 (POST /v1/images/generations) waits for its job. Requests are checked here: a model of this list, a size in multiples of 32
@@ -33,7 +32,7 @@ from pathlib import Path
 
 from serve.engine import lifeline
 from serve.engine.errors import GpuBusy, QueueFull, QueueTimeout, ServerPaused, ServerStarting
-from serve.images_cards import lent_at_once, on_lent_cards
+from serve.images_cards import on_lent_cards
 from serve.images_install import Installer, ffmpeg_path, sd_cli_next_to
 
 # The models the page and the API can ask for, in the order the page shows them. Each one: sd-server's recipe,
@@ -537,9 +536,7 @@ class Images:
                 self.stop()
 
     def _run(self, job: Job) -> None:
-        """(Lapilli, v0.18) The shown model's turn and its fifo, or, where they do not say who uses the cards, a loan of the router."""
-        if lent_at_once(self.router) or self._run_in_turn(job):
-            on_lent_cards(self, job)
+        on_lent_cards(self, job)
 
     def _run_in_turn(self, job: Job) -> bool | None:
         """One chat model at a time, one answer at a time. True, and nothing done, for an engine of slots (--max-running)."""

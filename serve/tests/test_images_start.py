@@ -62,19 +62,21 @@ class Start(unittest.TestCase):
                 self.assertEqual(self.events, [("start", "A")])
 
     def test_the_load_of_the_start_waits_for_an_image_under_way(self):
-        """Asked between the checks and that load, with --max-loaded-models 2: the image has the card first."""
-        self.start(max_loaded=2)
-        self.tab.free.clear()
-        self.checked()
-        job = self.image()
-        self.until(lambda: job.state == "generating")
-        self.svc.start_load()
-        time.sleep(0.3)
-        self.assertEqual((self.svc.boot_error, self.svc.loading, self.tab.up), (None, True, True))
-        self.tab.free.set()
-        self.until(lambda: not self.svc.loading)
-        self.assertEqual((job.state, self.svc.boot_error, self.engine.alive()), ("completed", None, True))
-        self.assertEqual(self.events, [("start", ME), ("image", "1"), ("end", ME), ("start", "A")])
+        """Asked between the checks and that load: the image has the card first."""
+        for max_loaded in (1, 2):
+            with self.subTest(max_loaded=max_loaded):
+                self.start(max_loaded)
+                self.tab.free.clear()
+                self.checked()
+                job = self.image()
+                self.until(lambda: job.state == "generating")
+                self.svc.start_load()
+                time.sleep(0.3)
+                self.assertEqual((self.svc.boot_error, self.svc.loading, self.tab.up), (None, True, True))
+                self.tab.free.set()
+                self.until(lambda: not self.svc.loading)
+                self.assertEqual((job.state, self.svc.boot_error, self.engine.alive()), ("completed", None, True))
+                self.assertEqual(self.events, [("start", ME), ("image", "1"), ("end", ME), ("start", "A")])
 
 
 if __name__ == "__main__":

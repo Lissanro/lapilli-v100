@@ -128,8 +128,8 @@ Clients wait through a swap; they do not get a 503 for it. A streamed response s
 ## Queue limits
 
 Requests that wait for their model's turn queue without a limit by default: for a swap, for a model that must finish first,
-or for a free slot of a model that already runs its `max-running` requests (one, by default). With either limit set, all three
-waits are in one queue, first come first served:
+(Lapilli) for a job of [the Images tab](../images.md), or for a free slot of a model that already runs its `max-running` requests
+(one, by default). With either limit set, all these waits are in one queue, first come first served:
 
 - `max-queue` (server section or command line) is the most requests waiting. One more is answered at once with a `429` and
   `Retry-After`.

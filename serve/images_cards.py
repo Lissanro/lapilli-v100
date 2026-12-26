@@ -11,24 +11,13 @@ import time
 from serve.engine.errors import GpuBusy
 
 
-def lent_at_once(router) -> bool:
-    """(v0.18) Whether a job borrows its cards from the router at once, instead of taking the shown model's turn: several models may be
-    loaded together; none is, and that turn would load the first one only to end it; or the model runs on several engines (a pool), of
-    which its turn holds one. ServerStarting before the start has checked a model (Router.front): the checks read the cards' free memory,
-    and the load that follows them takes no turn of the router."""
-    router.shown()
-    if getattr(router, "max_loaded", 1) > 1:
-        return True
-    loaded = router.loaded_models()
-    return not loaded or len(router.replicas_for(loaded[-1])) > 1
-
-
 def on_lent_cards(images, job) -> None:
-    """(v0.18) An image job that borrows its cards from the router (serve/router_loans.py, Images._run). With several chat models loaded at
-    once, the image server's card, and only that one: the models there finish what they write and leave it, the others go on serving and
-    loading. With one at a time, every card: its engine ends the answers of all its slots, then leaves. A request for a model of these
-    cards waits for the job."""
+    """(v0.18) An image job borrows its cards from the router (serve/router_loans.py). First come, first served: the requests for a model of
+    these cards that came before it go first, with their answers; those that come after wait for this job, and go before the next one. So
+    neither waits for ever, and a model loaded for a request is not ended before its answer. With several chat models loaded at once, the
+    image server's card, and only that one: the others go on serving and loading. With one at a time, every card."""
     router, card = images.router, images.cfg.card
+    router.shown()                                       # ServerStarting before the start has checked a model: the checks read the cards' memory
     job.state = "waiting"                                # for its cards: a chat request or a load may hold them
     loan = router.lend({card} if router.max_loaded > 1 else None)
     try:
@@ -86,7 +75,7 @@ def give_cards(router, s) -> None:
 
 def leave_cards(router) -> str:
     """(v0.18) Another program takes the cards until POST /wake: once the chat models have left them, the image server and what the voice
-    runs on a card do too. No image is being made: one under way holds its turn, and the router answered "busy". "unloaded" when one of them
+    runs on a card do too. No image is being made: one under way has its cards, and the router answered "busy". "unloaded" when one of them
     left, "busy" when one would not end (asked again, it is tried again), else "not loaded"."""
     images, voice, woken = (getattr(router, k, None) for k in ("images", "voice", "end_woken"))
     leaving = [woken] if woken is not None else []       # and a parked model that an adapter woke
