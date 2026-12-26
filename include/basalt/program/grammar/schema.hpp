@@ -29,7 +29,7 @@ std::string json_schema_to_gbnf(const std::string& schema_json, std::string& err
 
 struct ToolGrammarOptions {
     size_t max_permute = 6;          ///< required parameters, and required keys of a JSON object, are permuted up to this
-                                     ///< many; more keep the declared order
+                                     ///< many (four in an object closed to undeclared keys); more keep the declared order
     bool multiple_calls = true;      ///< more than one call
     bool include_head = false;       ///< require call_head NAME call_join_end before the first call (eager forced choice)
     std::string answer_schema;       ///< a JSON schema: the root also takes one JSON value of it instead of calls

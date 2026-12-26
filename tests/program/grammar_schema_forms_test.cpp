@@ -470,7 +470,7 @@ void test_unordered_nested_objects() {
 void test_required_key_order() {
     const ToolForm saved = tool_form();
     std::string err;
-    auto schema = [](int n) {   // n required strings a, b, ... and an optional integer, open to undeclared keys
+    auto schema = [](int n, bool open = true) {   // n required strings a, b, ... and an optional integer, open to undeclared keys
         std::string props, required;
         for (int i = 0; i < n; ++i) {
             const std::string key = std::string("\"") + (char) ('a' + i) + "\"";
@@ -478,7 +478,7 @@ void test_required_key_order() {
             required += (i ? "," : "") + key;
         }
         return R"({"type":"object","properties":{)" + props + R"("opt":{"type":"integer"}},"required":[)" + required +
-               R"(],"additionalProperties":true})";
+               R"(],"additionalProperties":)" + (open ? "true}" : "false}");
     };
     auto object = [](const std::string& keys) {
         std::string o;
@@ -503,6 +503,10 @@ void test_required_key_order() {
     // past max_permute the declared order
     auto g7 = tool(schema(7), ToolGrammarOptions{});
     CHECK(g7 && call_ok(g7, head + object("abcdefg")) && !pre(g7, head + "{\"g\":"));
+    // (Lapilli) closed to undeclared keys: any order up to four, the declared one past them
+    auto c4 = tool(schema(4, false), ToolGrammarOptions{}), c5 = tool(schema(5, false), ToolGrammarOptions{});
+    CHECK(c4 && call_ok(c4, head + object("dcba")));
+    CHECK(c5 && call_ok(c5, head + object("abcde")) && !pre(c5, head + "{\"b\":"));
     ToolGrammarOptions one;
     one.max_permute = 1;
     auto g1 = tool(schema(2), one);

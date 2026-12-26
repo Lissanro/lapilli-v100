@@ -77,6 +77,8 @@ std::string SchemaConverter::Impl::build_object_rule(const std::vector<std::pair
         // Tool-call JSON objects without a fixed key order: required keys in any order (up to max_permute, as
         // schema_tools.cpp's top-level parameter rule), with optional and additional keys allowed in any order around
         // them. Declared keys still match their typed rules while additional-k excludes prop_names.
+        // (Lapilli) An object closed to undeclared keys keeps the declared order past four: the model cannot go on writing
+        // a key as another one there, and the next key is known, so the grammar drafts it (Guard::propose_drafts).
         const std::string pre = name + (name.empty() ? "" : "-");
         std::vector<std::string> opt_rules;
         opt_rules.reserve(optional_props.size());
@@ -94,7 +96,8 @@ std::string SchemaConverter::Impl::build_object_rule(const std::vector<std::pair
         const std::string suf_sp = opt_suf.empty() ? "" : (" " + opt_suf);
         const size_t n = required_kv_rules.size();
         std::string body;
-        if (n == 1 || n > max_permute) {
+        const size_t most = additional_properties ? max_permute : std::min<size_t>(max_permute, 4);
+        if (n == 1 || n > most) {
             for (size_t i = 0; i < n; ++i) {
                 if (i > 0) body += " \",\" space ";
                 body += pre_sp + required_kv_rules[i];

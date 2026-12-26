@@ -307,6 +307,22 @@ void guard_drafts_cases(const PackVocab& pv, const std::string& jo, std::string&
             const int32_t eos[] = {98};
             CHECK(g2.scan(eos, 1, 0) == -1);
         }
+        // 7) (Lapilli) the next key of a tool's object closed to undeclared keys is drafted, past four required keys too
+        for (const char* keys : {R"("path","content","owner")", R"("path","content","owner","comment","mode")"}) {
+            const PackVocab cpv = load_chars();
+            Guard g(cpv);
+            const std::string three = std::string(keys).size() < 30 ? "" : R"(,"comment":{"type":"string"},"mode":{"type":"string"})";
+            CHECK(g.begin(R"({"kind":"tools","tools":[{"type":"function","function":{"name":"f","strict":true,"parameters":{)"
+                          R"("type":"object","properties":{"o":{"type":"object","properties":{"path":{"type":"string"},)"
+                          R"("content":{"type":"string"},"owner":{"type":"string"})" + three + R"(},"required":[)" + keys +
+                          R"(],"additionalProperties":false}},"required":["o"],"additionalProperties":false}}}],"tool_choice":"auto"})",
+                          nullptr, 0, err));
+            CHECK(scan_text(g, "<tool_call>\n<function=f>\n<parameter=o>\n{\"path\": \"x\", \"") == -1);
+            int32_t d[8] = {};
+            std::string drafted;
+            for (int i = 0, n = g.propose_drafts(8, d); i < n; ++i) drafted += cpv.vocab->bytes(d[i]);
+            CHECK(drafted == (three.empty() ? "" : "content\""));   // three keys come in any order: nothing is known yet
+        }
         set_tool_form(saved_tf);
         set_reply_form(saved_rf);
     }
