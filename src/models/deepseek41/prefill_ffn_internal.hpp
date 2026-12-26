@@ -10,7 +10,9 @@
 #pragma once
 
 #include "basalt/core/device_copy.hpp"
+#include "basalt/core/diag.hpp"
 #include "basalt/core/file_reads.hpp"
+#include "basalt/kernels/volta_card.hpp"
 #include "basalt/log.hpp"
 #include "models/deepseek41/prefill_ffn.hpp"
 
@@ -233,6 +235,11 @@ private:
     prefillp::EarlyExperts early_;
     int early_layer_ = -1;
     std::vector<std::vector<int>> recent_;   // first main-card experts of each layer in the previous chunk
+    // (Lapilli) The two copies 0.11.0 moved, each set by --exp (docs/configuration/diagnostics.md): a layer's first experts,
+    // copied while its attention runs, and a launch's down weights, copied behind its row indices. A V100 keeps both where they
+    // were up to v0.17.
+    const bool early_copies_ = core::exp_flag("ds_early_copies", volta::card() ? 0 : 1) != 0;
+    const bool down_last_ = core::exp_flag("ds_down_last", volta::card() ? 0 : 1) != 0;
     cudaStream_t copy_ = nullptr, ids_st_ = nullptr;
     cudaEvent_t ids_ev_in_ = nullptr, ids_ev_out_ = nullptr, x_f16_ev_ = nullptr;
     int ids_staged_layer_ = -1, ids_staged_tokens_ = 0;

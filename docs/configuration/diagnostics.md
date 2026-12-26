@@ -237,6 +237,9 @@ key takes the other way (`1` Basalt 0.11.0's, `0` Lapilli 0.17's). The replies d
   every call, or for none. By default a V100 takes them for a window of 2 rows or more, where they are 15 to 35 % faster (Hy4-flash then writes
   structured text about 0.5 % faster), and keeps Lapilli 0.17's for a prompt, which gained nothing.
 - `--exp dspark_moe_grouped=1`: DeepSeek 4.1's DSpark drafter runs its experts in groups of tokens that picked the same ones.
+- `--exp ds_early_copies=1`: a prompt's layer on DeepSeek 4.1 has its first experts copied from RAM while its attention runs.
+- `--exp ds_down_last=1`: on DeepSeek 4.1, the rows of a prompt's experts are gathered once the gate and up weights have landed, the
+  down weights being copied behind them.
 - `--exp df2_host_taps=1`: the rows a prompt leaves for the DFlash 2 drafter are kept in RAM instead of on the card (about 130 MiB of VRAM), and
   taken back 256 at a time.
 - `--exp df2_solo_graph=1`: under Windows, a lone conversation's DFlash 2 draft is launched as one recorded graph.

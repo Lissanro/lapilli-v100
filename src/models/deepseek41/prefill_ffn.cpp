@@ -220,7 +220,7 @@ void PrefillFfnImpl::chunk_layers(const std::vector<int>& tokens) {
     run_layers_ = (int) tokens.size();
     layer_tokens_ = tokens;
     early_layer_ = -1;
-    if (!has_stq_) recent_.resize(tokens.size());
+    if (!has_stq_ && early_copies_) recent_.resize(tokens.size());
 }
 
 static bool stage_ok(cudaError_t rc, std::string& err) {
@@ -356,6 +356,7 @@ bool PrefillFfnImpl::routed(int il, int T, const float* x, const int32_t* ids, c
     if (tier_ && !plan_share(il, T, x, w, by, used, share, map_h, stream, err, input_ready)) return false;
 
     const bool zero_copy = direct_weights(el, g_);
+    const bool split = zero_copy && down_last_;
     const bool early = il == early_layer_;
     early_layer_ = -1;
     const int tl = il - tier_lo_;
@@ -407,9 +408,9 @@ bool PrefillFfnImpl::routed(int il, int T, const float* x, const int32_t* ids, c
                 if (!stage_ok(cudaMemcpyAsync(dst, src.dev, L.bytes, cudaMemcpyDeviceToDevice, copy_), err)) return false;
             } else if (src.pinned) {
                 if (!slots || !slots[q].ready(group, e, src.pinned)) {
-                    const size_t bytes = zero_copy ? L.down_off : L.bytes;
+                    const size_t bytes = split ? L.down_off : L.bytes;
                     if (!stage_ok(cudaMemcpyAsync(dst, src.pinned, bytes, cudaMemcpyHostToDevice, copy_), err)) return false;
-                    if (zero_copy) down[nd++] = {dst + L.down_off, src.pinned + L.down_off};
+                    if (split) down[nd++] = {dst + L.down_off, src.pinned + L.down_off};
                 }
             } else {
                 from_file.push_back(q);
@@ -458,11 +459,14 @@ bool PrefillFfnImpl::routed(int il, int T, const float* x, const int32_t* ids, c
         }
         int32_t* const bnd_d = bnd_all_ + bnd_off;
         bnd_off += (size_t) (nb + 1);
-        // Queue the row indices before the down weights so the gather need only wait for gate/up.
-        if (!stage_ok(cudaMemcpyAsync(B.tok, tok_h, (size_t) tok_n * 4, cudaMemcpyHostToDevice, copy_), err) ||
-            !stage_ok(cudaMemcpyAsync(bnd_d, bnd_h, (size_t) (nb + 1) * 4, cudaMemcpyHostToDevice, copy_), err) ||
-            !stage_ok(cudaEventRecord(B.copied, copy_), err) || !stage_ok(cudaStreamWaitEvent(st, B.copied, 0), err))
-            return false;
+        // Queue the row indices before the down weights so the gather need only wait for gate/up. (Lapilli) Without
+        // down_last_ the whole blobs are queued already, and the indices go on the chunk's own stream.
+        const cudaStream_t index_st = down_last_ ? copy_ : st;
+        if (!down_last_ && !stage_ok(cudaEventRecord(B.copied, copy_), err)) return false;
+        if (!stage_ok(cudaMemcpyAsync(B.tok, tok_h, (size_t) tok_n * 4, cudaMemcpyHostToDevice, index_st), err) ||
+            !stage_ok(cudaMemcpyAsync(bnd_d, bnd_h, (size_t) (nb + 1) * 4, cudaMemcpyHostToDevice, index_st), err) ||
+            (down_last_ && !stage_ok(cudaEventRecord(B.copied, copy_), err)) ||
+            !stage_ok(cudaStreamWaitEvent(st, B.copied, 0), err)) return false;
         mmq::gather_q8(xq_tok_, T, B.tok, xq1_, rows, g_.n_embd, st);
         for (int i = 0; i < nd; ++i)
             if (!stage_ok(cudaMemcpyAsync(down[i].dst, down[i].src, L.bytes - L.down_off, cudaMemcpyHostToDevice, copy_),
