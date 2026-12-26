@@ -15,6 +15,8 @@
 // Segmented windows (part of the default run): conv_l2, the verify recurrence, dec_gdn_rec and the commit over a
 // device table of segments (1, 2, 5 or 8 segments, mixed tokens per segment, windows past kVerifyMaxT rows) against the
 // current kernels called once per segment (bitwise) and a CPU reference (tolerance).
+// (Lapilli) Without clusters (the V100), dec_gdn_rec_seg is left out, dec_gdn_gates + dec_gdn_rec_seg_split run in its place
+// (gdn_seg_split_parity); the rest plays: a batch window 2560 wide takes conv_l2, the gates, step_norm and the commit there.
 //
 // --bench: the reference and the three modes timed as CUDA graphs over enough layers' distinct weights that the L2
 // holds none of them, per stage and whole, in microseconds per layer and GB/s over the bytes each must move.
@@ -68,6 +70,7 @@ bool parity_gdnf(cudaStream_t s) {
 }
 
 bool parity_seg(cudaStream_t s) {
+    const bool clusters = dec_gdn_clusters();
     std::mt19937 rng(97);
     bool ok = true;
     const size_t SF = (size_t) S * HV * S + (size_t) C * 3;
@@ -127,16 +130,19 @@ bool parity_seg(cudaStream_t s) {
                 a.w_beta = L.wb; a.dt = L.dt; a.ssm_a = L.ssm_a; a.z = d_z + r0 * ZV; a.gamma = L.gamma;
                 a.h = h_f1 + r0 * C; a.gate = g_f1 + r0 * HV; a.beta = b_f1 + r0 * HV; a.y = y_f1 + r0 * ZV;
                 a.yq = (char*) yq_r + r0 * (ZV / 32) * 36; a.C = C; a.n_embd = N; a.h_k = HK; a.h_v = HV; a.eps = EPS;
-                dec_gdn_rec(a, T[k], s);
+                if (clusters) dec_gdn_rec(a, T[k], s);
             }
             // the segment kernels
             float *h_s = fbuf((size_t) R * C), *y_s = fbuf((size_t) R * ZV);
+            float *g_s = fbuf((size_t) R * HV), *b_s = fbuf((size_t) R * HV);
             float *h_f = fbuf((size_t) R * C), *g_f = fbuf((size_t) R * HV), *b_f = fbuf((size_t) R * HV),
                   *y_f = fbuf((size_t) R * ZV);
             CK(cudaDeviceSynchronize());   // the fills above, before the segment kernels write these
             gdn_conv_l2_seg(d_rows, layer * SF + (size_t) S * HV * S, d_qkv, L.conv_w, h_s, C, 2 * HK, EPS, R, s);
             gdn_step_norm_seg(d_rows, layer * SF, h_r, C, g_r, b_r, d_z, L.gamma, EPS, y_s, HK, HV, R, s);
-            {
+            // the gates of every segment's rows in one call, as record_gdn.cpp makes it for a batch window
+            gdn_ab_multi(d_x, L.wa, L.wb, L.dt, L.ssm_a, g_s, b_s, N, HV, R, s, kGlueMaxT);
+            if (clusters) {
                 DecRecArgs a;
                 a.qkv = d_qkv; a.conv_w = L.conv_w; a.x = d_x; a.w_alpha = L.wa; a.w_beta = L.wb; a.dt = L.dt;
                 a.ssm_a = L.ssm_a; a.z = d_z; a.gamma = L.gamma; a.h = h_f; a.gate = g_f; a.beta = b_f; a.y = y_f;
@@ -148,11 +154,15 @@ bool parity_seg(cudaStream_t s) {
             double ma = 0;
             d += cmp_f("conv seg", h_r, h_s, (size_t) R * C, ma);
             d += cmp_f("step_norm seg", y_r, y_s, (size_t) R * ZV, ma);
-            d += cmp_f("rec seg h", h_f1, h_f, (size_t) R * C, ma);
-            d += cmp_f("rec seg gate", g_f1, g_f, (size_t) R * HV, ma);
-            d += cmp_f("rec seg beta", b_f1, b_f, (size_t) R * HV, ma);
-            d += cmp_f("rec seg y", y_f1, y_f, (size_t) R * ZV, ma);
-            d += cmp_b("rec seg yq", yq_r, yq_f, (size_t) R * (ZV / 32) * 36);
+            d += cmp_f("batch gate", g_r, g_s, (size_t) R * HV, ma);
+            d += cmp_f("batch beta", b_r, b_s, (size_t) R * HV, ma);
+            if (clusters) {
+                d += cmp_f("rec seg h", h_f1, h_f, (size_t) R * C, ma);
+                d += cmp_f("rec seg gate", g_f1, g_f, (size_t) R * HV, ma);
+                d += cmp_f("rec seg beta", b_f1, b_f, (size_t) R * HV, ma);
+                d += cmp_f("rec seg y", y_f1, y_f, (size_t) R * ZV, ma);
+                d += cmp_b("rec seg yq", yq_r, yq_f, (size_t) R * (ZV / 32) * 36);
+            }
             // the CPU reference, per segment
             double ec = 0, ey = 0;
             for (int k = 0; k < nseg; ++k) {
@@ -218,7 +228,7 @@ bool parity_seg(cudaStream_t s) {
             for (void* p : {(void*) d_qkv, (void*) d_z, (void*) d_x, (void*) d_rows, (void*) h_r, (void*) g_r, (void*) b_r,
                             (void*) y_r, (void*) h_f1, (void*) g_f1, (void*) b_f1, (void*) y_f1, yq_r, yq_f, (void*) h_s,
                             (void*) y_s, (void*) h_f, (void*) g_f, (void*) b_f, (void*) y_f, (void*) d_hL, (void*) d_qL,
-                            (void*) d_gL, (void*) d_bL})
+                            (void*) d_gL, (void*) d_bL, (void*) g_s, (void*) b_s})
                 CK(cudaFree(p));
         }
     return ok;
@@ -285,9 +295,11 @@ int main(int argc, char** argv) {
     int dev = 0;
     cudaDeviceProp p{};
     CK(cudaGetDeviceProperties(&p, dev));
-    // without clusters, the parts that need them (dec_gdn_rec_seg) are skipped
+    // without clusters, the parts that need them (dec_gdn_rec_seg, the windows of parity_wide) are skipped
     const bool no_clusters = p.major < 9;
-    if (no_clusters) std::printf("dec_gdn_parity: no thread-block clusters (compute capability %d.%d): parity_gdnf and parity_ple_hist only\n", p.major, p.minor);
+    if (no_clusters)
+        std::printf("dec_gdn_parity: no thread-block clusters (compute capability %d.%d): without dec_gdn_rec_seg and parity_wide\n",
+                    p.major, p.minor);
     std::printf("%s: %d SMs, L2 %d MB, smem/block opt-in %zu KB\n", p.name, p.multiProcessorCount, p.l2CacheSize >> 20,
                 p.sharedMemPerBlockOptin >> 10);
     cudaStream_t s;
@@ -296,7 +308,8 @@ int main(int argc, char** argv) {
     CK(cudaStreamCreateWithFlags(&g_side, cudaStreamNonBlocking));
     CK(cudaEventCreateWithFlags(&g_fork, cudaEventDisableTiming));
     CK(cudaEventCreateWithFlags(&g_join, cudaEventDisableTiming));
-    const bool ok = mode == "--bench-only" || (parity_gdnf(s) && (no_clusters || (parity_seg(s) && parity_wide(s, mode == "--bench"))) && parity_ple_hist(s));
+    const bool ok = mode == "--bench-only" ||
+                    (parity_gdnf(s) && parity_seg(s) && (no_clusters || parity_wide(s, mode == "--bench")) && parity_ple_hist(s));
     if (mode != "--bench-only") std::printf("dec_gdn_parity: %s\n", ok ? "PASS (bitwise, columns independent of T)" : "FAIL");
     if (ok && (mode == "--bench" || mode == "--bench-only")) { bench_seg(s); bench(s); }
     return ok ? 0 : 1;
