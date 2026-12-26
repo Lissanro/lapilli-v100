@@ -297,7 +297,7 @@ bool Dflash2Drafter::load(const FileRange& section, const FileRange& vocab, cons
     }
     // (Lapilli) a V100 has no bf16 tensor cores: it reads the projections as int8 codes (q8_cols), made here, and the section stays on
     // the host but for the selector's codebooks.  The target verifies every draft: their rounding never reaches the text.
-    // --exp df2_cols=0: the section's own forms, on upstream's products emulated
+    // --exp df2_cols=0: the section's own forms on upstream's products: BF16 rows run emulated, Q8_0 and NVFP4 ones stop the card
     bool cols = basalt::volta::card() && basalt::core::exp_flag("df2_cols", 1) != 0;
     for (const int64_t K : {N, AQ, (int64_t) c_.ff}) cols = cols && K % wg::kQ8ColsK == 0;
     // a span's place on the device: the section's offset less the cut codebooks before it
@@ -367,7 +367,11 @@ bool Dflash2Drafter::load(const FileRange& section, const FileRange& vocab, cons
             m.fmt = wg::Format::Q8Cols;
             return m;
         }
-        if (cols) { err = "dflash2: tensor " + name + " is stored in NVFP4, a form a V100 does not read (--exp df2_cols=0 does, slowly)"; return m; }
+        if (cols) {
+            err = "dflash2: tensor " + name + " is stored in NVFP4, a form a V100 does not read: take the pack with this drafter of the "
+                  "page's About > Models, or draft with the pack's MTP (--drafter mtp)";
+            return m;
+        }
         const uint64_t bytes = type == "BF16" ? (uint64_t) (rows * K) * 2
                                : type == "Q8_0" ? (uint64_t) (rows * K) / 32 * 34 : (uint64_t) (rows * K) / 64 * 36;
         uint8_t* w = at(name, off, bytes);
