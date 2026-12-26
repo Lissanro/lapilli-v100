@@ -9,6 +9,7 @@
 // attention kernels take a block per row, and the experts are run per row.
 #pragma once
 
+#include "basalt/core/capture_or_direct.hpp"   // (Lapilli) a layer whose graph finds no memory
 #include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/core/device_copy.hpp"
 #include "basalt/core/conversation_cache.hpp"
@@ -466,6 +467,7 @@ private:
     // count and replayed (the launches of a token were ~2,200 one by one, and the host's launch rate set the pace).
     std::vector<cudaGraphExec_t> gx_;   // [(R - 1) * n_layers * 3 + l * 3 + part]: this session's own windows' (its caches)
     bool graphs_ = false;               // this run_rows replays them (a decode window, no dumps, no picture)
+    core::GraphPause graph_pause_{4096};   // (Lapilli) after a graph that found no device memory, the launches that go without a try
     template <class Fn>
     bool replay(int l, int R, int part, Fn&& body, std::string& err) {
         if (gx_.empty()) own_solo_graphs();
@@ -482,23 +484,21 @@ private:
             // instantiating can wait for the card, and any pending MoE group (CPU experts, peer, or file reads) leaves
             // the card spinning on its word: join it before capturing
             if (pend_.on && !join_moe(err)) return false;
-            if (cudaStreamBeginCapture(stream_, cudaStreamCaptureModeRelaxed) != cudaSuccess) {
-                err = "cannot begin a graph capture";
-                return false;
-            }
-            {
+            const auto launches = [&] {
                 bk::PdlScope pdl(true, /*first_plain=*/true);
                 body();
+            };
+            if (graph_pause_.take()) {
+                launches();
+                return true;
             }
-            cudaGraph_t g = nullptr;
-            const cudaError_t ce = cudaStreamEndCapture(stream_, &g);
-            const cudaError_t ci = ce == cudaSuccess ? cudaGraphInstantiateWithFlags(&ex, g, 0) : ce;
-            if (g) cudaGraphDestroy(g);
-            if (ci != cudaSuccess) {
-                ex = nullptr;
-                err = std::string("graph capture: ") + cudaGetErrorString(ci);
-                return false;
-            }
+            core::ExecCapture graph(ex);
+            return core::capture_or_direct(graph, stream_, launches, [&](std::string&) {
+                (void) cudaGetLastError();
+                if (graph_pause_.start())
+                    basalt::log::warn("basalt hy4flash", "no device memory for a window's graph: its kernels are launched one by one");
+                return true;
+            }, err) != core::CaptureRun::Failed;
         }
         return core::window_sync::timed_graph_launch(ex, stream_) == cudaSuccess || (err = "a graph launch failed", false);
     }

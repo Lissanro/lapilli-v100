@@ -308,6 +308,7 @@ void Session::drop_solo_graphs() {
             }
     }
     gx_.clear();
+    graph_pause_.reset();
     std::vector<void*>& owners = m_.solo_graph_owners();
     owners.erase(std::remove(owners.begin(), owners.end(), (void*) this), owners.end());
 }
