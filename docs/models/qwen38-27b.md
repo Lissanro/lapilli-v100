@@ -31,7 +31,8 @@ width from the pack; the GDN and attention kernels are shared with Flash-Next.
 
 ## Memory
 
-- **Context:** `--max-context`, default 8,192, up to the model's 262,144; past it with `--rope-scaling yarn --rope-scale F`
+- **Context:** `--max-context`, default 8,192 ((Lapilli) 65,536 under `basalt serve`), up to the model's 262,144; past it
+  with `--rope-scaling yarn --rope-scale F`
   (up to 262,144 x F; [configuration](../configuration/index.md#context-and-kv-cache)), which also changes short prompts'
   output, so leave it off below 262,144 ([precision](../precision/qwen38-27b.md#context-past-262144)).
   `--kv fp16` (default) takes 64 KiB per position over the 16 attention layers, `--kv int8` 33 KiB (int8 codes with an fp16
@@ -43,7 +44,8 @@ width from the pack; the GDN and attention kernels are shared with Flash-Next.
   not with `--kv-resident`. (Lapilli) On a V100, `k8v5` is not ported: the start stops and names `fp16`, `int8` and
   `nvfp4` (`nvfp4` is accepted there but not measured on our V100s).
 - On one card or with a peer, the default **elastic KV pool** maps pages as conversations grow. A split allocates each
-  slot's KV at startup. The engine sizes the pool after allocating the prompt workspace, keeping `--vram-reserve-mib`
+  slot's KV at startup, (Lapilli) and so does a V100 under Windows, whose driver has no virtual memory
+  ([platforms](../platforms.md#windows-limitations)). The engine sizes the pool after allocating the prompt workspace, keeping `--vram-reserve-mib`
   and a separate 1,024 MiB (1,536 MiB with vision enabled) outside the pool for later allocations. If the pool budget
   cannot hold one conversation at the requested context, startup reports the required and available amounts.
   The “free with everything loaded” line reads the device again and may include capacity the pool will back later.

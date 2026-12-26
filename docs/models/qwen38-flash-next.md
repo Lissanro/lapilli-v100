@@ -23,7 +23,8 @@ Sizes are on the card. The layout, and how to build a pack: [model file](../mode
 
 ## Memory
 
-- **Context:** `--max-context`, default 8,192. The KV cache grows with it. `--kv fp16` (default), `int8` (half the VRAM), `nvfp4`,
+- **Context:** `--max-context`, default 8,192 ((Lapilli) 65,536 under `basalt serve`). The KV cache grows with it.
+  `--kv fp16` (default), `int8` (half the VRAM), `nvfp4`,
   `k8v4` and the experimental `k8v5` (928 bytes per cell against `int8`'s 1,056 and `k8v4`'s 816) trade precision for VRAM
   ([precision](../precision/qwen38-flash-next.md#measured-costs)). (Lapilli) On a V100, `nvfp4` and `k8v5` are not ported:
   the start stops and names `fp16`, `int8` and `k8v4` (`k8v4` is accepted there but not measured on our V100s).
@@ -57,6 +58,9 @@ Sizes are on the card. The layout, and how to build a pack: [model file](../mode
   `context.elastic_kv_ceiling` (null without elastic KV), so a client can compact a conversation first. `--kv-pool N` or
   `full` holds the KV of N tokens (or of every slot's whole context) from the end of the start: those cells take no VRAM
   when a request backs them and give none back, and the ceiling counts them ([running](../running.md#concurrent-requests)).
+  (Lapilli) The elastic KV needs the driver's virtual memory, which a V100 does not have under Windows: there each slot
+  holds its whole `--max-context` from the start, so a smaller one leaves the experts more room
+  ([platforms](../platforms.md#windows-limitations)).
 
 ## Long prompts
 
@@ -92,7 +96,7 @@ The engine captures the wider graph on demand, and the neural draft window stays
 Slots come from the elastic KV: one request runs at a time unless `--max-running N` asks for up to 64
 ([running](../running.md#concurrent-requests)), and the batch windows are sized for N slots, so more slots leave a smaller
 expert cache. A start whose KV is not elastic (`--kv-resident`, `--vram-elastic`, a context the elastic base
-covers) gives each of its N slots the whole context. A layer split whose cards cannot hold a slot of the whole context beside one conversation runs one conversation with no slots. Every `--kv` format serves its slots: `fp16` (resident), `int8`, `k8v5` and `nvfp4` (resident or streamed) run the slots' rows in shared windows, and `k8v4` and streamed `fp16` have no shared-window attention kernel, so their
+covers; (Lapilli) every start on a V100 under Windows) gives each of its N slots the whole context. A layer split whose cards cannot hold a slot of the whole context beside one conversation runs one conversation with no slots. Every `--kv` format serves its slots: `fp16` (resident), `int8`, `k8v5` and `nvfp4` (resident or streamed) run the slots' rows in shared windows, and `k8v4` and streamed `fp16` have no shared-window attention kernel, so their
 slots take turns on the single-stream
 window (about a tenth below one stream's speed in total, not a gain from more streams). A slot backs the KV cells its conversation
 holds (its running state and as many cells again as it has, from the expert cache), an idle conversation's KV moves to RAM when

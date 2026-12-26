@@ -76,7 +76,8 @@ The `hy4flash` architecture (code in `src/models/hy4flash`): 42 layers over four
   reserves its RAM before the expert tier is sized, then stages the table sequentially into 2 MiB-aligned anonymous memory
   (hugetlb / transparent huge pages via `MADV_HUGEPAGE`, reading unbuffered where supported) and locks it in RAM once the
   experts load, falling back to a read-only file mapping if anonymous allocation fails.
-- **Context:** `--max-context` from 1,024 up to 1,048,576, default 8,192. The 12 sparse layers keep a row of every position;
+- **Context:** `--max-context` from 1,024 up to 1,048,576, default 8,192 ((Lapilli) 65,536 under `basalt serve`). The 12
+  sparse layers keep a row of every position;
   the window layers' rings do not grow.
 - **Cache precision:** `--kv fp16` (default) keeps the rows in fp16; `--kv fp8` stores vLLM's 656-byte FP8 row
   ([precision](../precision/hy4-flash.md#attention-caches)); `--kv f32` keeps the sparse layers' rows in fp32, twice `fp16`'s.
@@ -90,7 +91,8 @@ The `hy4flash` architecture (code in `src/models/hy4flash`): 42 layers over four
 - **KV pool:** every conversation backs its caches, and its slot's rings and logits, from each card's KV pool as it grows
   ([continuous batching](../architecture/continuous.md)). The pool holds one conversation of the whole `--max-context`; the
   expert tier gives its copies way to the caches as they grow and takes the room back once idle conversations leave VRAM. A
-  prompt whose positions the pool cannot back is refused.
+  prompt whose positions the pool cannot back is refused. (Lapilli) A V100 has no pool under Windows: each slot holds its
+  whole context, the table's figure, from the start ([platforms](../platforms.md#windows-limitations)).
 - **VRAM:** `--vram-reserve-mib` and `POST /v1/vram` set what stays free, as for DeepSeek.
 
 ## Cards
@@ -147,7 +149,7 @@ basalt hy4flash: drafter: 5 layers reading target layers 25..41, 0.66 GiB on the
 
 Slots come from the KV pool: one request runs at a time unless `--max-running N` (the server's `max-running`) asks for up to 64
 ([continuous batching](../architecture/continuous.md)). An idle slot holds
-nothing: its rings, logits and drafter are made with its first position and go with its last. The busy slots decode together
+nothing ((Lapilli) its whole context on a V100 under Windows): its rings, logits and drafter are made with its first position and go with its last. The busy slots decode together
 in batch windows of 8 rows a slot up to 64 (sized for N at start), the experts of a window asked of the tier once for all its rows, so an expert's weights are
 read once for every row that routed to it. A prompt reads alone, the other slots waiting between its chunks (its chunks lend
 the expert tier and the CPU pool). With experts in RAM a row's expert can run on the card in a batch and on the CPU alone, so

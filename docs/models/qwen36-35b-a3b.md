@@ -16,9 +16,10 @@ The `qwen35moe` architecture: 40 layers (30 gated delta-net, 10 gated attention)
 ## Memory and cards
 
 - **Single card only:** All weights and routed experts stay resident on the main GPU (21.1 GiB; (Lapilli) 19.3 GiB on a V100); multi-GPU (`peer` and `split`) is refused.
-- **Context:** `--max-context`, default 8,192, up to 262,144 (past it with `--rope-scaling yarn --rope-scale F`). Supports `--kv fp16` (default), `--kv int8`, `--kv nvfp4` and the experimental `--kv k8v5` (9.1 KiB per position over the 10 attention layers against int8's 10.3; one card, not with `--kv-resident`). (Lapilli) On a V100, `k8v5` is not ported: the start stops and names `fp16`, `int8` and `nvfp4` (`nvfp4` is accepted there but not measured on our V100s).
+- **Context:** `--max-context`, default 8,192 ((Lapilli) 65,536 under `basalt serve`), up to 262,144 (past it with `--rope-scaling yarn --rope-scale F`). Supports `--kv fp16` (default), `--kv int8`, `--kv nvfp4` and the experimental `--kv k8v5` (9.1 KiB per position over the 10 attention layers against int8's 10.3; one card, not with `--kv-resident`). (Lapilli) On a V100, `k8v5` is not ported: the start stops and names `fp16`, `int8` and `nvfp4` (`nvfp4` is accepted there but not measured on our V100s).
 - **Slots:** one request runs at a time unless `--max-running N` asks for up to 64, each slot's cells and recurrent state from the
-  KV pool while it holds a conversation ([running](../running.md#concurrent-requests)).
+  KV pool while it holds a conversation ([running](../running.md#concurrent-requests)). (Lapilli) A V100 has no pool under
+  Windows: each slot holds its whole context from the start ([platforms](../platforms.md#windows-limitations)).
 
 ## Drafting
 

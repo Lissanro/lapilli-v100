@@ -112,7 +112,7 @@ Given on the command line or in a config file ([configuration](../configuration/
 | --- | --- |
 | `--ple-io direct` or `ram` | `direct` (the default) reads the n-gram table's rows from the SSD, so it takes no RAM of its own; `ram` locks the table in RAM at start and reads its rows faster. A rotational disk needs `ram`. |
 | `--kv` | `fp16` (default), `int8` (recommended) or `k8v4` (accepted as on Flash-Next, not measured on this model). (Lapilli) `nvfp4` and `k8v5` are not ported to the V100: the start stops with a sentence naming the three that run. |
-| `--max-context` | Default 8,192, up to 1,048,576. |
+| `--max-context` | Default 8,192 ((Lapilli) 65,536 under `basalt serve`), up to 1,048,576. |
 | `--drafter`, `--spec` | `mtp` (on a V100 the default when the pack has one), `dflash2` (the default for a pack without an MTP) or `dmtp` (the default on one card or beside a peer when the pack has its section); neither block drafter runs with a layer split; `--spec` default 8, `0` turns drafting off ([drafting](#drafting)). |
 | `--max-running` | The most requests that run at once, 1 to 64, default 1 (continuous batching: every slot's cells and state come from the KV pool; the batch windows are sized for N). |
 | `gpu`, `gpu-mode`, `gpu-share` | Cards and what they do together: `peer` and `split` as on Flash-Next, and the server's `pool` (one engine per card). One card by default. (Lapilli) `tensor` is refused on a V100. |
@@ -129,7 +129,7 @@ bin/basalt serve Qwen4-35B-A3B-NVFP4.basalt --kv int8 --max-context 262144 --ple
 - **16 GB cards:** the experts that do not fit stay in RAM in the shared expert tier, with the adaptive swaps placing the
   ones a conversation uses. (Lapilli) Basalt's measurements, on Blackwell. On an RTX 5060 Ti alone (`"gpu": "1"`) drafting, images, video, tools and parallel slots all
   run. The shipped profile (`data/profiles/qwen4exp-40x256.prof`) was learned on that card.
-- **Context:** `--max-context`, default 8,192, up to 1,048,576. `--kv` default `fp16`; `int8` (recommended) or `k8v4` ((Lapilli) `nvfp4` is not ported to the V100).
+- **Context:** `--max-context`, default 8,192 ((Lapilli) 65,536 under `basalt serve`), up to 1,048,576. `--kv` default `fp16`; `int8` (recommended) or `k8v4` ((Lapilli) `nvfp4` is not ported to the V100).
   `--kv-resident N` keeps N cells in VRAM and the rest in pinned RAM ([KV cache formats](#kv-cache-formats)).
   (Lapilli) `--kv-disk DIR`, which streams the remaining K/V blocks from disk in Basalt, is refused here: a prompt's read takes them
   from their copy in RAM.

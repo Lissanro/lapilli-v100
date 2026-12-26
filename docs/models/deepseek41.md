@@ -112,8 +112,10 @@ has been tested on V100s.
   expert reads it whole into the place of the layer's pinned expert used longest ago, around the OS file cache, while the CPU
   computes the experts already in RAM; the CPU then computes the ones read. A pinned expert the CPU keeps computing takes a VRAM
   slot. `TIER final: N experts read into the RAM tier` counts the reads at exit.
-- **Context:** `--max-context` from 1,024 up to the pack's 1,048,576, default 8,192. Caches grow with position (a short chat maps
-  a few MiB, a 1M context about 0.97 GiB) into the memory the tier leaves free. A value past the maximum, or whose caches need more
+- **Context:** `--max-context` from 1,024 up to the pack's 1,048,576, default 8,192 ((Lapilli) 65,536 under `basalt serve`).
+  Caches grow with position (a short chat maps
+  a few MiB, a 1M context about 0.97 GiB) into the memory the tier leaves free ((Lapilli) not on a V100 under Windows, where
+  each slot holds its whole context from the start: [platforms](../platforms.md#windows-limitations)). A value past the maximum, or whose caches need more
   than half the free memory, is refused; a quarter or more gives a warning.
 - **VRAM:** the tier is sized once, at the start, and its size does not change while serving: a prompt borrows slots inside that
   total and gives the same number back. `--expert-cache` is a count per all layers (divided by the layer count): honoured exactly,
@@ -246,7 +248,8 @@ drafter's window rows of its own conversation, and a calibrated window cost mode
 each draft row by its acceptance chance against the round's measured cost, pruning low-value drafts down to one row per slot while
 keeping high-confidence drafts in one unsplit batch window. The slots share one drafter.
 
-One request runs at a time unless `--max-running N` asks for up to 64 slots, on one card or two alike. A slot costs nothing idle: its
+One request runs at a time unless `--max-running N` asks for up to 64 slots, on one card or two alike. A slot costs nothing idle
+((Lapilli) its whole context on a V100 under Windows): its
 rings, compressor state, logits and drafter rows are one region of the card's KV pool, mapped with its first position, and its
 compressed caches come from the same pool as the conversation grows; the expert tier is sized beside one conversation of the whole
 context, as with one slot. A slot's prompt reads in 4,096-token chunks of the canonical grid with the other slots' windows between
