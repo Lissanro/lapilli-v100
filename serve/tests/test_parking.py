@@ -141,6 +141,21 @@ class Parking(Base):
     def parked(self):
         return [s.model for s in self.router.cache.keys()]
 
+    def test_a_model_between_two_starts_is_waited_for(self):
+        """(Lapilli) New engine settings end its process, then start another, its fifo held. The model that takes its place found it down
+        meanwhile, had nothing to park, and started beside it on the same card."""
+        self.chat("A")
+        replies = {}
+        with self.svcs["A"].fifo:                             # as Service._apply_engine_settings holds it
+            self.engines["A"].up = False
+            later = self.chat_later("B", replies)
+            time.sleep(0.4)
+            self.assertNotIn(("start", "B"), self.events)
+            self.engines["A"].up = True
+        later.join(10)
+        self.assertEqual(replies["B"][0], 200)
+        self.assertLess(self.events.index(("sleep", "A")), self.events.index(("start", "B")))
+
     def test_a_model_swapped_away_from_sleeps_and_wakes_for_its_next_turn(self):
         for name in ("A", "B", "A"):
             self.assertEqual(self.chat(name)[0], 200)

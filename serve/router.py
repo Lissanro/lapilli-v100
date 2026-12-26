@@ -958,11 +958,10 @@ class Router(CardLoans, RouterStatus):
             print(f"[server] {f'swap {old} ->' if old else 'loading'} {new.model} ({waiting} waiting)", flush=True)
             if victims:
                 for replica in (r for v in victims for r in self.replicas_for(v)):
-                    if self.cache is not None:
-                        if replica.loaded():
-                            self._park(replica)
-                    else:
+                    if self.cache is None:
                         replica.swap_out()               # at QUIT the engine spills its conversations to disk
+                    elif replica.still_loaded():
+                        self._park(replica)
                 with self.cv:
                     for v in victims:
                         self.active.pop(v, None)

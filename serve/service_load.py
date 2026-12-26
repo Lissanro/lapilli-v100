@@ -503,6 +503,12 @@ class ServiceLoad:
         if self.loading:
             self.load()
 
+    def still_loaded(self) -> bool:
+        """(Lapilli) Whether the engine runs, once what holds its fifo is done: new settings end it, then start another, and it is not
+        down for good between the two."""
+        with self.fifo:
+            return self.loaded()
+
     def swap_out(self):
         """End the engine for another model's turn: no request runs (the router drained them). A sleeping engine gets
         its GPU state back for its exit, without refilling its caches."""
