@@ -1,11 +1,13 @@
 // src/models/mistral5/pass_plan_test.cpp - the chunks of a prompt pass: a pass handed more rows than its slots hold takes as many
 // chunks as it has slots (the rest is the next pass's), the short last chunk takes the stream made for it only when it fits that
 // stream, and a window-sized last chunk is left to the window kernels; the slots are those the room beside the buffers holds.
+// (Lapilli) And the grid of a V100's read beside other slots: how long they wait for one piece.
 #include "models/mistral5/pass_plan.hpp"
 
 #include <cstdio>
 
 namespace {
+using basalt::models::mistral5::grid_rows_v70;
 using basalt::models::mistral5::pass_chunks;
 using basalt::models::mistral5::room_chunks;
 using basalt::models::mistral5::staging_need;
@@ -119,6 +121,23 @@ int main() {
                         ++failures;
                     }
                 }
+    // (Lapilli) a V100's grid: one chunk where it reads in chunks, else 32 windows; a piece is never more windows than that, and only a read
+    // that starts off the grid gets one more window than it would have alone
+    expect(grid_rows_v70(true, 8192, W), 8192, "a V100 that reads in chunks: one of them");
+    expect(grid_rows_v70(true, 512, W), 512, "a narrower chunk (--exp prompt_chunk_rows_v70)");
+    expect(grid_rows_v70(false, 8192, W), 32 * W, "a V100 that reads in windows: 32 of them");
+    const int grid = grid_rows_v70(false, 8192, W);
+    for (int from : {0, 16, 511, 5003, 16384})
+        for (int to : {from + 129, from + 32000, 262143}) {
+            int windows = 0;
+            for (int at = from; at < to;) {
+                const int end = std::min(to, (at / grid + 1) * grid), piece = (end - at + W - 1) / W;
+                if (piece < 1 || piece > 32) expect(piece, 32, "the windows of a piece");
+                windows += piece, at = end;
+            }
+            const int alone = (to - from + W - 1) / W, more = from % W ? 1 : 0;
+            if (windows < alone || windows > alone + more) expect(windows, alone, "the windows of a whole read");
+        }
     if (failures == 0) std::printf("mistral5_pass_plan_test: all passed\n");
     return failures == 0 ? 0 : 1;
 }

@@ -10,10 +10,14 @@
 #include "basalt/kernels/iq_kernels.hpp"
 #include "basalt/kernels/logprobs.hpp"
 #include "basalt/kernels/native_mmvq.hpp"
+#include "basalt/kernels/volta_card.hpp"
 #include "models/mistral5/experts.hpp"
+#include "models/mistral5/pass_plan.hpp"
 #include "models/mistral5/prompt.hpp"
+#include "models/mistral5/prompt_v70.hpp"
 
 #include <algorithm>
+#include <climits>
 
 namespace basalt::models::mistral5 {
 namespace bk = basalt::kernels;
@@ -471,6 +475,15 @@ int64_t Session::keys_of(int64_t last) const {
     int64_t k = 1024;
     while (k < last + 1) k <<= 1;
     return std::min<int64_t>(k, m_.context());
+}
+
+// The grid a read is cut on between the other slots' rounds. (Lapilli) A V100 reads kGridRows in 1,024 windows, the other conversations stopped
+// all that time: its grid is what it reads in one go (pass_plan.hpp). A row's bits do not depend on the window or the chunk it is read in.
+int Session::prefill_window_rows() const {
+    if (m_.slots() <= 1) return 0;
+    if (!basalt::volta::card()) return kGridRows;
+    const PromptV70* const v70 = chunk_from() < INT_MAX ? prompt_->v70() : nullptr;
+    return grid_rows_v70(v70 && v70->ready(), PromptV70::widest(), kRows);
 }
 
 // The last window's first `kept` rows (its position says how many) into the kept DeltaProduct states, and the MTP

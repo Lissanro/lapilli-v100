@@ -35,4 +35,10 @@ inline uint64_t staging_need(uint64_t need, uint64_t avail, uint64_t loan, uint6
     return beside + floor >= staging ? need : std::max(need, beside + staging);
 }
 
+/// (Lapilli, V100) The canonical prompt grid with other slots running (kGridRows on upstream's cards, one chunk of theirs): a piece of a read
+/// is how long the other slots wait, since none reads beside their windows. One chunk of `widest` rows where the card reads in chunks; else
+/// kGridWindowsV70 windows of `window_rows` rows, where kGridRows would be 1,024 of them.
+constexpr int kGridWindowsV70 = 32;
+inline int grid_rows_v70(bool chunks, int widest, int window_rows) { return chunks ? widest : kGridWindowsV70 * window_rows; }
+
 }  // namespace basalt::models::mistral5
