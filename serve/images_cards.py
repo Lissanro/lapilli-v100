@@ -43,19 +43,31 @@ def on_lent_cards(images, job) -> None:
 def give_cards(router, s) -> None:
     """What leaves the cards before this model loads: the image server, the voice's ear if it sits on one of them. (v0.18) With several
     models loaded at once, the image server only when it is on a card of this one, and never while it makes an image there: a load that did
-    not take a turn of the router is refused."""
+    not take a turn of the router is refused. Before it wakes, parked in RAM by the model cache, the same: the driver puts its memory back
+    where it was, so the image server leaves that card, and the voice only if room lacks there (Service._wake_vram_check)."""
     images, voice = router.images, router.voice
+
+    def making() -> GpuBusy:
+        return GpuBusy(f"card {images.cfg.card} is working for the Images tab: try again when it is done")
 
     def release() -> None:
         if images is not None:
             if router.lent(s):
-                raise GpuBusy(f"card {images.cfg.card} is working for the Images tab: try again when it is done")
+                raise making()
             if router.max_loaded == 1 or images.cfg.card in router.cards(s):
                 images.release_gpu()
         if voice is not None:
             voice.leave(getattr(s, "gpu_indices", None))
+
+    def wakes(short: list | None = None) -> None:
+        if images is not None and not short and images.cfg.card in router.cards(s):
+            if images.making():
+                raise making()
+            images.release_gpu()
+        if voice is not None and short:
+            voice.leave(short)
     if images is not None or voice is not None:
-        s.release_gpu = release
+        s.release_gpu, s.before_wake = release, wakes
 
 
 def leave_cards(router) -> str:

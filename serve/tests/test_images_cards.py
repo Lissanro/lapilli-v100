@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import threading
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -14,8 +15,7 @@ from serve import images as I
 from serve.engine.errors import EngineDied, GpuBusy, ServerPaused
 from serve.router import Router
 from serve.service import Service
-from serve.tests import test_co_resident
-from serve.tests.images_beside import ME, Beside, SlotEngine
+from serve.tests.images_beside import CARD_MIB, ENGINE_MIB, ME, Beside, SlotEngine
 from serve.tests.test_co_resident import CardEngine, CoResident
 
 PAUSED = "the server is paused; POST /wake to serve requests again"
@@ -96,8 +96,7 @@ class OneModelOfSlots(Beside):
     MAX = 1
 
     def setUp(self):
-        with mock.patch.object(test_co_resident, "CardEngine", SlotEngine):
-            super().setUp()
+        super().setUp()
         self.engines["A"].slots = 2
 
     def test_every_answer_under_way_ends_first(self):
@@ -229,8 +228,9 @@ class TwoCards(Beside):
     def test_a_running_answer_ends_first(self):
         for n, slots in (("1", 0), ("2", 2)):           # an engine of several slots takes no fifo for an answer
             with self.subTest(slots=slots):
-                self.engines["A"].batch = slots
-                self.assertEqual((self.chat("B")[0], self.chat("A")[0]), (200, 200))
+                self.router.unload(self.svcs["A"])
+                self.engines["A"].slots = slots
+                self.assertEqual((self.chat("B")[0], self.chat("A")[0], self.engines["A"].batch), (200, 200, slots))
                 self.wait_until(self.idle)
                 del self.events[:]
                 replies = {}
@@ -546,7 +546,7 @@ class Pool(Beside):
 
     def pools(self):
         primary = self.svcs["A"]
-        second = self.engines["A2"] = CardEngine(primary.tok, "A2", self.events)
+        second = self.engines["A2"] = SlotEngine(primary.tok, "A2", self.events)
         replica = Service(second, primary.tok, primary.template, model_name="A")
         replica.gpu_index, replica.gpu_indices = 2, [2]
         replica.share_model_state(primary)
@@ -571,7 +571,7 @@ class PoolOfSlots(Pool):
     MAX = 1
 
     def test_both_replicas_leave_and_come_back(self):
-        self.engines["A"].batch = self.engines["A2"].batch = 2
+        self.engines["A"].slots = self.engines["A2"].slots = 2
         self.fresh("A")
         job, replies = self.making(), {}
         self.assertEqual(self.up(), [])
@@ -584,7 +584,8 @@ class PoolOfSlots(Pool):
 
 
 class Parked(Beside):
-    """With the model cache, a model asleep in RAM holds no card: a job leaves it there."""
+    """With the model cache, a model asleep in RAM holds no card: a job leaves it there. It wakes on its card, the driver putting its memory
+    back where it was: the image server leaves that card first, as before a load, or the wake never had room."""
     CACHE = 10_000
     NAMES = ("A", "B", "C")
     CARDS = {"A": [0], "B": [1], "C": [2]}
@@ -592,12 +593,73 @@ class Parked(Beside):
     def parked(self) -> list:
         return [s.model for s in self.router.cache.keys()]
 
-    def park_a(self):
-        for name in ("A", "B", "C"):
-            self.chat(name)                             # C needs room: A, the least recently used, is parked
+    def park(self, name):
+        """`name` asleep in RAM, the others loaded."""
+        for n in (name, *(n for n in self.NAMES if n != name)):
+            self.assertEqual(self.chat(n)[0], 200)      # the last one needs room: the least recently used is parked
         self.wait_until(self.idle)
-        self.assertEqual((self.parked(), self.up()), (["A"], ["B", "C"]))
+        self.assertEqual((self.parked(), self.up()), ([name], [n for n in self.NAMES if n != name]))
         del self.events[:]
+
+    def park_a(self):
+        self.park("A")
+
+    def test_it_wakes_where_the_image_server_was(self):
+        self.park_a()
+        self.made(self.image())                         # the image server stays up, idle, on the card of A
+        self.assertEqual(self.chat("A")[0], 200)
+        self.assertEqual(self.story()[-3:], [("sleep", "B"), ("end", ME), ("wake", "A")])
+        self.assertEqual((self.up(), self.tab.up), (["A", "C"], False))
+
+    def test_a_request_that_came_before_the_job_wakes_it_first(self):
+        self.park_a()
+        replies, names = {}, self.up()
+        threads = [self.answering(n, replies) for n in names]           # all busy: no room for A yet
+        threads.append(self.chat_later("A", replies))
+        self.wait_until(lambda: self.queued() == ["A"])
+        job = self.image()
+        self.wait_until(lambda: job.state == "waiting")
+        time.sleep(0.1)
+        for n in names:
+            self.engines[n].release.set()
+        for t in threads:
+            t.join(10)
+        self.made(job)
+        self.assertEqual({n: r[0] for n, r in replies.items()}, dict.fromkeys(self.NAMES, 200))
+        self.assertLess(self.story().index(("wake", "A")), self.story().index(("start", ME)))
+
+    def test_a_wake_on_another_card_leaves_the_image_server_alone(self):
+        self.park("B")
+        self.made(self.image())
+        self.assertEqual(self.chat("B")[0], 200)
+        self.assertEqual((self.up(), self.tab.up), (["B", "C"], True))
+
+    def test_a_wake_that_took_no_turn_is_refused_during_an_image(self):
+        """An adapter to place on the parked model: it would wake on the card of the image being made."""
+        self.park_a()
+        job = self.making()
+        with self.assertRaisesRegex(GpuBusy, "^card 0 is working for the Images tab: try again when it is done$"):
+            self.svcs["A"].lora_change(lambda engines: None)
+        self.assertEqual((self.tab.up, self.engines["A"].asleep, self.parked()), (True, True, ["A"]))
+        self.tab.free.set()
+        self.made(job)
+        self.svcs["A"].lora_change(lambda engines: None)
+        self.assertEqual((self.tab.up, self.engines["A"].asleep), (False, False))
+
+    def test_the_voice_leaves_only_where_the_wake_lacks_room(self):
+        """Set to sit on the card of a parked model (its own choice never goes there): most models wake beside it."""
+        left, more = [], CARD_MIB - ENGINE_MIB + 1
+        for mib, its_own, status, leaves in ((2000, True, 200, []), (more, True, 200, [[0]]), (more, False, 503, [[0]])):
+            with self.subTest(mib=mib, its_own=its_own):
+                self.speak(None)
+                self.voice_mib = {}
+                self.park_a()
+                self.voice_mib = {0: mib}               # the voice's, or another program's: that one stays
+                self.speak(types.SimpleNamespace(leave=lambda cards: (left.append(cards), self.voice_mib.update(its_own and {0: 0} or {}))))
+                del left[:]
+                got = self.chat("A")
+                self.assertEqual((got[0], left, self.engines["A"].asleep), (status, leaves, status == 503), got)
+        self.assertIn("the model cannot wake: GPU 0 needs 20000 MiB and has 19999 MiB free", got[1])
 
     def test_a_parked_model_stays_parked(self):
         self.park_a()
@@ -622,6 +684,32 @@ class Parked(Beside):
         waiting.join(10)
         self.assertEqual(replies["A"][0], 200)
         self.assertEqual(self.story()[:4], [("wake", "A"), ("evict", "A"), ("start", ME), ("image", "1")])
+
+
+class ParkedOneAtATime(Parked):
+    """The same with one model at a time: the image server is there after each image, and one model of two is parked."""
+    NAMES = ("A", "B")
+    CARDS = {"A": [0], "B": [1]}
+    MAX = 1
+
+    def test_it_wakes_where_the_image_server_was(self):
+        self.park_a()
+        self.made(self.image())
+        self.assertEqual(self.chat("A")[0], 200)
+        self.assertEqual(self.story(), [("end", "B"), ("start", ME), ("image", "1"), ("end", ME), ("wake", "A")])
+
+    def test_a_wake_on_another_card_leaves_the_image_server_alone(self):
+        self.park("B")
+        self.made(self.image())
+        self.assertEqual(self.chat("B")[0], 200)
+        self.assertEqual((self.up(), self.tab.up), (["B"], True))
+
+    def test_a_parked_model_stays_parked(self):
+        self.park_a()
+        self.made(self.image())
+        self.assertEqual((self.story(), self.parked()), ([("end", "B"), ("start", ME), ("image", "1")], ["A"]))
+
+    test_one_that_an_adapter_woke_leaves_the_card = None    # a job ends the model in service only, as always
 
 
 class Loans(unittest.TestCase):

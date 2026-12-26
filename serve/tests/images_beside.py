@@ -4,18 +4,22 @@ from __future__ import annotations
 
 import threading
 import time
+from unittest import mock
 
 from serve import images as I
+from serve.engine.errors import WakeBlocked
 from serve.images_cards import give_cards
+from serve.tests import test_co_resident
 from serve.tests.test_co_resident import CardEngine, CoResident
 
 ME = "images"                                           # sd-server, in `events`
+CARD_MIB, ENGINE_MIB = 32_000, 20_000                   # a card, and what an engine or the image server holds of it
 
 
 class SlotEngine(CardEngine):
     """An engine of `slots` slots (0: one answer at a time), which it says once it runs, as the real one does. The answers whose number is
-    in `held` do not end."""
-    slots = 0
+    in `held` do not end. It wakes only where its memory is free again, as the real one."""
+    slots, cards = 0, ()
 
     def __init__(self, *args):
         super().__init__(*args)
@@ -25,6 +29,16 @@ class SlotEngine(CardEngine):
         self.batch = 0
         super().restart(tries)
         self.batch = self.slots
+
+    def sleep(self, ram_check=None, timeout=120.0):
+        super().sleep(ram_check, timeout)
+        self.parked = dict.fromkeys(self.cards, ENGINE_MIB)
+
+    def wake(self, timeout=120.0, vram_check=None):
+        why = vram_check(self.parked) if vram_check is not None else None
+        if why is not None:
+            raise WakeBlocked(why)
+        super().wake(timeout, vram_check)
 
     def queue_depth(self):                              # for /v1/status
         return 0
@@ -79,13 +93,28 @@ class Beside(CoResident):
     CARDS = {"A": [0], "B": [1]}
     MAX = 2
     CARD = 0
+    ENGINE, TAB = SlotEngine, Tab
 
     def setUp(self):
-        super().setUp()
-        self.router.voice = None
-        self.tab = self.router.images = Tab(self.router, self.CARD, self.events)
+        with mock.patch.object(test_co_resident, "CardEngine", self.ENGINE):
+            super().setUp()
+        self.voice_mib = {}
+        free = mock.patch("serve.util.vram.free_mib", self.free_mib)
+        free.start()
+        self.addCleanup(free.stop)
+        self.tab = self.router.images = self.TAB(self.router, self.CARD, self.events)
+        self.speak(None)
+
+    def speak(self, voice):
+        """The voice beside them, or none."""
+        self.router.voice = voice
         for s in self.router.engines:
+            s.engine.cards, s.WAKE_VRAM_WAIT_S = s.gpu_indices, 0.6
             give_cards(self.router, s)                  # as serve/server.py does for each model
+
+    def free_mib(self, card):
+        held = sum(e.up and not e.asleep and card in e.cards for e in self.engines.values()) + (self.tab.up and card == self.CARD)
+        return CARD_MIB - ENGINE_MIB * held - self.voice_mib.get(card, 0)
 
     def tearDown(self):
         self.tab.free.set()

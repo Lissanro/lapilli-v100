@@ -739,6 +739,11 @@ class Images:
         self.server_state = "stopped"
         print("[server] image server stopped: its card is free", flush=True)
 
+    def making(self) -> bool:
+        """(v0.18) Whether a job has the card now."""
+        with self.lock:
+            return any(j.started and j.state not in STATES_DONE for j in self.jobs.values())
+
     def release_gpu(self) -> bool:
         """Service.ensure_loaded, before the chat engine loads: free the card (the caller holds the fifo, so no job runs). Whether
         sd-server was there (leave_cards)."""

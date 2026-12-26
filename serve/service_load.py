@@ -99,7 +99,10 @@ class ServiceLoad:
     def _ensure_loaded(self):
         if self.stopping.is_set():
             raise EngineDied("the server is stopping")
-        woke = getattr(self.engine, "asleep", False) is not True or self._wake()
+        asleep = getattr(self.engine, "asleep", False) is True
+        if asleep and self.before_wake is not None:     # (Lapilli, v0.18) the image server leaves its card, as before a load
+            self.before_wake()
+        woke = not asleep or self._wake()
         if self.loaded():
             if self._vision_down():
                 print("[server] restarting the vision encoder", flush=True)
@@ -570,7 +573,7 @@ class ServiceLoad:
         restore into a card someone else filled fails halfway, and the state is then lost."""
         if not parked:
             return None
-        deadline = time.time() + self.WAKE_VRAM_WAIT_S
+        deadline, asked = time.time() + self.WAKE_VRAM_WAIT_S, self.before_wake is None
         while True:
             short = {}
             for g, need in parked.items():
@@ -579,6 +582,10 @@ class ServiceLoad:
                     short[g] = (need, free)
             if not short:
                 return None
+            if not asked:                               # (Lapilli, v0.18) the voice may sit there: it leaves, once
+                asked = True
+                self.before_wake(list(short))
+                continue
             if time.time() >= deadline:
                 held = vram.holders(list(short))
                 what = "; ".join(f"GPU {g} needs {n} MiB and has {f} MiB free" for g, (n, f) in short.items())

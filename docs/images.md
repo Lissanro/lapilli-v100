@@ -8,8 +8,9 @@ seconds, with their sound for LTX-2.3. Behind it, the Lapilli server runs [stabl
 
 The cards hold one engine at a time. A picture or a video takes the chat model's turn, like a chat request: once the
 answers being written have ended, the server unloads the chat model and starts `sd-server` on one card. The next chat
-message waits for the job to end, then the server stops `sd-server` and loads the chat model again. `sd-server` listens
-on `127.0.0.1` only, behind the Lapilli server.
+message waits for the job to end, then the server stops `sd-server` and loads the chat model again, or wakes it when it
+was [parked in RAM](configuration/models.md#parking-models-in-ram). `sd-server` listens on `127.0.0.1` only, behind the
+Lapilli server.
 
 With several models loaded at once ([`--max-loaded-models`](configuration/models.md#several-models-loaded-at-once) 2 or more), a job
 takes only the card `sd-server` runs on (`--images-card`). The models on that card finish the answers they are writing, then leave it;

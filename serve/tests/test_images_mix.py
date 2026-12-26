@@ -9,11 +9,10 @@ import random
 import threading
 import time
 import unittest
-from unittest import mock
 
+from serve.engine.errors import WakeBlocked
 from serve.frontend import ChatTemplate
 from serve.service import Service
-from serve.tests import test_co_resident
 from serve.tests.images_beside import ME, Beside, SlotEngine, Tab
 from serve.tests.test_router import TEMPLATE
 
@@ -47,7 +46,7 @@ class Referee:
 
 class SlowEngine(SlotEngine):
     """An engine whose loads, answers and ends take a moment, and pass before the referee."""
-    referee = cards = None
+    referee = None
 
     def __init__(self, tok, name, log):
         super().__init__(tok, name, log)
@@ -64,7 +63,11 @@ class SlowEngine(SlotEngine):
     def wake(self, timeout=120.0, vram_check=None):
         self.referee.takes(self.name, self.cards)
         self.moment()
-        super().wake(timeout, vram_check)
+        try:
+            super().wake(timeout, vram_check)
+        except WakeBlocked as e:
+            self.referee.say(f"{self.name} cannot wake: {e}")
+            raise
 
     def left(self):
         self.moment()
@@ -116,16 +119,16 @@ class Mix(Beside):
     NAMES = ("A", "B", "C", "D")
     CARDS = {"A": [0], "B": [1], "C": [0], "D": [0, 1]}
     SLOTS = {}
+    ENGINE, TAB = SlowEngine, SlowTab
     STEPS, SEEDS = 240, (1, 2, 3)
     KINDS = {"chat": 60, "image": 16, "cancel": 3, "load": 8, "unload": 8, "sleep one": 4, "wake one": 4, "pause": 3, "sleep": 1}
 
     def setUp(self):
         self.referee = Referee(self.MAX)
-        with mock.patch.object(test_co_resident, "CardEngine", SlowEngine), mock.patch("serve.tests.images_beside.Tab", SlowTab):
-            super().setUp()
+        super().setUp()
         self.tab.referee = self.referee
         for s in self.router.engines:
-            s.engine.referee, s.engine.cards, s.engine.slots = self.referee, s.gpu_indices, self.SLOTS.get(s.engine.name, 0)
+            s.engine.referee, s.engine.slots = self.referee, self.SLOTS.get(s.engine.name, 0)
         self.threads, self.jobs, self.said = [], [], []
         self.given, self.had, self.began, self.under_way, self.until = False, False, 0, [], None
 
@@ -246,6 +249,15 @@ class MixOneAtATime(Mix):
     """One model at a time, two of them on engines of slots: some jobs run in a turn, the others borrow every card."""
     SLOTS = {"A": 2, "C": 1}
     MAX = 1
+
+
+class MixWithTheModelCache(Mix):
+    """A model that makes room is parked in RAM, and wakes on its card."""
+    CACHE = 10_000
+
+
+class MixOneAtATimeWithTheModelCache(MixOneAtATime):
+    CACHE = 10_000
 
 
 class MixWithAPool(Mix):

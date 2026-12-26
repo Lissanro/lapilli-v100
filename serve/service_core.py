@@ -236,6 +236,7 @@ class ServiceCore:
     load_kind = "weights"                               # what the running load is: "weights" or "wake"
     on_loaded = None                                    # called after each weights load or wake this service ran
     release_gpu = None                                  # (Lapilli, V100) frees the cards before a load: the image server
+    before_wake = None                                  # (Lapilli, v0.18) and before a sleeping engine wakes (images_cards.py)
     external_sleep = False                              # only an explicit wake may take the GPU back
     lora = None                                         # (Lapilli) the model's adapters (serve/api/lora.py.Adapters), else None
     lora_queued = None                                  # (Lapilli) an adapter load or unload waiting for the first gap
