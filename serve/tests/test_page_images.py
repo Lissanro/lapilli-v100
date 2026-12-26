@@ -195,5 +195,45 @@ class AnImageTheBrowserCouldNotKeep(unittest.TestCase):
                 self.assertEqual(got, {"kept": kept, "broken": []})
 
 
+# two photos given to an edit model while a pack installs, and what stands in their row from one reading of the server to the next
+A_PACK_INSTALLS = r"""
+  const box = elements["im-refs"], create = document.createElement, file = elements["im-fichiers"];
+  let row = [];
+  document.createElement = (tag) => { const el = create(tag), parts = {}; el.querySelector = (what) => (parts[what] ??= create(what)); return el; };
+  Object.defineProperty(box, "textContent", {set() { row = []; }});
+  box.appendChild = (el) => row.push(el);
+  const state = {limits: {}, models: {turbo: {available: true, edit: true}}, jobs: [],
+    install_job: {id: "i1", model: "base", label: "Base", state: "downloading", started: 1, done: 1e9, total: 2e9, step: 1, steps: 2, file: "a.gguf"}};
+  let readings = 0;
+  const read = async () => {                                                 // the page asks every second (20 ms here), the server answers
+    await wait(60);
+    for (const d of asked.splice(0)) if (/^api\/images$/.test(d.url)) { readings++; d.ok(json(state)); }
+    await wait();
+  };
+  document.hidden = false; run("Imagier.montrer()"); await read();
+  file.files = ["a.png", "b.png"].map((name) => new File([name], name, {type: "image/png"}));
+  file.onchange(); await wait();
+  const names = () => row.map((el) => el.querySelector("img").alt).filter((x) => typeof x === "string"), given = names(), before = row;
+  readings = 0; await read(); await read();
+  const same = row === before;
+  row[0].querySelector("button").onclick();                                  // the first one's cross
+  await wait();
+  return {given, readings, same, then: names(), and_the_button_to_add: row.length === 2};
+"""
+PICTURES = r"""
+  const later = c.setTimeout; c.setTimeout = (f, ms) => later(f, ms === 1000 ? 20 : ms);
+  c.createImageBitmap = async () => ({width: 640, height: 480, close() {}});
+  c.FileReader = function () { this.readAsDataURL = () => { this.result = "data:image/png;base64,AA=="; setTimeout(() => this.onload(), 0); }; };
+"""
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class TheReferenceImages(unittest.TestCase):
+    def test_they_stay_under_the_hand_while_a_pack_installs(self):
+        """The row was made again every second: the click on "Add" or on a cross was lost if it came then, and the keyboard lost its place."""
+        self.assertEqual(play(A_PACK_INSTALLS, {"images.reglages": {"modele": "turbo"}}, ("lapilli-images.js",), PICTURES),
+                         {"given": ["a.png", "b.png"], "readings": 2, "same": True, "then": ["b.png"], "and_the_button_to_add": True, "broken": []})
+
+
 if __name__ == "__main__":
     unittest.main()

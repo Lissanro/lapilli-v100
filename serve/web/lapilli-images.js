@@ -244,7 +244,7 @@ const Imagier = (() => {
       b.querySelector(".im-modele__pas").textContent = m.kind === "video" ? tr(`video · ${nf(etapesDe(k))} steps`, `vidéo · ${nf(etapesDe(k))}\u00a0étapes`) : tr(`${nf(etapesDe(k))} steps`, `${nf(etapesDe(k))}\u00a0étapes`);
       const aide = b.querySelector(".im-modele__aide");
       if (m.available) aide.textContent = trServeur(m.description);
-      else if (plan) aide.innerHTML = morceaux([tr("Not installed yet", "Pas encore installé"), tr(`${gb(plan.download)} to download`, `${gb(plan.download)} à télécharger`)]);
+      else if (plan) ecrireBlocs(aide, morceaux([tr("Not installed yet", "Pas encore installé"), tr(`${gb(plan.download)} to download`, `${gb(plan.download)} à télécharger`)]));
       else aide.textContent = tr("Its files are not on the server.", "Ses fichiers ne sont pas sur le serveur.");
     }
     cocher($("im-modele"), reglages.modele);
@@ -311,10 +311,11 @@ const Imagier = (() => {
   }
 
   function dessinerRefs() {
-    const L = lim(), m = modele(reglages.modele), requis = m.refs === "required";
-    const boite = $("im-refs");
-    boite.textContent = "";
-    refs.forEach((r, i) => {
+    const m = modele(reglages.modele), requis = m.refs === "required", video = m.kind === "video", plafond = maxRefs(m);
+    // drawn again every second while a pack installs: the same images keep their tiles and their buttons, a hand is on them
+    const boite = $("im-refs"), cle = JSON.stringify([refs.map((r) => r.apercu), plafond, m.edit, video, requis]), neuf = boite._cle !== cle;
+    if (neuf) { boite._cle = cle; boite.textContent = ""; }
+    (neuf ? refs : []).forEach((r, i) => {
       const c = document.createElement("div");
       c.className = "im-ref"; c.setAttribute("role", "listitem");
       c.innerHTML = `<img alt=""><button type="button" class="btn btn--icone" title="${tr("Remove", "Retirer")}" aria-label="${tr(`Remove ${esc(r.nom)}`, `Retirer ${esc(r.nom)}`)}">${ic("croix")}</button>`;
@@ -324,9 +325,8 @@ const Imagier = (() => {
       c.querySelector("button").onclick = () => { URL.revokeObjectURL(r.apercu); refs.splice(i, 1); dessinerForm(); };
       boite.appendChild(c);
     });
-    const video = m.kind === "video", plafond = maxRefs(m);
     $("lib-im-refs").firstChild.textContent = video ? tr("Start image ", "Image de départ ") : tr("Reference images ", "Images de référence ");
-    if (refs.length < plafond) {
+    if (neuf && refs.length < plafond) {
       const b = document.createElement("button");
       b.type = "button"; b.className = "im-ref__ajouter"; b.id = "im-ajouter";
       b.innerHTML = `${ic("plus", "ic ic--p")}<span>${tr("Add", "Ajouter")}</span>`;
