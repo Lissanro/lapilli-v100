@@ -338,6 +338,21 @@ class OfficeFiles(unittest.TestCase):
         self.assertEqual(self.read(DOCX, name="spec.docx"),
                          '<document name="spec.docx">\nSpec\nPort 9473\tfixed\nkey | value\nworkers | 6\n</document>')
 
+    def test_word_content_controls_and_text_boxes(self):
+        """(Lapilli) What a template puts in a content control (w:sdt) was left out, with no word of it; a text box was read twice."""
+        def p(text):
+            return f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"
+
+        def box(tag):
+            return f"<mc:{tag}><w:txbxContent>{p('Boxed.')}</w:txbxContent></mc:{tag}>"
+        control = "<w:sdt><w:sdtPr/><w:sdtContent>{}</w:sdtContent></w:sdt>"
+        table = f"<w:tbl><w:tr><w:tc>{p('total')}</w:tc><w:tc>{p('1200')}</w:tc></w:tr></w:tbl>"
+        body = (p("Before.") + control.format(p("Held.") + control.format(p("Nested.")) + table) + p("After.")
+                + f"<w:p><w:r><mc:AlternateContent>{box('Choice')}{box('Fallback')}</mc:AlternateContent></w:r></w:p>")
+        mc = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+        data = office({"word/document.xml": f"<w:document {W} {mc}><w:body>{body}</w:body></w:document>"})
+        self.assertEqual(self.read(data), '<document name="f">\nBefore.\nHeld.\nNested.\ntotal | 1200\nAfter.\nBoxed.\n</document>')
+
     def test_powerpoint_in_presentation_order(self):
         self.assertEqual(self.read(PPTX, name="deck.pptx"), '<document name="deck.pptx" slides="2">\n[slide 1]\n'
                          'Roadmap\nShip documents\n\n[slide 2]\nSecond in order\n</document>')

@@ -362,6 +362,7 @@ _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _S = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 _R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 _PR = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+_MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 
 
 def _archive(data: bytes) -> zipfile.ZipFile:
@@ -485,9 +486,20 @@ def _docx(root) -> str:
                 out.append("\n")
         return "".join(out)
 
+    def blocks(parent):
+        """(Lapilli) The paragraphs and tables, those in a content control too: a template's fields, a cover page, a table of contents."""
+        for node in parent:
+            if node.tag in (f"{_W}sdt", f"{_W}sdtContent", f"{_W}customXml"):
+                yield from blocks(node)
+            else:
+                yield node
+
+    for both in list(root.iter(f"{_MC}AlternateContent")):   # (Lapilli) a text box is written twice, the second time for old readers
+        for old in both.findall(f"{_MC}Fallback") if both.find(f"{_MC}Choice") is not None else ():
+            both.remove(old)
     body = root.find(f"{_W}body")
     lines = []
-    for block in (body if body is not None else []):
+    for block in blocks(body if body is not None else []):
         if block.tag == f"{_W}p":
             lines.append(para(block))
         elif block.tag == f"{_W}tbl":
