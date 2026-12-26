@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -12,9 +13,11 @@ from pathlib import Path
 from unittest import mock
 
 from serve.api.lora import Adapters
+from serve.engine import settings as page
 from serve.tests import test_parallel
 
 REAL_POPEN = subprocess.Popen
+LONG = "ok, " + "la " * 15 + "done."                            # the fake engine's answer to LONGREPLY
 
 class RestartWaiters(unittest.TestCase):
     # the fake-engine helpers of test_parallel (its module, not its class, is imported: no duplicate tests)
@@ -54,8 +57,9 @@ class RestartWaiters(unittest.TestCase):
         return out, threads
 
     def joined(self, threads, within=60):
+        end = time.monotonic() + within
         for th in threads:
-            th.join(within)
+            th.join(max(0, end - time.monotonic()))
         self.assertFalse([th for th in threads if th.is_alive()], "a waiter hung")
 
     def clean(self):
@@ -236,6 +240,105 @@ class RestartWaiters(unittest.TestCase):
         self.start(4, fit=0)                                          # the engine turns batching off
         self.kill()
         self.assertEqual(self.chat("hi")["choices"][0]["message"]["content"], "ok, done.")
+
+
+class SlotsChange(unittest.TestCase):
+    """(Lapilli) The page's "Requests served at once" changed while requests wait: they came to an engine of several slots and run on one
+    that serves a single request at a time, or the reverse. Each takes the turn as the engine that runs it asks, and counts as running."""
+    chat, post, joined = RestartWaiters.chat, RestartWaiters.post, RestartWaiters.joined
+    _start, launch, tearDown = RestartWaiters._start, RestartWaiters.start, RestartWaiters.tearDown
+
+    def start(self, slots):
+        said = '" text_prompt=1" if fit >= 2 else ""'             # alone, the fake engine reads ids only, and a restart keeps what was said
+        assert said in test_parallel.FAKE_BATCH
+        with mock.patch.object(test_parallel, "FAKE_BATCH", test_parallel.FAKE_BATCH.replace(said, '""')):
+            self.launch(slots)
+        kept = tempfile.TemporaryDirectory()
+        self.addCleanup(kept.cleanup)
+        self.svc.page_settings = {"path": str(Path(kept.name) / page.FILE), "native_context": 65536, "context_source": "default",
+                                  "vision_source": "default", "arch": "qwen35", "choices": {"slots": {"source": "page"}}}
+
+    def ask(self, path, body):
+        req = urllib.request.Request(self.base + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read())
+
+    def raw(self, text, out, i):
+        try:
+            out[i] = ("ok", self.ask("/v1/completions", {"prompt": text, "max_tokens": 100})["choices"][0]["text"])
+        except urllib.error.HTTPError as e:
+            out[i] = ("http", e.code, json.loads(e.read().decode())["error"]["message"])
+        except Exception as e:      # noqa: BLE001 - reported by the assertions
+            out[i] = ("exc", repr(e))
+
+    def until(self, what, seconds=20):
+        end = time.monotonic() + seconds
+        while not what() and time.monotonic() < end:
+            time.sleep(0.005)
+        self.assertTrue(what())
+
+    def later(self, *requests):
+        threads = [threading.Thread(target=r, daemon=True) for r in requests]
+        for th in threads:
+            th.start()
+        return threads
+
+    def change(self, slots, *requests):
+        """The page asks for `slots` requests at once while the engine works; `requests` come then and wait for its restart."""
+        with self.svc.fifo:
+            self.assertEqual(self.ask("/api/engine-settings", {"slots": slots})["status"], "pending")
+            threads = self.later(*requests)
+            self.until(lambda: self.svc.status["queued"] == len(requests))
+        return threads
+
+    def from_two_to_one(self, send):
+        """Before, the first chat took the turn twice, and the server waited for good; the completions ran at once, each reading the other's."""
+        self.start(2)
+        out = {}
+        texts = ("question", "LONGREPLY", "question", "LONGREPLY")
+        self.joined(self.change("1", *[lambda i=i, t=t: send(t, out, i) for i, t in enumerate(texts)]), 15)
+        self.assertEqual(out, {i: ("ok", LONG if t == "LONGREPLY" else "ok, done.") for i, t in enumerate(texts)})
+        self.assertEqual((self.engine.batch, self.svc.fifo.locked(), self.svc.live_reqs), (0, False, {}))
+
+    def test_chats_that_wait_from_two_to_one(self):
+        self.from_two_to_one(self.post)
+
+    def test_completions_that_wait_from_two_to_one(self):
+        self.from_two_to_one(self.raw)
+
+    def from_one_to_two(self, send):
+        """Before, the next change ended the engine under the chats, which it did not see; the completions ran one at a time."""
+        self.start(0)
+        out = {}
+        threads = self.change("2", *[lambda i=i: send("LONGREPLY", out, i) for i in range(2)])
+        self.until(lambda: self.engine.slot_busy == [True, True])
+        self.assertEqual(self.ask("/api/engine-settings", {"slots": "1"})["status"], "pending")
+        self.joined(threads, 15)
+        self.assertEqual(out, {i: ("ok", LONG) for i in range(2)})
+        self.until(lambda: self.svc.engine_settings()["state"]["status"] == "ok")
+        self.assertEqual((self.engine.batch, self.svc.live_reqs), (0, {}))
+
+    def test_chats_that_wait_from_one_to_two(self):
+        self.from_one_to_two(self.post)
+
+    def test_completions_that_wait_from_one_to_two(self):
+        self.from_one_to_two(self.raw)
+
+    def test_a_change_between_the_wait_and_the_start(self):
+        """The change comes when the request has waited and does not count as running yet: it takes the turn of the engine it finds."""
+        self.start(2)
+        out, real = {}, self.svc._start_request
+
+        def changed_first(*a):
+            self.svc._start_request = real
+            self.ask("/api/engine-settings", {"slots": "1"})
+            self.until(lambda: self.svc.engine_settings()["state"]["status"] == "ok")
+            real(*a)
+        self.svc._start_request = changed_first
+        threads = self.later(lambda: self.post("LONGREPLY", out, "first"))
+        self.until(lambda: self.svc.run_state()["state"] == "generating")
+        self.joined([*threads, *self.later(lambda: self.post("LONGREPLY", out, "next"))], 15)
+        self.assertEqual(out, {k: ("ok", LONG) for k in ("first", "next")})
 
 
 if __name__ == "__main__":

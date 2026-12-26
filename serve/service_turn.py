@@ -582,8 +582,8 @@ class ServiceTurn:
             self.waiting.pop(id(wait_key), None)
 
     def _wait_turn(self, cancel, wait_key, turn, place=None):
-        """Wait for the request's turn, yielding ("ping", None) keep-alives; the FIFO's release is registered on `turn`.
-        False when it was cancelled while queued (already unqueued, `turn` closed)."""
+        """Wait for the request's turn, yielding ("ping", None) keep-alives. True: the engine, as it is now, runs several at once; False:
+        the request holds the FIFO, its release registered on `turn`; None: cancelled while queued (already unqueued, `turn` closed)."""
         try:
             open_gate = yield from self._vram_gate(cancel)   # a queued VRAM resize goes first
         except BaseException:                        # the consumer closed us at a ping: no longer queued
@@ -591,7 +591,7 @@ class ServiceTurn:
             raise
         if not open_gate:                            # cancelled while queued
             self._unqueue(wait_key)
-            return False
+            return None
         if getattr(self.engine, "batch", 0):         # batch slots run requests concurrently, so no fifo
             return True
         # A request waiting for the single turn sends a keep-alive now and then, so a client with a stream idle
@@ -612,5 +612,18 @@ class ServiceTurn:
         if not got or cancel.is_set():
             turn.close()                             # cancellation may win while the FIFO is acquired
             self._unqueue(wait_key)
-            return False
-        return True
+            return None
+        if getattr(self.engine, "batch", 0):         # (Lapilli) it started again meanwhile, with batch slots
+            turn.close()
+            return True
+        return False
+
+    def _load_in_turn(self, par, turn) -> None:
+        """(Lapilli) ensure_loaded under the FIFO, which `turn` holds already unless `par`. An engine that turns out to run one request at a
+        time (the page's "Requests served at once", changed since _wait_turn) leaves it to this one until its end."""
+        if par:
+            self.fifo.acquire()
+            turn.callback(self.fifo.release)
+        self.ensure_loaded()
+        if par and getattr(self.engine, "batch", 0):
+            turn.close()

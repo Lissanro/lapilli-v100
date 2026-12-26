@@ -12,7 +12,7 @@ from pathlib import Path
 from serve import handler as handler_module
 from serve import prompt as prompt_module
 from serve import service as service_module
-from serve import service_raw, service_turn
+from serve import service_turn
 from serve.engine.errors import EngineError
 from serve.engine.mock import MockEngine
 from serve.frontend import ChatTemplate
@@ -162,8 +162,7 @@ class WaitingStream(unittest.TestCase):
 
     def setUp(self):
         # the single turn's waits (the chat and raw routes) read their beat where they are, since the service's split
-        for where, beat in ((service_turn, "QUEUE_BEAT_S"), (service_raw, "QUEUE_BEAT_S"), (handler_module, "QUEUE_BEAT_S"),
-                            (prompt_module, "PRIMED_HOLD_S")):
+        for where, beat in ((service_turn, "QUEUE_BEAT_S"), (handler_module, "QUEUE_BEAT_S"), (prompt_module, "PRIMED_HOLD_S")):
             p = patch.object(where, beat, 0.02)
             p.start()
             self.addCleanup(p.stop)

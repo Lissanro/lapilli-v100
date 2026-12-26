@@ -12,7 +12,7 @@ from typing import Iterator
 from serve.engine.errors import EngineDied, EngineError, EngineSilent, KvRoomRefused
 from serve.prompt import PromptText
 from serve.util.text import Detokenizer, StopMatcher, stop_strings
-from serve.service_core import (KEEPALIVE_S, KV_GROW_ERR, QUEUE_BEAT_S, RATE_SAMPLES, done_line, pass_effective,
+from serve.service_core import (KEEPALIVE_S, KV_GROW_ERR, RATE_SAMPLES, done_line, pass_effective,
                                 prompt_tokens_seen, request_timings)
 from serve.engine.process import request_priority
 
@@ -29,9 +29,6 @@ class ServiceRaw:
         completion_tokens, prompt_tokens, reused, timings).  `text` may be a PromptText (the engine tokenizes)
         or a list of ids.  The server's sampling defaults fill the fields the request leaves out, as on the chat path."""
         sampling = self.with_defaults(sampling)
-        par = bool(getattr(self.engine, "batch", 0))
-        st = {} if par else self.status
-        rate = collections.deque(maxlen=RATE_SAMPLES) if par else self.rate
         wait_key = object()
         ids = text
         detok, n, finish = Detokenizer(self.tok), 0, "length"
@@ -50,63 +47,32 @@ class ServiceRaw:
         with self.status_lock:
             self.status["queued"] += 1
             place = self.fifo.place(request_priority(sampling))      # in the line for the single turn (no engine of several slots has one)
-            if not par:
+            if not getattr(self.engine, "batch", 0):
                 self.waiting[id(wait_key)] = {"api": "completions", "model": self.model,
                                               "prompt_tokens": len(ids), "started": time.time()}
         try:
-            try:
-                open_gate = yield from self._vram_gate(cancel)
-            except BaseException:
-                with self.status_lock:
-                    self.status["queued"] -= 1
-                    self.waiting.pop(id(wait_key), None)
-                raise
-            if not open_gate:
-                with self.status_lock:
-                    self.status["queued"] -= 1
-                    self.waiting.pop(id(wait_key), None)
+            turn = contextlib.ExitStack()
+            par = yield from self._wait_turn(cancel, wait_key, turn, place)   # (Lapilli) as run() waits
+            if par is None:                             # cancelled while queued
                 yield "done", {"finish": "cancel", "completion_tokens": 0, "reused": 0, "timings": None,
                                "prompt_tokens": len(ids)}
                 return
-            turn = contextlib.ExitStack()
-            if not par:
-                got = False
-                try:
-                    while not got and not cancel.is_set():
-                        got = self.fifo.acquire(timeout=QUEUE_BEAT_S, place=place)
-                        if got:
-                            turn.callback(self.fifo.release)
-                        elif cancel.is_set():
-                            break
-                        else:
-                            yield "ping", None
-                except BaseException:
-                    with self.status_lock:
-                        self.status["queued"] -= 1
-                        self.waiting.pop(id(wait_key), None)
-                    raise
-                if not got or cancel.is_set():
-                    turn.close()                        # cancellation may win while the FIFO is acquired
-                    with self.status_lock:
-                        self.status["queued"] -= 1
-                        self.waiting.pop(id(wait_key), None)
-                    yield "done", {"finish": "cancel", "completion_tokens": 0, "reused": 0, "timings": None,
-                                   "prompt_tokens": len(ids)}
-                    return
+            st = {} if par else self.status
+            rate = collections.deque(maxlen=RATE_SAMPLES) if par else self.rate
             with turn:
                 try:
                     with self.status_lock:
                         self.status["queued"] -= 1
                         self.waiting.pop(id(wait_key), None)
-                    with (self.fifo if par else contextlib.nullcontext()):
-                        self.ensure_loaded()
+                        if par:                         # (Lapilli) it counts as running from here on, as in run()
+                            self.live_reqs[id(st)] = (st, rate)
+                    self._load_in_turn(par, turn)
                     with self.status_lock:
                         st.update(busy=True, phase="reading the prompt", prompt_tokens=len(ids), generated=0,
                                   started=time.time(), first_token=None, tool=None, tail="", max_tokens=max_new,
                                   slot=None, reused=None, thread=threading.get_ident(), api="completions",
                                   model=self.model)
                         if par:
-                            self.live_reqs[id(st)] = (st, rate)
                             self.status.update(st)
                         self.last_request_at = time.time()
                         rate.clear()

@@ -146,10 +146,6 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceTurn
         # identity token: only a DONE line replaces engine.last, so a request without one records no stale figures
         engine_last0 = getattr(self.engine, "last", None)
         path = getattr(self.request_ctx, "path", None)   # the API path serving this request
-        # parallel requests keep their own status and rate window; otherwise self.status / self.rate
-        par = bool(getattr(self.engine, "batch", 0))
-        st = {} if par else self.status
-        rate = collections.deque(maxlen=RATE_SAMPLES) if par else self.rate
         wait_key = object()                             # this request's entry in self.waiting
         arrived = getattr(self.request_ctx, "arrived", None) or time.time()
         # when the engine starts reading the prompt; an engine that does not say has no queue of its own, so the
@@ -159,23 +155,26 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceTurn
         with self.status_lock:
             self.status["queued"] += 1
             place = self.fifo.place(request_priority(sampling))      # in the line for the single turn (no engine of several slots has one)
-            if not par:
+            if not getattr(self.engine, "batch", 0):
                 self.waiting[id(wait_key)] = {"api": "anthropic" if path == "/v1/messages" else "openai",
                                               "model": getattr(self.request_ctx, "model", None) or self.model,
                                               "prompt_tokens": len(ids), "started": time.time()}
         try:
             turn = contextlib.ExitStack()
-            if not (yield from self._wait_turn(cancel, wait_key, turn, place)):    # cancelled while queued
+            par = yield from self._wait_turn(cancel, wait_key, turn, place)
+            if par is None:                             # cancelled while queued
                 yield "done", {"finish": "cancel", "completion_tokens": 0, "reused": 0, "timings": None,
                                "reasoning_tokens": 0}
                 return
+            # parallel requests keep their own status and rate window; otherwise self.status / self.rate
+            st = {} if par else self.status
+            rate = collections.deque(maxlen=RATE_SAMPLES) if par else self.rate
             with turn:
                 try:
                     self._start_request(st, rate, par, wait_key, path, ids, max_new)
                     # restart a dead or unloaded engine; parallel requests serialize this start on the fifo
                     try:
-                        with (self.fifo if par else contextlib.nullcontext()):
-                            self.ensure_loaded()
+                        self._load_in_turn(par, turn)
                         self._lora_recheck(sampling, settle=False)   # (Lapilli) a change that landed while it waited
                         gprompt0 = None
                         if forced_now and has_grammar:
