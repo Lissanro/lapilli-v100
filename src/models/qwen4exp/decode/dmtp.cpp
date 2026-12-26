@@ -511,9 +511,11 @@ bool DmtpDrafter::capture(int sess, bool staged, const float* emb, const float* 
         err = "dmtp: begin capture";
         return false;
     }
-    if (ce != cudaSuccess || cudaGraphInstantiate(&gexec_[(size_t) sess], graph, 0) != cudaSuccess) {
+    const cudaError_t ie = ce != cudaSuccess ? ce : cudaGraphInstantiate(&gexec_[(size_t) sess], graph, 0);
+    if (ie != cudaSuccess) {
         if (graph) cudaGraphDestroy(graph);
-        err = std::string("dmtp: draft capture: ") + cudaGetErrorString(ce);
+        (void) cudaGetLastError();
+        err = std::string("dmtp: draft capture: ") + cudaGetErrorString(ie);
         return false;
     }
     cudaGraphDestroy(graph);

@@ -198,8 +198,11 @@ bool Verifier::evict_batch_graph(int keep) {
     }
     if (victim < 0) return false;
     (void) cudaDeviceSynchronize();
-    auto x = exec_bm_.find(bkey(victim));
-    if (x != exec_bm_.end()) { if (x->second != nullptr) cudaGraphExecDestroy(x->second); exec_bm_.erase(x); }
+    for (auto x = exec_bm_.begin(); x != exec_bm_.end();) {   // the row count's every variant
+        if ((int) ((x->first >> 32) & 0x7fffffffu) != victim) { ++x; continue; }
+        if (x->second != nullptr) cudaGraphExecDestroy(x->second);
+        x = exec_bm_.erase(x);
+    }
     auto gc = commit_gm_.find(victim);
     if (gc != commit_gm_.end()) { if (gc->second != nullptr) cudaGraphExecDestroy(gc->second); commit_gm_.erase(gc); }
     auto c = commit_bm_.find(victim);

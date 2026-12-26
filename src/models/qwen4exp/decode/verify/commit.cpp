@@ -173,9 +173,11 @@ bool Verifier::capture_commit_bucket(int b, std::string& err) {
         if (graph) cudaGraphDestroy(graph);
         return false;
     }
-    if (ce != cudaSuccess || !place_graph(exec_c, stale_c, graph, 0)) {
+    // (Lapilli) the instance's own error, taken off the thread, where a later launch's check would find it
+    const cudaError_t ie = ce != cudaSuccess ? ce : place_graph(exec_c, stale_c, graph, 0) ? cudaSuccess : cudaGetLastError();
+    if (ie != cudaSuccess) {
         if (graph) cudaGraphDestroy(graph);
-        err = std::string("verify: commit capture: ") + cudaGetErrorString(ce);
+        err = std::string("verify: commit capture: ") + cudaGetErrorString(ie);
         return false;
     }
     cudaGraphDestroy(graph);

@@ -74,7 +74,9 @@ bool Verifier::stage_batch(const int* slots, const int* lens, int S, const int32
         if (!graph_room || (exec_bm_[bkey(rb)] != nullptr && commit_bm_[rb] != nullptr && commit_gm_[rb] != nullptr)) return true;
         if (graph_room(kBatchGraphBytes, err)) return true;
         err.clear();   // the cache cannot give more: a row count that has not run lately gives up its graphs instead
-        return evict_batch_graph(rb);
+        // (Lapilli) with none to give up, the capture takes the reserve's room, and names its failure when that is short too
+        (void) evict_batch_graph(rb);
+        return true;
     };
     if (!room_for() || !room_for()) return false;
     if (!refresh_ar(err)) return false;
