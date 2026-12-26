@@ -59,6 +59,9 @@ Nothing is rounded twice: every MXFP8 tensor comes from the BF16 checkpoint in o
   same tower on the CPU, the rows' cosine averages 0.993 to 0.9999 over a picture (relative L2 error 0.01 to 0.13, growing with
   the number of patches); the same tower run in BF16 in torch lands about twice as far from the float32 rows as the engine does.
   Single rows of small norm sit lower than the mean. The answers to pictures are in [vision](../models/mistral5.md#vision).
+  (Lapilli) A V100's tensor cores multiply no BF16, so there the weights become FP16 once they are on the card and the rows are FP16. On five
+  pictures of 880 to 2,805 rows, against the same float32 reference, the rows' cosine averages 0.9995 to 0.9999 and the relative L2 error is
+  0.017 to 0.031; in BF16 on the same card (`--exp image_f16_v70=0`) it is 0.995 to 0.998 and 0.046 to 0.084.
 
 ## Quality against the reference
 

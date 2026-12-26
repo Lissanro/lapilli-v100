@@ -170,6 +170,8 @@ turns later; decode speed after the pictures is within a few percent of what it 
 runs them against a server; the encoder's rows against a float32 reference of the tower
 ([precision](../precision/mistral5.md#where-each-stage-rounds)) with `tools/mistral5_vision_parity.py`.
 
+(Lapilli) On a V100 the encoder reads a picture of 880 rows in 0.45 s and one of 2,805 rows in 3.0 s, in FP16; in BF16 it took 1.7 and 9.1 s.
+
 ## Long prompts
 
 A passphrase hidden in numbered filler text and asked for at the end came back exactly at about 100K, 250K and 1,035,000
