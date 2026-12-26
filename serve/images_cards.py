@@ -11,6 +11,16 @@ import time
 from serve.engine.errors import GpuBusy
 
 
+def lent_at_once(router) -> bool:
+    """(v0.18) Whether a job borrows its cards from the router at once, instead of taking the shown model's turn: several models may be
+    loaded together; none is, and that turn would load the first one only to end it; or the model runs on several engines (a pool), of
+    which its turn holds one."""
+    if getattr(router, "max_loaded", 1) > 1:
+        return True
+    loaded = router.loaded_models()
+    return not loaded or len(router.replicas_for(loaded[-1])) > 1
+
+
 def on_lent_cards(images, job) -> None:
     """(v0.18) An image job that borrows its cards from the router (serve/router_loans.py, Images._run). With several chat models loaded at
     once, the image server's card, and only that one: the models there finish what they write and leave it, the others go on serving and

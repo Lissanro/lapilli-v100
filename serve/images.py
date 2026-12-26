@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from serve.engine import lifeline
-from serve.images_cards import on_lent_cards
+from serve.images_cards import lent_at_once, on_lent_cards
 from serve.images_install import Installer, ffmpeg_path, sd_cli_next_to
 
 # The models the page and the API can ask for, in the order the page shows them. Each one: sd-server's recipe,
@@ -528,7 +528,7 @@ class Images:
 
     def _run(self, job: Job) -> None:
         """(Lapilli, v0.18) The shown model's turn and its fifo, or, where they do not say who uses the cards, a loan of the router."""
-        if getattr(self.router, "max_loaded", 1) > 1 or self._run_in_turn(job):
+        if lent_at_once(self.router) or self._run_in_turn(job):
             on_lent_cards(self, job)
 
     def _run_in_turn(self, job: Job) -> bool | None:

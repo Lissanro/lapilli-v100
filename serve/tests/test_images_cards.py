@@ -69,6 +69,38 @@ class OneAtATimeSeveralRegistered(ImageJob, CoResident):
         self.assertEqual(self.order(), [("end", "B"), ("start", "B")])
 
 
+class OneAtATimeNoneLoaded(Beside):
+    """(v0.18) Several models registered, one at a time, none loaded: the image loads none (the shown one loaded, to end at once)."""
+    NAMES = ("A", "B")
+    CARDS = {"A": [0], "B": [1]}
+    MAX = 1
+
+    def test_the_image_loads_no_chat_model(self):
+        self.assertEqual((self.router.multi, self.loaded()), (True, []))
+        self.made(self.image())
+        self.assertEqual((self.story(), self.loaded()), ([("start", ME), ("image", "1")], []))
+        self.assertEqual(self.chat("B")[0], 200)        # the image server leaves the cards, as before any load
+        self.assertEqual(self.story()[2:], [("end", ME), ("start", "B")])
+
+    def test_nor_after_its_model_was_unloaded(self):
+        self.fresh("B")
+        self.router.unload(self.svcs["B"])
+        del self.events[:]
+        self.made(self.image())
+        self.assertEqual(self.story(), [("start", ME), ("image", "1")])
+
+    def test_a_request_during_the_image_waits_for_it(self):
+        job, replies = self.making(), {}
+        waiting = self.chat_later("A", replies)
+        self.wait_until(lambda: self.queued() == ["A"])
+        time.sleep(0.2)
+        self.assertEqual((job.state, self.up()), ("generating", []))
+        self.tab.free.set()
+        waiting.join(10)
+        self.made(job)
+        self.assertEqual((replies["A"][0], self.story()), (200, [("start", ME), ("image", "1"), ("end", ME), ("start", "A")]))
+
+
 class OneModel(ImageJob, CoResident):
     """A router of one model: the job takes its turn and its fifo and ends its engine, whatever its card, as before."""
     NAMES = ("A",)
@@ -565,13 +597,15 @@ class Pool(Beside):
         self.assertEqual((replies["A"][0], self.up(), self.tab.up), (200, ["A", "B", "A2"], False))
 
 
-class PoolOfSlots(Pool):
-    """The same with one model at a time."""
+class PoolOneAtATime(Pool):
+    """The same with one model at a time: its turn ended the first replica only, and the image began beside the other."""
     NAMES = ("A",)
     MAX = 1
+    SLOTS = None
 
     def test_both_replicas_leave_and_come_back(self):
-        self.engines["A"].slots = self.engines["A2"].slots = 2
+        if self.SLOTS:
+            self.engines["A"].slots = self.engines["A2"].slots = self.SLOTS
         self.fresh("A")
         job, replies = self.making(), {}
         self.assertEqual(self.up(), [])
@@ -581,6 +615,11 @@ class PoolOfSlots(Pool):
         waiting.join(10)
         self.made(job)
         self.assertEqual((replies["A"][0], self.up(), self.tab.up), (200, ["A", "A2"], False))
+
+
+class PoolOfSlots(PoolOneAtATime):
+    """And on engines of slots."""
+    SLOTS = 2
 
 
 class Parked(Beside):
