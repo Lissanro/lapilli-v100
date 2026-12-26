@@ -443,6 +443,7 @@ class ServiceCore:
         self.best: dict[str, dict] = {}                 # fastest whole request of this engine: "decode", "prefill"
         self._best_gen = getattr(self.engine, "gen", 0)  # the engine process the figures came from
         self.pool_gpu = None
+        self.pool_others: list = []                      # (Lapilli) --gpu-mode pool, on the first: the model's other engines
         self.history = collections.deque(maxlen=500)    # finished requests, newest last
         self.requests_done = 0                           # finished requests since start
         self.totals = {"prompt": 0, "reused": 0, "written": 0, "prompt_ms": 0.0, "decode_ms": 0.0}   # their sums

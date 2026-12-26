@@ -16,6 +16,7 @@ from serve.engine.mock import MockEngine
 from serve.engine.process import ProcessEngine
 from serve.frontend import ChatTemplate
 from serve.handler import serve
+from serve.router import Router
 from serve.service import Service
 from serve.util.text import ByteTokenizer
 
@@ -329,6 +330,108 @@ class Waits(unittest.TestCase):
         st = self.request("/api/engine-settings")[1]["state"]
         self.assertEqual((st["status"], "waiting_for" in st), ("ok", False))
         self.assertEqual(self.engine.max_context, 65536)
+
+
+class EveryEngine(unittest.TestCase):
+    """(v0.18) --gpu-mode pool, a model on two engines, one a card: what the page sets reaches both. Only the first had it, and half the
+    requests went on with the context, the image input and the answer defaults of before until the server started again."""
+    request, wait_state = Applied.request, Applied.wait_state
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        tok = ByteTokenizer()
+        self.engines = [HeldEngine(tok, ["--model", "m.basalt", "--max-context", "32768", "--gpu", str(i)]) for i in (0, 1)]
+        kept = {"path": str(Path(self.dir.name) / page.FILE), "native_context": 65536,
+                "context_source": "default", "vision_source": "default", "vision_available": True}
+        self.svcs = [Service(e, tok, ChatTemplate.from_file(TEMPLATE)) for e in self.engines]
+        for card, s in enumerate(self.svcs):
+            s.gpu_index, s.gpu_indices = card, [card]
+            s.page_settings = kept                                      # one object, as replica_configs leaves it
+        self.svc, other = self.svcs
+        other.share_model_state(self.svc)
+        self.httpd = serve(Router([self.svc], pools={self.svc: self.svcs}), port=0)
+        self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+
+    def tearDown(self):
+        for e in self.engines:
+            e.ends.set()
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        for s in self.svcs:
+            if s.vision is not None:
+                s.vision.close()
+        self.dir.cleanup()
+
+    def contexts(self):
+        return [e.max_context for e in self.engines]
+
+    def test_a_new_context_reaches_both(self):
+        self.request("/api/engine-settings", {"context": 65536})
+        self.assertEqual(self.wait_state("ok", "failed")["status"], "ok")
+        self.assertEqual(self.contexts(), [65536, 65536])
+        self.assertEqual([e.starts[-1][-2:] for e in self.engines], [["--gpu", "0"], ["--gpu", "1"]])   # each on its own card
+        self.assertEqual(page.load(self.svc.page_settings["path"]), {"max_context": 65536})
+        self.assertEqual([s.settings_queued for s in self.svcs], [None, None])
+        for e in self.engines:
+            e.ends.set()
+        self.assertEqual(self.request("/v1/chat/completions", {"messages": [{"role": "user", "content": "Hi"}], "max_tokens": 4})[0], 200)
+
+    def test_the_image_input_reaches_both(self):
+        for state in ("on", "off"):
+            self.request("/api/engine-settings", {"vision": state})
+            self.assertEqual(self.wait_state("ok", "failed")["status"], "ok")
+            self.assertEqual([(s.vision is not None, "--vision" in e.starts[-1]) for s, e in zip(self.svcs, self.engines)],
+                             [(state == "on",) * 2] * 2)
+            self.assertIsNot(self.svcs[0].vision, self.svcs[1].vision) if state == "on" else None
+
+    def test_one_that_does_not_start_puts_both_back(self):
+        self.engines[1].fits = 32768                                    # another program holds a part of its card
+        self.request("/api/engine-settings", {"context": 65536})
+        st = self.wait_state("failed", "ok")
+        self.assertEqual((st["status"], st["restored"]), ("failed", True))
+        self.assertIn("65536", st["error"])
+        self.assertEqual((self.contexts(), [e.alive() for e in self.engines]), ([32768, 32768], [True, True]))
+        self.assertEqual([page.context_of(e.spawn[1]) for e in self.engines], [32768, 32768])
+        self.assertEqual(page.load(self.svc.page_settings["path"]), {})
+
+    def test_one_that_is_not_loaded_takes_it_at_its_next_load(self):
+        self.svcs[1].unload()
+        self.request("/api/engine-settings", {"context": 65536})
+        self.assertEqual(self.wait_state("ok", "failed")["status"], "ok")
+        self.assertEqual((self.engines[0].max_context, self.engines[1].alive(), self.engines[1].starts), (65536, False, []))
+        self.svcs[1].load()
+        self.assertEqual(self.contexts(), [65536, 65536])
+
+    def test_a_response_on_either_holds_the_change(self):
+        """And the requests that come meanwhile wait for the new engines, whichever card they are given."""
+        got = []
+
+        def chat():
+            got.append(self.request("/v1/chat/completions", {"messages": [{"role": "user", "content": "Hi"}], "max_tokens": 4})[0])
+        for busy in self.engines:
+            busy.fresh = threading.Thread(target=chat)
+            busy.fresh.start()
+        self.assertTrue(all(e.writing.wait(10) for e in self.engines))  # one response on each card
+        self.engines[0].ends.set()                                      # the first ends: the second still writes
+        self.engines[0].fresh.join(0.5)
+        self.assertEqual(self.request("/api/engine-settings", {"context": 65536})[1].get("waiting_for"), "response")
+        late = [threading.Thread(target=chat) for _ in range(2)]
+        for x in late:
+            x.start()
+        time.sleep(0.4)
+        self.assertEqual(([e.starts for e in self.engines], len(got)), ([[], []], 1))
+        self.engines[1].ends.set()
+        self.assertEqual(self.wait_state("ok", "failed")["status"], "ok")
+        for x in (*late, *(e.fresh for e in self.engines)):
+            x.join(10)
+        self.assertEqual((got, self.contexts()), ([200] * 4, [65536, 65536]))
+
+    def test_the_answer_defaults_reach_both(self):
+        code, _ = self.request("/api/engine-settings", {"defaults": {"temperature": 0.3, "reasoning_effort": "low"}})
+        self.assertEqual(code, 200)
+        self.assertEqual([(s.sampling_defaults.get("temperature"), s.reasoning_effort) for s in self.svcs], [(0.3, "low")] * 2)
+        self.request("/api/engine-settings", {"defaults": {"temperature": None}})
+        self.assertEqual([s.sampling_defaults.get("temperature") for s in self.svcs], [None, None])
 
 
 if __name__ == "__main__":

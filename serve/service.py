@@ -48,6 +48,7 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceTurn
         self.monitor = primary.monitor
         self.request_ctx = primary.request_ctx
         self.lora = primary.lora                         # (Lapilli) one set of adapters and names for the model's engines
+        primary.pool_others.append(self)                 # (Lapilli) the page's settings reach every engine of the model
 
     def run(self, ids, thinking, tools, max_new, sampling, cancel, force=None, session=None,
             live=None, stream_tools: bool = True, pin_session: bool = False) -> Iterator[tuple[str, object]]:

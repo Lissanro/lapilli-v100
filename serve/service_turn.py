@@ -87,8 +87,9 @@ class ServiceTurn:
             kept = page.load(ps["path"])
             kept["defaults"] = new
             page.save(ps["path"], kept)
-        self.page_defaults = new
-        self.apply_answer_defaults()
+        for s in self._settings_engines():               # (v0.18) --gpu-mode pool: a request reads those of the engine it is given
+            s.page_defaults = new
+            s.apply_answer_defaults()
         print(f"[server] answer defaults: {', '.join(f'{k}={v}' for k, v in new.items()) or 'none from the page'}", flush=True)
         return {"status": "ok", "defaults": self.answer_defaults()}
 
@@ -306,6 +307,9 @@ class ServiceTurn:
             job["lora"] = self.check_page_lora(lora, taken)
         if not job:
             raise ValueError("nothing to change: give context, vision and/or drafts")
+        for s in self.pool_others:                       # (v0.18) --gpu-mode pool: new requests wait at each engine of the model
+            with s.vram_cv:
+                s.settings_queued = job
         with self.vram_cv:
             self.settings_queued = job
             self.settings_state = {"status": "pending", "at": int(time.time()), **job}
@@ -319,8 +323,8 @@ class ServiceTurn:
         {"waiting_for": "response"} while a response is written (the restart comes at its end, new requests waiting behind
         it); {} when none is: the restart starts now. The page says "Waiting for the current response to finish…" only in the
         first case (it said it at rest too, before the restart). Read at each answer, never kept in the state."""
-        with self.status_lock:
-            return {"waiting_for": "response"} if self.live_reqs or self.status.get("busy") else {}
+        with self.status_lock:                           # one lock for the engines of a pool (share_model_state)
+            return {"waiting_for": "response"} if any(s.live_reqs or s.status.get("busy") for s in self._settings_engines()) else {}
 
     def _page_adapters(self, block: dict, args: list[str]) -> tuple:
         """(Lapilli, v0.16) The Apply's adapters: the page's (strict: a file gone since the POST is a LoraError), then those
@@ -362,15 +366,19 @@ class ServiceTurn:
                 with self.vram_cv:
                     job = self.settings_queued
                     if job is None:
+                        self.settings_worker = None      # with the look at the queue: a change that comes now starts its own
                         return
                 if self._apply_engine_settings(job, 0.2) is None:
                     time.sleep(0.05)
         finally:
             with self.vram_cv:
-                self.settings_worker = None
-                if self.stopping.is_set():
-                    self.settings_queued = None
-                self.vram_cv.notify_all()
+                if self.settings_worker is threading.current_thread():
+                    self.settings_worker = None
+            for s in self._settings_engines():
+                with s.vram_cv:
+                    if self.stopping.is_set():
+                        s.settings_queued = None
+                    s.vram_cv.notify_all()
 
     def _set_engine_vision(self, on: bool, keep=None) -> None:
         """The server side of the in-engine encoder: `keep` (the previous one) back, a new one, or none."""
@@ -384,104 +392,146 @@ class ServiceTurn:
             v.attach(self.engine)
             self.vision = v
 
-    def _apply_engine_settings(self, job: dict, wait: float) -> dict | None:
-        """Restart the engine with the job's settings when the turn and the control lines come free within `wait`
-        seconds and no request runs; None otherwise (the job stays queued). The state says ok or failed."""
-        from serve.engine import settings as page
+    def _settings_engines(self) -> list:
+        """The engines a change of the page restarts: this one and, with --gpu-mode pool, the model's others."""
+        return [self, *self.pool_others]
 
+    def _settings_gap(self, held: list, wait: float) -> bool:
+        """This engine at a gap: its turn and its control lines taken within `wait` seconds each (their releases added to `held`), no
+        request running, and no POST /sleep holding it: its cards are then another program's until POST /wake."""
         def take(lock):
             return lock.acquire(timeout=wait) if wait else lock.acquire(blocking=False)
-        if self.external_sleep or not take(self.fifo):   # held by POST /sleep: its cards are another program's until POST /wake
-            return None
+        if self.external_sleep or not take(self.fifo):
+            return False
+        held.append(self.fifo.release)
         ctl = getattr(self.engine, "ctl", None) if getattr(self.engine, "batch", 0) else None
-        if ctl is not None and not take(ctl):
-            self.fifo.release()
-            return None
-        done = False
+        if ctl is not None:
+            if not take(ctl):
+                return False
+            held.append(ctl.release)
+        return not (self.live_reqs or self.external_sleep)
+
+    def _settings_args(self, job: dict) -> list[str]:
+        """This engine's own arguments with the job's context, image input, drafts and choices."""
+        from serve.engine import settings as page
+        args = list(self.engine.spawn[1])
+        if "context" in job:
+            args = page.with_context(args, job["context"])
+        if "vision" in job:
+            args = page.with_vision(args, job["vision"] == "on")
+        if "drafts" in job:
+            args = page.with_drafts(args, job["drafts"] == "on")
+        for k in page.CHOICES:
+            if k in job:
+                args = page.with_choice(args, page.CHOICES[k], job[k])
+        return args
+
+    def _settings_parked(self) -> bool:
+        """Parked in RAM by the model cache: its cards are another model's, and it is not restarted beside that one."""
+        return self.parked and getattr(self.engine, "asleep", False) is True
+
+    def _change_engine(self, job: dict, args: list[str], lora) -> tuple:
+        """This engine ended and, when it ran, started again with `args`: (what ran before, for _change_back; its failure or None)."""
+        eng, parked = self.engine, self._settings_parked()
+        ran = self.loaded() and not parked
+        before = (eng.spawn, self.vision, self.lora, ran)
+        if parked:
+            eng.discard()                                # ended there without its GPU memory back
+        elif ran:
+            eng.unload()
+        eng.spawn = (eng.spawn[0], args) + tuple(eng.spawn[2:])
+        if "vision" in job:
+            self._set_engine_vision(job["vision"] == "on")
+        self.lora = lora
+        if not ran:
+            return before, None
+        tries = self.start_tries
+        self.start_tries = 1                             # a context that does not fit is said at once, not three times
+        self.lora_strict = "lora" in job                 # (v0.16) an adapter the engine refuses fails the Apply
         try:
-            if self.live_reqs or self.external_sleep:
+            self.ensure_loaded()
+        except Exception as e:                           # EngineStartError, GpuBusy, EngineDied: back to what ran
+            return before, e
+        finally:
+            self.start_tries = tries
+            self.lora_strict = False
+        return before, None
+
+    def _change_back(self, job: dict, before: tuple) -> str | None:
+        """What _change_engine replaced, started again when it ran; the words of its own failure, or None."""
+        spawn, vision, lora, ran = before
+        if ran:
+            try:
+                self.engine.unload()
+            except Exception:
+                pass
+        self.engine.spawn = spawn
+        if "vision" in job:
+            if self.vision is not None and self.vision is not vision:
+                self.vision.close()                      # it never served: its work folder goes
+            self._set_engine_vision(vision is not None, vision)
+        self.lora = lora                                 # (v0.16) the adapters that ran, with their names
+        if not ran:
+            return None
+        try:
+            self.ensure_loaded()
+        except Exception as e:
+            why = str(e).strip() or type(e).__name__
+            print(f"[server] warning: the previous engine settings did not start either ({why})", flush=True)
+            return why
+        return None
+
+    def _apply_engine_settings(self, job: dict, wait: float) -> dict | None:
+        """Restart the engine (with --gpu-mode pool, each of the model's engines in turn) with the job's settings when the turn and the
+        control lines come free within `wait` seconds and no request runs; None otherwise (the job stays queued). One that does not
+        start puts them all back. The state says ok or failed."""
+        from serve.engine import settings as page
+        engines, held, done = self._settings_engines(), [], False
+        try:
+            if not all(s._settings_gap(held, wait) for s in engines):
                 return None
             with self.vram_cv:
                 if self.settings_queued is not job:      # replaced meanwhile: the worker takes the newer one
                     return None
                 self.settings_state = {"status": "applying", "at": int(time.time()), **job}
-            eng = self.engine
-            old_spawn, old_vision = eng.spawn, self.vision
-            args = list(old_spawn[1])
-            if "context" in job:
-                args = page.with_context(args, job["context"])
-            if "vision" in job:
-                args = page.with_vision(args, job["vision"] == "on")
-            if "drafts" in job:
-                args = page.with_drafts(args, job["drafts"] == "on")
-            for k in page.CHOICES:
-                if k in job:
-                    args = page.with_choice(args, page.CHOICES[k], job[k])
-            old_lora = new_lora = self.lora
-            if "lora" in job:                            # (v0.16) the page's adapters, then the API's, and their room
+            plans = [(s, s._settings_args(job), s.lora) for s in engines]
+            if "lora" in job:                            # (v0.16) the page's adapters, then the API's, and their room; never a pool's
                 try:
-                    new_lora, args = self._page_adapters(job["lora"], args)
+                    new_lora, args = self._page_adapters(job["lora"], plans[0][1])
                 except LoraError as e:                   # a file gone since the POST: nothing restarted, nothing kept
                     print(f"[server] warning: engine settings not applied ({e})", flush=True)
                     self.settings_state = {"status": "failed", "error": str(e), "restored": True, "at": int(time.time()), **job}
                     done = True
                     return dict(self.settings_state)
-            # parked in RAM, its cards another model's: ended there without its GPU memory back, never restarted beside that model
-            parked = self.parked and getattr(eng, "asleep", False) is True
-            was_loaded = self.loaded() and not parked
+                plans = [(self, args, new_lora)]
             what = ", ".join(f"{k} {v}" if k != "lora" else
                              f"lora {len(v['adapters'])} adapters and {len(v['names'])} model names" for k, v in job.items())
-            print(f"[server] engine settings: {what}" + (" (restarting the engine)" if was_loaded else
-                                                         " (applied when the model loads)"), flush=True)
-            if parked:
-                eng.discard()
-            elif was_loaded:
-                eng.unload()
-            eng.spawn = (old_spawn[0], args) + tuple(old_spawn[2:])
-            if "vision" in job:
-                self._set_engine_vision(job["vision"] == "on")
-            self.lora = new_lora
-            failure = None
-            if was_loaded:
-                tries = self.start_tries
-                self.start_tries = 1                     # a context that does not fit is said at once, not three times
-                self.lora_strict = "lora" in job         # (v0.16) an adapter the engine refuses fails the Apply
-                try:
-                    self.ensure_loaded()
-                except Exception as e:                   # EngineStartError, GpuBusy, EngineDied: back to what ran
-                    failure = e
-                finally:
-                    self.start_tries = tries
-                    self.lora_strict = False
+            running = sum(s.loaded() and not s._settings_parked() for s in engines)
+            print(f"[server] engine settings: {what}" + (" (applied when the model loads)" if not running else " (restarting the engine)"
+                                                         if running == 1 else f" (restarting {running} engines)"), flush=True)
+            changed, failure = [], None
+            for s, args, lora in plans:
+                before, failure = s._change_engine(job, args, lora)
+                changed.append((s, before))
+                if failure is not None:
+                    break
             if failure is not None:
                 why = str(failure).strip() or type(failure).__name__
                 print(f"[server] warning: engine settings not applied ({why}): back to the previous ones", flush=True)
-                try:
-                    eng.unload()
-                except Exception:
-                    pass
-                eng.spawn = old_spawn
-                if "vision" in job:
-                    if self.vision is not None and self.vision is not old_vision:
-                        self.vision.close()              # it never served: its work folder goes
-                    self._set_engine_vision(old_vision is not None, old_vision)
-                self.lora = old_lora                     # (v0.16) the adapters that ran, with their names
                 again = None                             # the previous settings' own failure, if they fail too
-                try:
-                    self.ensure_loaded()
-                except Exception as e2:
-                    again = str(e2).strip() or type(e2).__name__
-                    print(f"[server] warning: the previous engine settings did not start either ({again})", flush=True)
+                for s, before in changed:
+                    again = s._change_back(job, before) or again
                 # restored: the page says "back on the previous settings" from this field, not from the error's words
                 self.settings_state = {"status": "failed", "error": why, "restored": again is None,
                                        **({"restore_error": again} if again else {}), "at": int(time.time()), **job}
                 done = True
                 return dict(self.settings_state)
-            if "vision" in job and job["vision"] == "off" and old_vision is not None:
-                try:
-                    old_vision.close()
-                except Exception:
-                    pass
+            for _, (_, vision, _, _) in changed:
+                if job.get("vision") == "off" and vision is not None:
+                    try:
+                        vision.close()
+                    except Exception:
+                        pass
             ps = self.page_settings
             with page.LOCK:                              # (v0.16) another writer's change is never undone
                 kept = page.load(ps["path"])
@@ -511,13 +561,13 @@ class ServiceTurn:
             done = True
             return dict(self.settings_state)
         finally:
-            if ctl is not None:
-                ctl.release()
-            self.fifo.release()
-            with self.vram_cv:
-                if done and self.settings_queued is job:   # a newer one stays queued
-                    self.settings_queued = None
-                self.vram_cv.notify_all()
+            for release in reversed(held):
+                release()
+            for s in engines:
+                with s.vram_cv:
+                    if done and s.settings_queued is job:   # a newer one stays queued
+                        s.settings_queued = None
+                    s.vram_cv.notify_all()
 
     def _unqueue(self, wait_key) -> None:
         """The request is no longer waiting."""
