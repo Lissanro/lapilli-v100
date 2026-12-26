@@ -317,6 +317,8 @@ std::string& tensor_link_mode();
 std::unique_ptr<model::ModelSession> make_session(Mistral5Model& model, std::string& err);
 /// The device bytes of a position's cells (every cache's, side by side) and of a slot's own state and graphs.
 uint64_t cell_bytes(const Geometry& g, KvFmt kv, bool mtp);
+/// (Lapilli) The number a parked conversation's cells carry. An FP8 row takes as many bytes as an INT8 one: this alone tells them apart.
+constexpr int cell_format(KvFmt kv) { return 0x4d35 + (int) kv; }
 uint64_t slot_bytes(const Geometry& g, bool mtp, int rows);
 /// The device bytes of the batch window's shared scratch for `rows` rows (0: none).
 /// Without `need_lp` no row_logprobs scratch, without `need_draft_screen` / `need_draft_logits` no drafter head screen or

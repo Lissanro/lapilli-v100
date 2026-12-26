@@ -225,6 +225,9 @@ int main() {
         same("another tier's staging", k.group_bytes, (uint64_t) plain.launch_experts * 5 * kMiB);
         same("another tier's activations", k.act_bytes, prefill::mmq::q8_bytes(2048, 4096));
     }
+    // a conversation parked with one --kv is read again, not mounted, under the other: the cells have the same size, not the same number
+    same("a cell's row in FP8 and INT8", kv_row_bytes(KvFmt::Fp8), kv_row_bytes(KvFmt::Int8));
+    count("parked cells name their format", cell_format(KvFmt::Fp8) != cell_format(KvFmt::Int8), 1);
     std::printf("%s (%d checks, %d failed)\n", g_fail ? "FAILURES" : "ok", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }
