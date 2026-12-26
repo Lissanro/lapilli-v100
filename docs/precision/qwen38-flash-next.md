@@ -4,8 +4,9 @@ Where Flash-Next rounds and what each rounding costs. Guide: [Flash-Next](../mod
 Method: the [quality suite](quality-suite.md) (preferred). The KLD, PPL and top-1 figures on this page were measured with [wikitext KLD](quality.md#wikitext-kld).
 
 (Lapilli) The scores and speeds of this page are Basalt's, measured on Blackwell cards. A V100 runs these steps on its own kernels
-([V100](../v100.md)); its scores are in the [README](../../README.md#the-models). Where the tables below say 2,048 tokens, a chunk
-streams every expert from 6,144 tokens on with one V100, and from 2,560 with two (4,096 with `--peer-exclusive`).
+([V100](../v100.md)); its scores are in the [README](../../README.md#the-models). It does not take `--kv nvfp4` or `k8v5`. Where the
+tables below say 2,048 tokens, a chunk streams every expert from 6,144 tokens on with one V100, and from 2,560 with two (4,096 with
+`--peer-exclusive`).
 
 Test setup: RTX 5090 at 400 W with an RTX 5060 Ti at 180 W as the peer expert tier, 128 GB of system RAM. Each number names its
 build. Geometry: 2560 hidden, 4 hyper-connection streams, 48 layers (36 GDN, 12 QSA), 512 experts, top-10.

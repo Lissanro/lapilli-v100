@@ -49,7 +49,7 @@ python3 tools/convert/convert.py --checkpoint DeepSeek-V4.1-Flash-1214 --stream-
 ```
 
 (Lapilli) A V100 refuses a native pack: it does not compute MXFP8, and the start stops at the first tensor of that type and names
-it. For a V100, convert from a GGUF set whose tensors are in GGUF types.
+it. For a V100, convert from a GGUF set that holds no MXFP8 tensor. Its Engram table may be MXFP8: the processor reads that one.
 
 ### Community STQ packs
 

@@ -204,6 +204,10 @@ namespace, supply its `namespace` alongside its `name`. The server offers only t
 
 Unless `relaxed-drafting` is on, output is exactly plain decoding's.
 
+(Lapilli) Two models start otherwise than the table says. Hy4-flash starts without prompt lookup (`suffix-draft` 0, and so `spec` 6),
+which made it slower on V100s: `--suffix-draft 3` turns it on. On a V100, Mistral 5 Nano starts without its drafter (`spec` 0):
+`--spec 4` turns it on.
+
 <!-- flag rows: server engine -->
 | Setting | Where | Type, values | Default | What it does |
 | --- | --- | --- | --- | --- |
