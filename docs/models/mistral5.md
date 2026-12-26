@@ -6,8 +6,7 @@ terms): 95B parameters, about 7B active a token, text and images. Runs with the 
 `basalt serve PACK`. What it supports next to the others: [models](index.md).
 
 (Lapilli) This page describes Blackwell cards, and its figures are Basalt's. A V100 has no matrix instruction for FP8, BF16 or int8, so
-this model runs there on kernels of its own: it reads a prompt in decode windows of 16 rows unless `--exp prompt_chunks_v70=N` is given
-([diagnostics](../configuration/diagnostics.md)), and it refuses `--gpu-mode tensor`.
+this model runs there on kernels of its own, and it refuses `--gpu-mode tensor`; the notes marked (Lapilli) below say where it differs.
 
 ## Pack
 
@@ -79,6 +78,10 @@ The `mistral5` architecture (code in `src/models/mistral5`):
   The MXFP8 projections are W8A8 products on the FP8 block-scaled tensor cores (activations rounded to E4M3 per 32 values); the experts are grouped by expert on the
   int8 tensor cores against their MXFP4 bytes in place; the DeltaProduct state is kept as the rows go. Shorter reads run
   as decode windows.
+  (Lapilli) A V100 reads more than 80 rows in chunks of up to 8,192: no expert is copied for them, each card computes the rows that chose
+  its own, so every expert has to be on a card. Fewer rows, or a prompt read while an expert is in RAM, go 16 at a time as decode windows
+  ([flags](../configuration/diagnostics.md#mistral-5-nano-flags-lapilli-v100)). As on Basalt's cards, a chunk and a window round differently in the
+  last places; the width of a chunk, or of a window, changes no bit.
 - **Decode:** windows of up to 16 rows. The projections read their weights once a window, the experts run grouped by
   expert, the attention splits each row's chosen keys in chunks and merges them, so a row's result does not depend on the
   rows beside it: drafting gives plain decoding's tokens.

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <algorithm>
+#include <climits>
 #include <cstdint>
 
 namespace basalt::models::mistral5 {
@@ -34,6 +35,11 @@ inline uint64_t staging_need(uint64_t need, uint64_t avail, uint64_t loan, uint6
     const uint64_t beside = avail > loan ? avail - loan : 0;
     return beside + floor >= staging ? need : std::max(need, beside + staging);
 }
+
+/// (Lapilli, V100) The rows from which a read runs as a chunk rather than windows of `window_rows`, no expert being copied in for it: a chunk takes
+/// about 0.1 s before its first row, as four or five windows do on two V100s. `asked`: --exp prompt_chunks_v70, 0 for windows always.
+constexpr int kChunkWindowsV70 = 5;
+inline int chunk_from_v70(int asked, int window_rows) { return asked > 0 ? std::max(asked, window_rows) : INT_MAX; }
 
 /// (Lapilli, V100) The canonical prompt grid with other slots running (kGridRows on upstream's cards, one chunk of theirs): a piece of a read
 /// is how long the other slots wait, since none reads beside their windows. One chunk of `widest` rows where the card reads in chunks; else

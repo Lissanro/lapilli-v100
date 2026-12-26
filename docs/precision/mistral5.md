@@ -43,6 +43,8 @@ Nothing is rounded twice: every MXFP8 tensor comes from the BF16 checkpoint in o
   fewer runs as decode windows. A prompt chunk's DeltaProduct scan sums a row's dot products of the state in a different order from a window's scan (all of
   a row's dots together, the steps' coupling from the rows' inner products), so a prompt's states and a window's differ in the last
   FP32 bits; both are within 1e-6 of an FP64 reference.
+  (Lapilli) On a V100 every product of a chunk (more than 80 rows) takes its rows in FP16, rounded once from FP32, against the pack's
+  MXFP8, BF16 and MXFP4 matrices as they are.
 - **Indexer:** the scores that choose each row's best 2,048 keys use the FP8 indexer keys the release specifies; the attention
   itself reads the FP8 key and value rows.
 - **Nucleus sampling** can sort up to 1,024 candidates for a single session with top-k disabled,

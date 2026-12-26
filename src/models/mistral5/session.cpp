@@ -480,7 +480,8 @@ int64_t Session::keys_of(int64_t last) const {
 }
 
 // The grid a read is cut on between the other slots' rounds. (Lapilli) A V100 reads kGridRows in 1,024 windows, the other conversations stopped
-// all that time: its grid is what it reads in one go (pass_plan.hpp). A row's bits do not depend on the window or the chunk it is read in.
+// all that time: its grid is what it reads in one go (pass_plan.hpp). A row's bits depend neither on its window's width nor on its chunk's; the two
+// round differently in the last places (chunk_from).
 int Session::prefill_window_rows() const {
     if (m_.slots() <= 1) return 0;
     if (!basalt::volta::card()) return kGridRows;

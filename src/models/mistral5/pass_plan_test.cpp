@@ -7,7 +7,9 @@
 #include <cstdio>
 
 namespace {
+using basalt::models::mistral5::chunk_from_v70;
 using basalt::models::mistral5::grid_rows_v70;
+using basalt::models::mistral5::kChunkWindowsV70;
 using basalt::models::mistral5::pass_chunks;
 using basalt::models::mistral5::room_chunks;
 using basalt::models::mistral5::staging_need;
@@ -121,6 +123,11 @@ int main() {
                         ++failures;
                     }
                 }
+    // (Lapilli) where a V100 starts to read in chunks: never under a window, never at all when 0 is asked
+    expect(chunk_from_v70(kChunkWindowsV70 * W, W), 80, "a V100's chunks from five windows on");
+    expect(chunk_from_v70(3, W), W, "no chunk narrower than a window");
+    expect(chunk_from_v70(2048, W), 2048, "the number asked for");
+    expect(chunk_from_v70(0, W), INT_MAX, "windows always (--exp prompt_chunks_v70=0)");
     // (Lapilli) a V100's grid: one chunk where it reads in chunks, else 32 windows; a piece is never more windows than that, and only a read
     // that starts off the grid gets one more window than it would have alone
     expect(grid_rows_v70(true, 8192, W), 8192, "a V100 that reads in chunks: one of them");
