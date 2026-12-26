@@ -2904,9 +2904,9 @@ function elementMessage(m, i) {
 }
 
 // a long run without spaces (a URL, a path) may wrap after "/ . - _ @ ? & = : , ;", never in the middle
-// of a word (otherwise a narrow screen splits a word inside a URL)
+// of a word (otherwise a narrow screen splits a word inside a URL). No lookbehind: a Safari older than 16.4 would read nothing of this file
 function coupable(texte) {
-  return String(texte).split(/(\S{24,})/).map((x, i) => (i % 2 ? x.split(/(?<=[\/.\-_@?&=:,;])(?=\S)/).map(esc).join("<wbr>") : esc(x))).join("");
+  return String(texte).split(/(\S{24,})/).map((x, i) => (i % 2 ? x.replace(/[\/.\-_@?&=:,;](?=\S)/g, "$&\n").split("\n").map(esc).join("<wbr>") : esc(x))).join("");
 }
 function majReflexion(el, m, vivant) {
   const det = el.querySelector("details.reflexion");

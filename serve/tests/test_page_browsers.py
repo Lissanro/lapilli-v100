@@ -1,0 +1,28 @@
+"""(Lapilli, v0.18) What one browser does and the others do not, where the page has to know it."""
+from __future__ import annotations
+
+import unittest
+
+from serve.tests.page_in_node import NODE, WEB, play
+
+LONG_WORDS = r"""
+  const texts = ["https://a.example/one?two=3&four=five;six", "::::::::::::::::::::::::://x", "a".repeat(30) + "/", "short/one two.three"];
+  return {cut: texts.map((t) => run(`coupable(${JSON.stringify(t)})`))};
+"""
+
+
+class AnOlderSafari(unittest.TestCase):
+    def test_it_can_read_the_scripts(self):
+        """Before 16.4 a lookbehind is a syntax error there: the whole file that holds one does not load. marked looks before it uses one."""
+        for script in sorted(WEB.glob("lapilli*.js")):
+            self.assertNotRegex(script.read_text(encoding="utf-8"), r"/[^/\n]*\(\?<[=!]", script.name)
+
+    @unittest.skipUnless(NODE, "node runs the page")
+    def test_an_address_still_wraps_after_its_signs(self):
+        self.assertEqual(play(LONG_WORDS), {"broken": [], "cut": [
+            "https:<wbr>/<wbr>/<wbr>a.<wbr>example/<wbr>one?<wbr>two=<wbr>3&amp;<wbr>four=<wbr>five;<wbr>six",
+            ":<wbr>" * 25 + "/<wbr>/<wbr>x", "a" * 30 + "/", "short/one two.three"]})
+
+
+if __name__ == "__main__":
+    unittest.main()
