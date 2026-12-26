@@ -5,12 +5,13 @@
 //     build/direct_mx8_v70_parity --bench    only the times, at the shapes of a 3072-wide model and 128 to 8,192 rows (under a minute): each
 //                                            tile, and cuBLAS on the matrix's fp16 image, made beforehand
 //
-// (1) Within fp32 rounding of a double reference made from ggml's blocks.  A quarter of the rows have scales up to 2^45 under the others': the
-//     reference leaves out, as the product does, the weights under 2^-20 of the matrix's largest scale.
+// (1) As close to a double reference made from ggml's blocks as cuBLAS's product by the matrix's exact fp16 image, on the same tensor cores.  A
+//     quarter of the rows have scales up to 2^45 under the others': the reference leaves out, as the product does, the weights under 2^-20 of
+//     the matrix's largest scale.
 // (2) A row's bits the same in both tiles, at 1 to 1,025 rows (one shape: 8,192), from any row of the chunk, the matrix whole or cut in three; a
 //     scale of the caller's multiplies the sums; nothing written past the rows nor between them.
 // (3) An MLP's hidden rows: relu2 of those sums, in fp16, with (2)'s same bits; the product that takes them for its X, held to (1).
-// (4) How many values differ from cuBLAS's product by the exact fp16 image: printed, not judged, the order of its sums being its own.
+// (4) How many values differ from that product of cuBLAS's: printed, not judged, the order of its sums being its own.
 #include "basalt/kernels/f16_bits.hpp"
 #include "basalt/kernels/mx8_v70.hpp"
 #include "basalt/prefill/direct_product_v70.hpp"
@@ -212,6 +213,18 @@ double off_reference(const Matrix& m, const uint16_t* X, const float* Y, std::in
     }
     return worst;
 }
+// The tensor cores add up in an order and with a rounding of their own (PTX leaves both open for `mma` in fp16): on a V100, sums of 1,536 products
+// were 2.8e-6 of the products' size off the exact ones, every bit of them cuBLAS's too.  So its distance is the measure of ours; a NaN fails.
+bool as_close(double ours, double cublas_off) { return ours < 1e-5 && ours <= 1.5 * cublas_off + 1e-6; }
+std::vector<uint16_t> image_of(const Matrix& m) {
+    std::vector<uint16_t> h((size_t) (m.N * m.K));
+    std::vector<double> v((size_t) m.K);
+    for (int64_t r = 0; r < m.N; ++r) {
+        values(m.row(r), m.K, v.data());
+        for (int64_t k = 0; k < m.K; ++k) h[(size_t) (r * m.K + k)] = half((float) v[(size_t) k]);
+    }
+    return h;
+}
 std::vector<int> tiles_of(int64_t N) {
     std::vector<int> tiles;
     for (int t = 0; t < v70::direct_tiles(); ++t)
@@ -234,9 +247,13 @@ void shape(cublasHandle_t blas, const char* name, int64_t N, int64_t K) {
 
     // (1)
     const std::vector<float> ref = run<float>(m, tiles.front(), x.p, kMost, N, 1, 1.0f, y.p, stray);
-    const double worst = off_reference(m, hx.data(), ref.data(), {0, 130, kMost - 1}, 1.0);
-    std::snprintf(line, sizeof line, "off the double reference by %.1e of the products' size at most", worst);
-    judge(worst < 1e-6, line);
+    const Buffer<uint16_t> image(image_of(m));
+    cublas(blas, x.p, image.p, y.p, kMost, N, K);
+    const std::vector<float> by_image = download(y.p, (size_t) (kMost * N));
+    const double worst = off_reference(m, hx.data(), ref.data(), {0, 130, kMost - 1}, 1.0),
+                 theirs = off_reference(m, hx.data(), by_image.data(), {0, 130, kMost - 1}, 1.0);
+    std::snprintf(line, sizeof line, "off the double reference by %.1e of the products' size at most, cuBLAS on the fp16 image by %.1e", worst, theirs);
+    judge(as_close(worst, theirs), line);
 
     // (2)
     size_t other = 0, scaled = 0, n = 0;
@@ -260,15 +277,6 @@ void shape(cublasHandle_t blas, const char* name, int64_t N, int64_t K) {
     judge(stray == 0, "nothing written past the rows nor between them");
 
     // (4)
-    std::vector<uint16_t> h((size_t) (N * K));
-    std::vector<double> v((size_t) K);
-    for (int64_t r = 0; r < N; ++r) {
-        values(m.row(r), K, v.data());
-        for (int64_t k = 0; k < K; ++k) h[(size_t) (r * K + k)] = half((float) v[(size_t) k]);
-    }
-    const Buffer<uint16_t> image(h);
-    cublas(blas, x.p, image.p, y.p, kMost, N, K);
-    const std::vector<float> by_image = download(y.p, (size_t) (kMost * N));
     size_t differ = 0;
     double far = 0;
     for (size_t i = 0; i < ref.size(); ++i) {
@@ -298,7 +306,7 @@ void longest() {
 }
 
 // (3) an MLP: up, hidden rows, down
-void mlp(int64_t ff, int64_t K) {
+void mlp(cublasHandle_t blas, int64_t ff, int64_t K) {
     std::printf("an MLP, %lld x %lld and back\n", (long long) ff, (long long) K);
     const Matrix up(ff, K), down(K, ff);
     const std::vector<uint16_t> hx = rows_of(kMost, K);
@@ -339,9 +347,15 @@ void mlp(int64_t ff, int64_t K) {
     v70::direct_products(Blocks::MXFP8, h.p, &b, 1, kMost, ff, nullptr);
     const std::vector<uint16_t> again = download(h.p, ref.size());
     const std::vector<float> out = download(y.p, (size_t) (kMost * K));
-    const double worst = off_reference(down, ref.data(), out.data(), {0, 77, kMost - 1}, 1.0 / v70::kRelu2Times);
-    std::snprintf(line, sizeof line, "the way back, from the hidden rows: off the double reference by %.1e of the products' size at most", worst);
-    judge(std::memcmp(again.data(), ref.data(), ref.size() * 2) == 0 && worst < 1e-6, line);
+    const Buffer<uint16_t> image(image_of(down));
+    cublas(blas, h.p, image.p, y.p, kMost, K, ff);
+    const std::vector<float> by_image = download(y.p, (size_t) (kMost * K));
+    const double worst = off_reference(down, ref.data(), out.data(), {0, 77, kMost - 1}, 1.0 / v70::kRelu2Times),
+                 theirs = off_reference(down, ref.data(), by_image.data(), {0, 77, kMost - 1}, 1.0);
+    std::snprintf(line, sizeof line,
+                  "the way back, from the hidden rows: off the double reference by %.1e of the products' size at most, cuBLAS on the fp16 image by %.1e",
+                  worst, theirs);
+    judge(std::memcmp(again.data(), ref.data(), ref.size() * 2) == 0 && as_close(worst, theirs), line);
 }
 
 void bench(cublasHandle_t blas) {
@@ -427,8 +441,8 @@ int main(int argc, char** argv) {
         shape(blas, "a tile and a half", 192, 640);
         for (const Shape& s : kShapes) shape(blas, s.name, s.N, s.K);
         longest();
-        mlp(4096, 3072);
-        mlp(12288, 3072);
+        mlp(blas, 4096, 3072);
+        mlp(blas, 12288, 3072);
         std::printf(g_fail ? "FAIL\n" : "PASS\n");
     }
     cublasDestroy(blas);
