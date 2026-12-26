@@ -524,7 +524,7 @@ class Images:
                     return
                 job = self.queue.pop(0)
             try:
-                self._run(job)
+                on_lent_cards(self, job)
             except Exception as e:                      # a job never takes the worker down
                 with self.lock:
                     if job.state not in STATES_DONE:
@@ -534,42 +534,6 @@ class Images:
                 new, self.new_files = self.new_files, False
             if new:
                 self.stop()
-
-    def _run(self, job: Job) -> None:
-        on_lent_cards(self, job)
-
-    def _run_in_turn(self, job: Job) -> bool | None:
-        """One chat model at a time, one answer at a time. True, and nothing done, for an engine of slots (--max-running)."""
-        svc = self.router.shown()
-        job.state = "waiting"                           # for the cards: a chat request or a load may hold them
-        turn = self.router.join(svc)
-        try:
-            while not self.router.wait(turn, 0.5):
-                if job.cancel:
-                    return self._finish(job, "cancelled", "cancelled while waiting for the cards")
-            while not svc.fifo.acquire(timeout=0.5):
-                if job.cancel:
-                    return self._finish(job, "cancelled", "cancelled while waiting for the cards")
-            try:
-                if job.cancel:
-                    return self._finish(job, "cancelled", "cancelled while waiting for the cards")
-                if getattr(svc.engine, "batch", 0):     # its answers take no fifo (Service._wait_turn): some may be under way
-                    return True
-                job.started = time.time()
-                if svc.loaded():
-                    job.state = "switching"                 # the chat engine leaves the cards
-                    svc.engine.unload()
-                    if getattr(svc, "vision", None) is not None and hasattr(svc.vision, "unload"):
-                        svc.vision.unload()
-                    print("[server] chat model unloaded: the cards make images", flush=True)
-                if not self._alive():
-                    job.state = "starting"
-                    self._start()
-                self._generate(job)
-            finally:
-                svc.fifo.release()
-        finally:
-            self.router.leave(turn)
 
     def _generate(self, job: Job) -> None:
         p, files = job.params, self.files()
