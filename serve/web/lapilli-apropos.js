@@ -42,6 +42,8 @@ const Apropos = (() => {
 
   // ------------------------------------------------------------------ the sections there, and the column that follows them
   function presences() {
+    const main = rubrique && document.activeElement === lien(rubrique);   // the hand on the chosen section's line: it follows the choice
+    const suivre = () => { if (main) lien(rubrique).focus({preventScroll: true}); };
     for (const id of RUBRIQUES) {
       const sans = !presente(id);
       if (lien(id).hidden !== sans) lien(id).hidden = sans;   // written only when it changes: the observer below sees every write
@@ -50,9 +52,9 @@ const Apropos = (() => {
     if (attendue && presente(attendue)) {
       const id = attendue, cible = attendueCible;
       attendue = attendueCible = null;
-      if (performance.now() < attendueJusqua && id !== rubrique) { choisir(id, {cible, liste: TEL.matches && fen().dataset.ecran === "liste"}); return; }
+      if (performance.now() < attendueJusqua && id !== rubrique) { choisir(id, {cible, liste: TEL.matches && fen().dataset.ecran === "liste"}); suivre(); return; }
     }
-    if (rubrique && !presente(rubrique)) choisir(premiere(), {remplacer: true});
+    if (rubrique && !presente(rubrique)) { choisir(premiere(), {remplacer: true}); suivre(); }
   }
   /** The section asked for, when it is not there yet: the window goes to it as soon as its cards are (for 10 s at most). */
   function attendre(veut, cible) {
