@@ -1708,7 +1708,7 @@ MIT, like Basalt ([LICENSE](LICENSE)). Lapilli stands on the work of others:
   [CAM++](https://github.com/modelscope/3D-Speaker) by 3D-Speaker (Apache 2.0), which tell your voice from the others.
   Measured on MInDS-14 (PolyAI), FLEURS (Google), MLS (Vineel Pratap and others) and MediaSpeech (Rostislav Kolobov and
   others), all CC BY 4.0, and ESC-50 (Karol J. Piczak, CC BY-NC 3.0): none of them is in the release.
-- The models' authors (Qwen, Google, DeepSeek, Tencent, Thinking Machines Lab, RadixArk, badtheorylabs, Wan-AI, Lightricks),
+- The models' authors (Qwen, Google, DeepSeek, Tencent, Mistral AI, Thinking Machines Lab, RadixArk, badtheorylabs, Wan-AI, Lightricks),
   and the packs and files: [ISTA-DASLab](https://huggingface.co/ISTA-DASLab) (the 192-expert Coder),
   [Unsloth](https://huggingface.co/unsloth) (the DSpark drafter, LTX-2.3 and other files in GGUF),
   [z-lab](https://huggingface.co/z-lab) (DFlash 2), [incoai](https://huggingface.co/incoai) (Inkling's DFlash 2), lightx2v
