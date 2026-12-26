@@ -337,6 +337,26 @@ class Waits(unittest.TestCase):
         self.assertEqual((st["status"], "waiting_for" in st), ("ok", False))
         self.assertEqual(self.engine.max_context, 65536)
 
+    def test_two_changes_that_wait_for_the_same_response_are_both_applied(self):
+        """(v0.18) From two devices, or from a program that sends them one by one: each was answered 202, and the second put the first
+        away without a word."""
+        self.svc.page_settings["drafts_window"] = 4
+        chat = threading.Thread(target=lambda: self.request(
+            "/v1/chat/completions", {"messages": [{"role": "user", "content": "Hi"}], "max_tokens": 4}))
+        chat.start()
+        self.assertTrue(self.engine.writing.wait(10))
+        self.assertEqual(self.request("/api/engine-settings", {"context": 16384})[0], 202)
+        self.assertEqual(self.request("/api/engine-settings", {"drafts": "off"})[0], 202)
+        code, body = self.request("/api/engine-settings", {"context": 65536})                # the same setting again: the last one
+        self.assertEqual((code, body), (202, {"status": "pending", "context": 65536, "drafts": "off", "waiting_for": "response"}))
+        self.engine.ends.set()
+        chat.join(10)
+        st = self.wait_state("ok", "failed")
+        self.assertEqual((st["status"], st["context"], st["drafts"]), ("ok", 65536, "off"))
+        self.assertEqual((page.context_of(self.engine.spawn[1]), page.spec_of(self.engine.spawn[1])), (65536, 0))
+        self.assertEqual(len(self.engine.starts), 1)                    # one restart for both
+        self.assertEqual(page.load(self.svc.page_settings["path"]), {"max_context": 65536, "drafts": "off"})
+
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
 class WaitSaid(unittest.TestCase):
