@@ -663,7 +663,7 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceTurn
         for ev in last_evs:
             yield "event", ev
         if fallback is not None and finish in ("stop", "length") and not (
-                hold.calls or "".join(hold.sent[fallback[2]:]).strip() or (stops is not None and stops.held)):
+                hold.calls or "".join(hold.sent[fallback[2]:]).strip() or (stops is not None and stops.held.strip())):
             for entry in fallback[1]:                   # the retry wrote no answer and no call: the reply as it was
                 yield "logprobs", ("content", entry, None)
             yield "event", Event("content", fallback[0])

@@ -140,7 +140,7 @@ class Retry(unittest.TestCase):
                                                    ("a line break alone", "\n", 2000, "stop", (False, True)),
                                                    ("cut inside its call", cut, 5000, "length", (False,))):   # streamed, that call has begun
             for reply, sampling, stream in itertools.product((dead, "Checking.\n" + dead, STRAY),
-                                                             ({}, {"stop": ["</tool_call>\n\nNext"]}), streams):
+                                                             ({}, {"stop": ["</tool_call>\n\nNext"]}, {"stop": ["\n\nUser:"]}), streams):
                 with self.subTest(name, reply=reply[:20], sampling=sampling, stream=stream):
                     engine, text, calls, done, _ = self.run_reply([reply, retry], room, sampling=sampling, stream_tools=stream)
                     self.assertEqual(len(engine.prompts), 2)
