@@ -35,8 +35,9 @@ Inkling 2 Mini `fp16`, `fp8` and `int8`; the 27B and Qwen3.6-35B-A3B `fp16`, `in
 not accept stops the start with a sentence that says so. Of these formats, our V100s have measured `fp16` and `int8` (and the
 DeepSeek Coder's default `fp8`); the others are accepted there but not measured.
 
-(Lapilli) The Packs row names Basalt's default packs, and a V100 does not take them all. The packs measured on V100s, with the
-revision to download, are in the [README](../../README.md#recommended-models).
+(Lapilli) The Packs row names Basalt's default packs, and a V100 does not take them all: it refuses the Qwen4-35B-A3B pack in its
+newest revision and the Gemma 4 31B's at start. The packs measured on V100s, with the revision to download, are in the
+[README](../../README.md#recommended-models).
 
 (Lapilli) The Context and Images rows give the engine's own defaults. `basalt serve` starts with a context of 65,536 tokens, or the
 model's length when it is shorter, and with `--vision dynamic` when the pack has an image encoder

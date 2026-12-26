@@ -5,7 +5,7 @@ From Google's BF16 checkpoint alone ([google/gemma-4-26b-a4b-it](https://hugging
 [google/gemma-4-12B-it](https://huggingface.co/google/gemma-4-12B-it)), with its assistant drafter (the same name with
 `-assistant`) when `--drafter` names it. [checkpoint_gemma4.py](../../tools/convert/checkpoint_gemma4.py) is what
 `convert.py --checkpoint` runs on a checkpoint of model type `gemma4` or `gemma4_unified` (the 12B). The 31B needs
-`--mlp-nvfp4` to fit a 32 GB card.
+`--mlp-nvfp4` to fit a 32 GB card. (Lapilli) A V100 refuses a pack made with `--mlp-nvfp4`, so it does not run the 31B.
 
 ```sh
 hf download google/gemma-4-26b-a4b-it --local-dir gemma4
