@@ -802,7 +802,7 @@ const base = {document, console, navigator: {language: "en-US", languages: ["en-
   AbortController: function () { return {abort() {}, signal: {}}; }, marked: stub(), hljs: stub(), EventSource: function () { return stub(); },
   WebSocket: function () { return stub(); }, history: {replaceState() {}, pushState() {}, state: null}, innerWidth: 1280, innerHeight: 800,
   devicePixelRatio: 1, screen: {width: 1280, height: 800}};
-const src = ["lapilli-langue.js", "lapilli-refus.js", "lapilli.js"].map((f) => fs.readFileSync(path.join(web, f), "utf8")).join("\n;\n");
+const src = ["lapilli-langue.js", "lapilli-memoire.js", "lapilli-refus.js", "lapilli.js"].map((f) => fs.readFileSync(path.join(web, f), "utf8")).join("\n;\n");
 let ctx = null;
 for (const others = []; !ctx && others.length < 40;) {      // the page's other scripts' globals, as stubs
   const c = vm.createContext({...base, ...Object.fromEntries(others.map((m) => [m, stub()]))});

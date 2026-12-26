@@ -14,11 +14,6 @@ const kf = (n) => (n == null ? "–" : n >= 10000 ? `${nf(n / 1000)}k` : n >= 10
 // a line of info: unbreakable pieces separated by a middle dot (the dot comes from the CSS, between two pieces)
 const morceaux = (liste) => liste.filter((x) => x != null && x !== "").map((x) => `<span class="morceau">${esc(x)}</span>`).join("");
 const estTactile = () => matchMedia("(hover: none)").matches;
-
-const memoire = {
-  lire(k, d) { try { const v = localStorage.getItem("lapilli." + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
-  ecrire(k, v) { try { localStorage.setItem("lapilli." + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
-};
 // (v0.9) a size of what the server keeps, as Windows shows them (binary units): KB under a megabyte (never "0.0 MB" for a few
 // conversations; 1 KB for anything smaller), MB under a gigabyte, GB beyond
 const taillePlace = (o, fr = false) => o >= 1073741824 ? `${go(o)}\u00a0${fr ? "Go" : "GB"}`
@@ -187,7 +182,7 @@ async function lireProps() {
 $("cle-api").value = memoire.lire("cle", "");
 $("cle-api").onchange = () => {
   memoire.ecrire("cle", $("cle-api").value.trim());
-  annonce("succes", tr("API key saved", "Clé d'API enregistrée"), tr("It stays in this browser.", "Elle reste dans ce navigateur."), 3000);
+  annonce("succes", tr("API key saved", "Clé d'API enregistrée"), memoire.dit(tr("It stays in this browser.", "Elle reste dans ce navigateur.")), 3000);
   relever();
   lireReglagesMoteur();
 };
@@ -2129,7 +2124,7 @@ const Partage = (() => {
     dessiner() {
       // the list's own note says where its conversations are kept
       $("convs-note").textContent = actif || attente ? tr("Kept by the server, for every device.", "Gardées par le serveur, pour tous les appareils.")
-                                                     : tr("Saved in this browser only.", "Gardées dans ce navigateur seulement.");
+                                                     : memoire.dit(tr("Saved in this browser only.", "Gardées dans ce navigateur seulement."));
       $("ligne-partage").hidden = !etat;
       if (!etat) { $("partage-confirmer").hidden = true; return; }
       const b = $("bascule-partage");
@@ -2138,7 +2133,7 @@ const Partage = (() => {
       if (!etat.shared) $("partage-confirmer").hidden = true;
       $("phrase-stockage").textContent = etat.shared
         ? tr("Conversations and images are kept by the server; settings and the key stay in this browser.", "Les conversations et les images sont gardées par le serveur\u00a0; les réglages et la clé restent dans ce navigateur.")
-        : tr("Conversations, images, settings and the key stay in this browser.", "Les conversations, les images, les réglages et la clé restent dans ce navigateur.");
+        : memoire.dit(tr("Conversations, images, settings and the key stay in this browser.", "Les conversations, les images, les réglages et la clé restent dans ce navigateur."));
       // what the server keeps, while it keeps it: its counts and their bytes, in unbreakable pieces, all from ONE reading of
       // /metrics (the switch's answer has no gallery: drawn from it, the line said "0 images" until the next reading, measured)
       const conv = (mesures && mesures.conversations) || {}, gal = (mesures && mesures.galerie) || {};
@@ -2178,12 +2173,13 @@ const titreDe = (texte, fichiers) => {
   const t = String(texte || "").replace(/\s+/g, " ").trim();
   return (t || (fichiers && fichiers[0] ? fichiers[0].nom : "Conversation")).slice(0, 80);
 };
-let averti = false, avertiImages = false;
-// browser storage full: the images of the oldest conversations go first (their conversations stay, the model
-// reads "no longer kept"); false when none is left
+let averti = false, avertiImages = false, avertiPlace = false;
+// browser storage full: the images of the oldest conversations go first (their conversations stay). The page shows them and sends them until
+// it closes: only the copy the browser keeps goes without them, and the model then reads "no longer kept"; false when none is left
+const pasGardees = new WeakSet(), sansElles = function (cle, v) { return cle === "image" && pasGardees.has(this) ? null : v; };
 function allegerImages() {
   for (let k = convs.length - 1; k >= 0; k--) {
-    for (const m of convs[k].messages) for (const i of m.images || []) if (i.image) { i.image = null; return true; }
+    for (const m of convs[k].messages) for (const i of m.images || []) if (i.image && !pasGardees.has(i)) return pasGardees.add(i);
   }
   return false;
 }
@@ -2193,11 +2189,12 @@ function garderConvs() {
   if (Partage.attente()) return;                    // its list has not come yet: nothing to keep here
   if (convs.length > MAX_CONVS) convs.length = MAX_CONVS;
   let retirees = 0, imagesRetirees = 0;
-  while (!memoire.ecrire("conversations", convs)) {
+  while (!memoire.ecrire("conversations", convs, (imagesRetirees || avertiImages) && sansElles)) {
     if (allegerImages()) { imagesRetirees++; continue; }
-    if (convs.length <= 1) { annonce("alerte", tr("Browser storage full", "Stockage du navigateur plein"), tr("This conversation will not be kept after the page is closed.", "Cette conversation ne sera pas gardée une fois la page fermée."), 8000); break; }
+    if (convs.length <= 1) { if (!avertiPlace) annonce("alerte", tr("Browser storage full", "Stockage du navigateur plein"), tr("This conversation will not be kept after the page is closed.", "Cette conversation ne sera pas gardée une fois la page fermée."), 8000); avertiPlace = true; break; }
     convs.pop(); retirees++;
   }
+  if (memoire.bloquee && !avertiPlace) { avertiPlace = true; annonce("alerte", tr("Conversations not kept", "Conversations pas gardées"), memoire.dit(), 8000); }
   if (retirees && !averti) { averti = true; annonce("alerte", tr("Made room in the browser", "Place libérée dans le navigateur"), tr(`Oldest conversations removed: ${nf(retirees)}.`, `Conversations les plus anciennes retirées\u00a0: ${nf(retirees)}.`), 8000); }
   if (imagesRetirees && !avertiImages) {
     avertiImages = true;
@@ -3282,7 +3279,7 @@ function chargerTiroir() {
   $("r-defauts").textContent = tr(`Model defaults: temperature ${nf(defautsModele.temperature, 2)}, top-p ${nf(defautsModele.top_p, 2)}, top-k ${nf(defautsModele.top_k)}.`, `Valeurs par défaut du modèle\u00a0: température ${nf(defautsModele.temperature, 2)}\u202f; top-p ${nf(defautsModele.top_p, 2)}\u202f; top-k ${nf(defautsModele.top_k)}.`);
   resumeReglages();
 }
-function garderReglages(note = tr("Saved in this browser.", "Gardés dans ce navigateur.")) {
+function garderReglages(note = memoire.dit(tr("Saved in this browser.", "Gardés dans ce navigateur."))) {
   memoire.ecrire("reglages", reglages);
   chargerTiroir();
   majDernierMessage();                              // what its end notice offers follows the compaction settings
@@ -3313,7 +3310,7 @@ function ouvrirTiroir(ouvert) {
   $("tiroir").dataset.ouvert = String(ouvert);
   $("tiroir").setAttribute("aria-hidden", String(!ouvert));
   $("voile").hidden = !ouvert;
-  if (ouvert) { chargerTiroir(); $("r-note").textContent = tr("Saved in this browser.", "Gardés dans ce navigateur."); setTimeout(() => $("tiroir-fermer").focus(), 60); }
+  if (ouvert) { chargerTiroir(); $("r-note").textContent = memoire.dit(tr("Saved in this browser.", "Gardés dans ce navigateur.")); setTimeout(() => $("tiroir-fermer").focus(), 60); }
   else if (vue === "discussion" && !estTactile()) $("saisie").focus();
 }
 $("btn-reglages").onclick = () => ouvrirTiroir(true);

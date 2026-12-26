@@ -40,7 +40,7 @@ const base = (me) => ({document, console, navigator: {language: "en-US"}, locati
   XMLHttpRequest: function () {
     if (me === live) asked.push(Object.assign(this, {open(how, url) { this.url = url; }, setRequestHeader() {}, send() {}, abort() {}}));
   }});
-const src = ["lapilli-langue.js", "lapilli-refus.js", ...JSON.parse(more), "lapilli.js"].map((f) => fs.readFileSync(path.join(web, f), "utf8")).join("\n;\n");
+const src = ["lapilli-langue.js", "lapilli-memoire.js", "lapilli-refus.js", ...JSON.parse(more), "lapilli.js"].map((f) => fs.readFileSync(path.join(web, f), "utf8")).join("\n;\n");
 let ctx = null;
 for (const others = []; !ctx && others.length < 40;) {                      // the page's other scripts' globals, as stubs
   const c = vm.createContext({...base(live = {}), ...Object.fromEntries(others.map((m) => [m, stub()]))});
