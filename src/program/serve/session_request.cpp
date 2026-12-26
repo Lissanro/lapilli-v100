@@ -231,6 +231,8 @@ void SessionRequest::observe_policy(bool from_sfx, bool from_grammar, int n_neur
 Flow SessionRequest::decode() {
     using Host = basalt::core::DecodeHostTiming;
     const Host::Scope scope(basalt::core::diagnostics().decode_timing ? &host_timing_ : nullptr);
+    // (Lapilli) a stall from here on is not the prompt read's; said once a reply, so that a window pays nothing for it
+    basalt::core::progress_at("decoding the reply, from position", fold_p0);
     const Flow flow = decode_loop(*this);
     rt_.finish_park_prefault(true);
     return flow;
