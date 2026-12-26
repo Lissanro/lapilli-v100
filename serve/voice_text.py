@@ -144,6 +144,7 @@ _LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 _URL = re.compile(r"\b(?:https?://|www\.)\S+", re.I)
 _HTML = re.compile(r"</?[A-Za-z][^>]*>")
 _EMPH = re.compile(r"(\*\*|__|\*|_|~~)(?=\S)(.+?)(?<=\S)\1")
+_MATH = re.compile(r"(\$\$?)(?=\S)([^$\n]*[^$\s])\1(?![\d$])")          # « $E = mc^2$ »: a formula, and no dollars
 _HEAD = re.compile(r"^[ \t]*#{1,6}[ \t]+", re.M)
 _ITEM = re.compile(r"^[ \t]*(?:[-*+•]|\d{1,3}[.)])[ \t]+", re.M)
 _QUOTE = re.compile(r"^[ \t]*>[ \t]?", re.M)
@@ -169,6 +170,7 @@ def speakable(text: str) -> str:
     t = _HEAD.sub("", t)
     t = _QUOTE.sub("", t)
     t = _ITEM.sub("", t)
+    t = re.sub(r"\^\{([^{}\n]*)\}", r"^\1", _MATH.sub(r"\2", t))
     for _ in range(2):                                   # **bold *with italic* inside**
         t = _EMPH.sub(r"\2", t)
     t = t.replace("`", "")
@@ -190,6 +192,13 @@ _NBSP = "   "
 _UNITS = {   # symbol: (fr singular, fr plural, en singular, en plural)
     "km": ("kilomètre", "kilomètres", "kilometer", "kilometers"), "cm": ("centimètre", "centimètres", "centimeter", "centimeters"),
     "mm": ("millimètre", "millimètres", "millimeter", "millimeters"), "kg": ("kilo", "kilos", "kilogram", "kilograms"),
+    "m": ("mètre", "mètres", "meter", "meters"), "m/s": ("mètre par seconde", "mètres par seconde", "meter per second", "meters per second"),
+    "m²": ("mètre carré", "mètres carrés", "square meter", "square meters"), "m³": ("mètre cube", "mètres cubes", "cubic meter", "cubic meters"),
+    "km²": ("kilomètre carré", "kilomètres carrés", "square kilometer", "square kilometers"),
+    "g": ("gramme", "grammes", "gram", "grams"), "mg": ("milligramme", "milligrammes", "milligram", "milligrams"),
+    "l": ("litre", "litres", "liter", "liters"), "L": ("litre", "litres", "liter", "liters"), "cl": ("centilitre", "centilitres", "centiliter", "centiliters"),
+    "ml": ("millilitre", "millilitres", "milliliter", "milliliters"), "mL": ("millilitre", "millilitres", "milliliter", "milliliters"),
+    "j": ("jour", "jours", "day", "days"),
     "Go": ("gigaoctet", "gigaoctets", "gigabyte", "gigabytes"), "Mo": ("mégaoctet", "mégaoctets", "megabyte", "megabytes"),
     "Ko": ("kilooctet", "kilooctets", "kilobyte", "kilobytes"), "To": ("téraoctet", "téraoctets", "terabyte", "terabytes"),
     "GB": ("gigaoctet", "gigaoctets", "gigabyte", "gigabytes"), "MB": ("mégaoctet", "mégaoctets", "megabyte", "megabytes"),
@@ -208,6 +217,8 @@ _UNITS = {   # symbol: (fr singular, fr plural, en singular, en plural)
 }
 _FR_FEMININE = {"s", "ms", "min", "£"}
 _UNIT_RE = "|".join(re.escape(u) for u in sorted(_UNITS, key=len, reverse=True))
+_SUM = r"[\d\s.,()+*/×÷−–-]*"                            # what may stand between a number and the equals sign of its sum
+_NO_UNIT = "(?![A-Za-zÀ-ÿ]|['’][A-Za-zÀ-ÿ])"          # nor « En 2024 s'est tenue », « les 2 m'ont »
 # a number: digits grouped by spaces (French) or commas (English) or plain, then a decimal part ("," in French, "." in English)
 _NUM_FR = rf"\d{{1,3}}(?:[ {_NBSP}]\d{{3}})+|\d+"
 _NUM_EN = r"\d{1,3}(?:,\d{3})+|\d+"
@@ -240,7 +251,15 @@ def normalize(text: str, lang: str) -> str:
     dec = "," if lang == "fr" else r"\."
 
     t = _dates(t, lang)
+    if lang == "en":        # « the 1990s », « the 80s »: years, not seconds
+        t = re.sub(r"\b(1\d|20)(\d)0s\b", _en_decade, t)
+        t = re.sub(r"(?<=\b[Tt]he )()([2-9])0s\b", _en_decade, t)
     t = _names(t)
+    t = re.sub(r"\b24/7\b", "24 7", t)
+    # « 3/4 », « 24h/24 », « 7j/7 », « 10 / 2 = 5 », but not « 149 / 259 / 139 », figures side by side
+    t = re.sub(rf"(?<=\d)/(?=\d)|(?<=\d[hj])/(?=\d)|(?<=\d) / (?=\d{_SUM}=)", " sur " if lang == "fr" else " over ", t)
+    t = re.sub(r"(?<=\d)[ ]?\*[ ]?(?=\d)", " × ", t)
+    t = re.sub(r"(?<=[\w)])\^(?=[\w(+-])", " puissance " if lang == "fr" else " to the power of ", t)
     # more than fifteen digits (a serial number, 2^64 written out) are said one by one: nobody hears quintillions
     t = re.sub(rf"(?<!\d)\d{{1,3}}(?:{f'[ {_NBSP}]' if lang == 'fr' else ','}\d{{3}}){{5,}}(?!\d)|\d{{16,}}", lambda m: " ".join(re.sub(r"\D", "", m.group(0))), t)
     if lang == "fr":        # a French phone number, read pair by pair: « zéro six, douze, trente-quatre… »
@@ -284,23 +303,22 @@ def normalize(text: str, lang: str) -> str:
         t = re.sub(r"\b(\d+)(st|nd|rd|th)\b", lambda m: en_ordinal(int(m.group(1))), t)
 
     # currencies written before the number ($5, €12)
-    t = re.sub(rf"([$€£])[ {_NBSP}]?({num})(?:{dec}(\d+))?\b",
-               lambda m: _amount(m.group(2), m.group(3), m.group(1), lang), t)
+    t = re.sub(rf"([$€£])[ {_NBSP}]?({num})(?:{dec}(\d+))?\b(?:[ {_NBSP}]((?:m|b|tr)illion)\b)?",
+               lambda m: _amount(m.group(2), m.group(3), m.group(1), lang, m.group(4)), t)
     # a number, its decimals, and a unit or a sign after it
-    t = re.sub(rf"(?<![\w.,])(-)?({num})(?:{dec}(\d+))?(?:[ {_NBSP}]?({_UNIT_RE})(?![A-Za-zÀ-ÿ]))?",
+    t = re.sub(rf"(?<![\w.,])(-)?({num})(?:{dec}(\d+))?(?:[ {_NBSP}]?({_UNIT_RE}){_NO_UNIT})?",
                lambda m: _number_and_unit(m, lang), t)
     t = re.sub(r"(?<=[A-Za-zÀ-ÿ])/s\b", " par seconde" if lang == "fr" else " per second", t)
     # signs between words
     signs = {"&": (" et ", " and "), "≈": (" environ ", " about "), "×": (" fois ", " times "),
              "=": (" égale ", " equals "), "→": (", ", ", "), "⇒": (", ", ", "), "≥": (" supérieur ou égal à ", " at least "),
-             "≤": (" inférieur ou égal à ", " at most "), "+": (" plus ", " plus "), "@": (" arobase ", " at ")}
+             "≤": (" inférieur ou égal à ", " at most "), "+": (" plus ", " plus "), "@": (" arobase ", " at "),
+             "−": (" moins ", " minus "), "÷": (" divisé par ", " divided by "), "²": (" au carré ", " squared "), "³": (" au cube ", " cubed ")}
     for s, (fr, en) in signs.items():
         t = t.replace(s, fr if lang == "fr" else en)
-    # whatever digits are left stand inside a name (« V100 », « Qwen3 », « A3B », « x86 ») or a fraction (« 3/4 »): said as
-    # words, set apart from the letters around them. After this, no digit remains: a voice that reads none has none to meet
-    # (a name's digits are still read as a number: « V cent », « A trois B »)
-    t = re.sub(r"(\d+)[ ]?/[ ]?(\d+)",
-               lambda m: number_words(int(m.group(1)), lang) + (" sur " if lang == "fr" else " over ") + number_words(int(m.group(2)), lang), t)
+    # whatever digits are left stand inside a name (« V100 », « Qwen3 », « A3B », « x86 »): said as words, set apart from the
+    # letters around them. After this, no digit remains: a voice that reads none has none to meet (a name's digits are still
+    # read as a number: « V cent », « A trois B »)
     t = re.sub(r"\d+", lambda m: " " + (number_words(int(m.group(0)), lang) if len(m.group(0)) <= 9
                                          else " ".join(number_words(int(d), lang) for d in m.group(0))) + " ", t)
     t = re.sub(r"[ \t]+([.,…)])", r"\1", t)                # « V cent . » → « V cent. » (French keeps its « : », « ? »)
@@ -360,15 +378,29 @@ def _fr_phone(m) -> str:
 
 def _range_word(m, lang: str) -> str:
     before = m.string[: m.start()].rstrip().lower()
+    if re.match(_SUM + "=", m.string[m.end():]) or re.search("=" + _SUM + r"\Z", before):      # « 12 - 7 = 5 »: a subtraction
+        return " moins " if lang == "fr" else " minus "
     if lang == "fr":
         return " et " if before.endswith("entre") else " à "
     return " and " if before.endswith("between") else " to "
 
 
-def _amount(whole: str, frac: str | None, unit: str, lang: str) -> str:
+def _amount(whole: str, frac: str | None, unit: str, lang: str, scale: str | None = None) -> str:
     n = _int(whole)
     words = _decimal_words(whole, frac, lang) if frac else number_words(n, lang)
+    if scale:                                              # « $5 million »: five million dollars
+        return _unit_words(f"{words} {scale}", False, unit, lang)
     return _unit_words(words, n == 1 and not frac, unit, lang)
+
+
+_EN_DECADES = ("hundreds", "tens", "twenties", "thirties", "forties", "fifties", "sixties", "seventies", "eighties", "nineties")
+
+
+def _en_decade(m) -> str:
+    century, tens = int(m.group(1) or 0), int(m.group(2))
+    if century == 20 and tens == 0:
+        return "two thousands"
+    return (en_number(century) + " " if century else "") + _EN_DECADES[tens]
 
 
 def _number_and_unit(m, lang: str) -> str:

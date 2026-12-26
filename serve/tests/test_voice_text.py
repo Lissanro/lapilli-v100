@@ -50,6 +50,21 @@ class FrenchText(unittest.TestCase):
         self.says("2 998 jetons/s, n°5, R&D, 2 + 2 = 4.",
                   "deux mille neuf cent quatre-vingt-dix-huit jetons par seconde, numéro cinq, R et D, deux plus deux égale quatre.")
 
+    def test_sums_fractions_and_formulas(self):
+        """A subtraction was said as a range (« cinq à trois égale deux »), the typographic minus was not said (« cinq degrés »),
+        and a formula between dollars cost « deux dollars »."""
+        self.says("12 - 7 = 5, et x = 9 - 2 - 1.", "douze moins sept égale cinq, et x égale neuf moins deux moins un.")
+        self.says("Il fera −5 °C, puis 10 – 20 %.", "Il fera moins cinq degrés Celsius, puis dix à vingt pour cent.")
+        self.says("3 * 4 = 12, 10 / 2 = 5, 10 ÷ 2 = 5.", "trois fois quatre égale douze, dix sur deux égale cinq, dix divisé par deux égale cinq.")
+        self.says("C'est $E = mc^2$, ou $2^{10} = 1024$.", "C'est E égale mc puissance deux, ou deux puissance dix égale mille vingt-quatre.")
+        self.says("Les 3/4, ouvert 24h/24 et 7j/7.", "Les trois sur quatre, ouvert vingt-quatre heures sur vingt-quatre et sept jours sur sept.")
+
+    def test_units_of_every_day(self):
+        self.says("250 g de farine, 20 cl d'eau, 1,80 m, 12 m² et 643 801 km².",
+                  "deux cent cinquante grammes de farine, vingt centilitres d'eau, un virgule quatre-vingts mètres, douze mètres carrés "
+                  "et six cent quarante-trois mille huit cent un kilomètres carrés.")
+        self.says("En 2024 s'est tenue la fête, les 2 m'ont plu.", "En deux mille vingt-quatre s'est tenue la fête, les deux m'ont plu.")
+
     def test_names_and_versions(self):
         self.says("La V100 fait tourner Qwen3.6-35B-A3B, v0.13.0, GPT-4 et x86 à 16K.",
                   "La V cent fait tourner Qwen trois point six trente-cinq B A trois B, v zéro point treize point zéro, GPT quatre "
@@ -71,6 +86,11 @@ class EnglishText(unittest.TestCase):
         self.says("Between 3:05-4:00, the 2nd run took 1.5 s.",
                   "Between three oh five and four o'clock, the second run took one point five seconds.")
         self.says("On 2026-12-12, the 21st test.", "On December twelfth, two thousand twenty-six, the twenty-first test.")
+        self.says("In the 1990s, the 80s, the mid-1900s and the 2000s, in 80s flat.",
+                  "In the nineteen nineties, the eighties, the mid-nineteen hundreds and the two thousands, in eighty seconds flat.")
+        self.says("It costs $5 million, not $5 or $10.", "It costs five million dollars, not five dollars or ten dollars.")
+        self.says("5 - 3 = 2, at −5 °C, 3/4 cup, 24/7.",
+                  "five minus three equals two, at minus five degrees Celsius, three over four cup, twenty-four seven.")
         self.assertEqual(vt.en_ordinal(1), "first")
         self.assertEqual(vt.en_ordinal(20), "twentieth")
         self.assertEqual(vt.en_ordinal(12), "twelfth")
