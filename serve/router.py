@@ -693,7 +693,7 @@ class Router(CardLoans, RouterStatus):
             return "unloaded" if "unloaded" in results else "not loaded"
         finally:
             with self.cv:
-                if idle_for is None and all(not r.loaded() for r in replicas):
+                if idle_for is None and "busy" not in results and all(not r.loaded() for r in replicas):   # busy: may be between two starts
                     self.active.pop(primary, None)
                 self._unloading = None
                 self.cv.notify_all()

@@ -597,6 +597,21 @@ class Pool(Beside):
         self.assertEqual((replies["A"][0], self.up(), self.tab.up), (200, ["A", "B", "A2"], False))
 
 
+    def test_a_replica_between_two_starts_stays_in_the_books(self):
+        """New engine settings end its engine, then start another, its fifo held: the unload says busy, and it was forgotten all the same,
+        then ran on its card for nobody."""
+        self.assertEqual(self.chat("A")[0], 200)
+        self.wait_until(self.idle)
+        a = self.svcs["A"]
+        with a.fifo:
+            self.engines["A"].up = False
+            self.assertEqual(self.router.unload(a), "busy")
+            self.engines["A"].up = True
+        self.assertIn(a, self.router.active)
+        self.assertEqual(self.router.unload(a), "unloaded")
+        self.assertNotIn("A", self.up())
+
+
 class PoolOneAtATime(Pool):
     """The same with one model at a time: its turn ended the first replica only, and the image began beside the other."""
     NAMES = ("A",)
