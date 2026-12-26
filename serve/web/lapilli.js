@@ -1316,7 +1316,7 @@ async function relever() {
   try {
     // the expert map's arrays only for the Experts tab (24,576 experts make hundreds of KB): a summary otherwise
     const r = await fetch(Api.vers(vue === "experts" ? "metrics?experts=full" : "metrics"), {cache: "no-store", headers: entetes(),
-      signal: AbortSignal.timeout && AbortSignal.timeout(10000)});    // (v0.18) a frozen machine, a link that dropped: no answer for ever, and "Ready" stayed
+      signal: AbortSignal.timeout && AbortSignal.timeout(vue === "experts" ? 60000 : 10000)});   // (v0.18) a frozen machine never answers: "Ready" stayed
     if (r.status === 401) {
       poserPastille("horsligne", tr("API key required", "Clé d'API requise"));
       $("gpus-haut").hidden = true;                  // (v0.16) no reading: no card figure

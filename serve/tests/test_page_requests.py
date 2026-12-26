@@ -30,6 +30,7 @@ FROZEN = r"""
   ctx.setTimeout = (f, ms) => setTimeout(f, ms > 1000 ? 1e6 : 1);
   ctx.AbortSignal = {timeout: (ms) => { waits.push(ms); return AbortSignal.timeout(5); }};                  // the page's seconds, gone at once
   ctx.fetch = (url, o = {}) => new Promise((ok, ko) => { if (o.signal) o.signal.addEventListener("abort", () => ko(o.signal.reason)); });
+  run(`vue = ${JSON.stringify(VIEW)}`);
   requests(/metrics/).at(-1).ok({ok: false, status: 500, json: async () => ({})});    // the last answer; the next readings get none
   await wait(300);
   return {pill, waits: [...new Set(waits)]};
@@ -61,8 +62,10 @@ class AServerThatAnswersNoMore(unittest.TestCase):
     def test_the_pill_does_not_keep_its_last_word(self):
         """A frozen machine, a Wi-Fi link that dropped: the connection stays open and nothing comes, for minutes or for good. One reading
         waits for the one before, so the pill went on saying "Ready"."""
-        got = play(FROZEN)
-        self.assertEqual((got["broken"], got["pill"], got["waits"]), ([], ["Server unreachable"], [10000]))
+        for view, wait in (("discussion", 10000), ("experts", 60000)):          # the expert map is hundreds of KB: a slow link brings it, in time
+            with self.subTest(view):
+                got = play(FROZEN.replace("VIEW", json.dumps(view)))
+                self.assertEqual((got["broken"], got["pill"], got["waits"]), ([], ["Server unreachable"], [wait]))
 
 
 if __name__ == "__main__":
