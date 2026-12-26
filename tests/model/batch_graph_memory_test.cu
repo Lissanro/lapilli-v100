@@ -59,7 +59,10 @@ int main() {
     // A driver that pages device memory (Windows' WDDM) lets the allocations below run past the card into system
     // memory: the graph then still builds on the full card, or, once they take the driver's whole budget,
     // nothing launches at all, even after they are freed. The no-memory path cannot be reached there
-    if (basalt::platform::gpu_memory_pages()) {
+    // (Lapilli) a V100 under Windows runs on the TCC driver, which pages nothing: its card does run out of memory
+    int tcc = 0;
+    if (cudaDeviceGetAttribute(&tcc, cudaDevAttrTccDriver, 0) != cudaSuccess) (void) cudaGetLastError();
+    if (basalt::platform::gpu_memory_pages() && tcc == 0) {
         std::printf("skip: this driver pages device memory, so the card never runs out of it\n");
         return 77;
     }
