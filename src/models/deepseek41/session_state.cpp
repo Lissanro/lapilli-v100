@@ -40,6 +40,8 @@ model::Result Session::set_low_memory(bool low, int64_t& expert_slots) {
         if (t[c] == nullptr) return {model::Status::Error, e.empty() ? std::string("this session has no expert tier") : e};
     }
     for (int c = 0; c < nc_; ++c) cudaStreamSynchronize(stream_on(c));
+    // (Lapilli) a short read's workspaces, which another slot may hold, leave the card with the copies
+    if (void* holder = m_.short_prompt_holder()) static_cast<Session*>(holder)->release_short_prompt();
     release_short_prompt();
     expert_slots = 0;
     if (low) {
@@ -76,6 +78,8 @@ model::Result Session::set_vram_reserve(int64_t mib, int64_t& expert_slots) {
         if (t[c] == nullptr) return {model::Status::Error, e.empty() ? std::string("this session has no expert tier") : e};
     }
     for (int c = 0; c < nc_; ++c) cudaStreamSynchronize(stream_on(c));
+    // (Lapilli) a short read's workspaces, which another slot may hold, go before the tier is sized: it leaves room for one such set itself
+    if (void* holder = m_.short_prompt_holder()) static_cast<Session*>(holder)->release_short_prompt();
     release_short_prompt();
     expert_slots = 0;
     for (int c = 0; c < nc_; ++c) {
