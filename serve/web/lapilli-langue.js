@@ -276,6 +276,7 @@ const SERVEUR_FR = [
   [/^the engine is still releasing GPU\/RAM; retry (starting|unloading) after it exits$/,
    (q) => `le moteur libère encore la mémoire des cartes et la RAM\u00a0: ${q === "starting" ? "réessaie de le démarrer" : "réessaie de le décharger"} quand il se sera arrêté`],
   [/^the engine could not be ended; retry unloading after it exits$/, () => "le moteur n'a pas pu être arrêté\u00a0: réessaie de le décharger quand il se sera arrêté"],
+  [/^the server is starting: \d+ of \d+ models checked; try again shortly$/, () => "le serveur démarre encore\u00a0: réessaie dans un instant"],   // an image asked for by then
   [/^the engine is starting \(a minute or two\); try again shortly$/, () => "le moteur démarre (une minute ou deux)\u00a0: réessaie dans un instant"],
   [/^not kept for the next start \((.*)\)$/s, (e) => `pas gardé pour le prochain démarrage (${e})`],
   [/^a request is running or queued$/, () => "une requête est en cours ou en attente"],

@@ -92,12 +92,20 @@ class FrenchPageWords(unittest.TestCase):
     def test_a_load_on_the_card_of_the_image_being_made(self):
         # (v0.18) an engine started without a turn of the router (its settings applied, an adapter placed): give_cards refuses it
         from serve.images_cards import give_cards
-        svc = types.SimpleNamespace(gpu_indices=[1])
+        svc = types.SimpleNamespace(gpu_indices=[1], booting=False)
         images = types.SimpleNamespace(cfg=types.SimpleNamespace(card=1))
         give_cards(types.SimpleNamespace(images=images, voice=None, lent=lambda s: s is svc), svc)
         with self.assertRaises(R.GpuBusy) as e:
             svc.release_gpu()
         self.assertSaidByOneForm(str(e.exception), "working for the Images tab")
+
+    def test_an_image_asked_for_while_the_server_starts(self):
+        # (v0.18) the Images tab is there before the models are checked: Images.lent_at_once asks the router for the one shown
+        registry = types.SimpleNamespace(done=False, status=lambda: {"checked": 0, "total": 1})
+        router = R.Router([], shared=types.SimpleNamespace(), registry=registry)
+        with self.assertRaises(R.ServerStarting) as e:
+            router.shown()
+        self.assertSaidByOneForm(str(e.exception), "the server is starting")
 
     def test_the_engines_refusals_stay_as_the_engine_writes_them(self):
         """v0.16's rule: no form of the page takes an engine line; with the handler's hint around it, only the hint is said in
