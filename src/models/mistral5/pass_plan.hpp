@@ -42,10 +42,13 @@ inline uint64_t staging_need(uint64_t need, uint64_t avail, uint64_t loan, uint6
 constexpr int kChunkWindowsV70 = 3;
 inline int chunk_from_v70(int asked, int window_rows) { return asked > 0 ? std::max(asked, window_rows) : INT_MAX; }
 
-/// (Lapilli, V100) The canonical prompt grid with other slots running (kGridRows on upstream's cards, one chunk of theirs): a piece of a read
-/// is how long the other slots wait, since none reads beside their windows. One chunk of `widest` rows where the card reads in chunks; else
-/// kGridWindowsV70 windows of `window_rows` rows, where kGridRows would be 1,024 of them.
-constexpr int kGridWindowsV70 = 32;
-inline int grid_rows_v70(bool chunks, int widest, int window_rows) { return chunks ? widest : kGridWindowsV70 * window_rows; }
+/// (Lapilli, V100) The prompt grid of a session with other slots (kGridRows on upstream's cards, one chunk of theirs). A piece of a read is how
+/// long the slots that write wait, since none reads beside their windows: where the card reads in chunks, one of kBetweenRowsV70 rows, or of
+/// `widest` while no slot writes (`alone`); else kGridWindowsV70 windows of `window_rows` rows, where kGridRows would be 1,024 of them.
+constexpr int kGridWindowsV70 = 32, kBetweenRowsV70 = 2048;
+inline int grid_rows_v70(bool chunks, int widest, int window_rows, bool alone) {
+    if (!chunks) return kGridWindowsV70 * window_rows;
+    return alone ? widest : std::min(widest, kBetweenRowsV70);
+}
 
 }  // namespace basalt::models::mistral5

@@ -479,14 +479,17 @@ int64_t Session::keys_of(int64_t last) const {
     return std::min<int64_t>(k, m_.context());
 }
 
-// The grid a read is cut on between the other slots' rounds. (Lapilli) A V100 reads kGridRows in 1,024 windows, the other conversations stopped
-// all that time: its grid is what it reads in one go (pass_plan.hpp). A row's bits depend neither on its window's width nor on its chunk's; the two
-// round differently in the last places (chunk_from).
-int Session::prefill_window_rows() const {
+// The grid a read is cut on, between the other slots' rounds or while none writes. (Lapilli) A V100 reads kGridRows in 1,024 windows, the other
+// conversations stopped all that time: its grid is what it reads in one go, a shorter piece beside slots that write (pass_plan.hpp). A row's bits
+// depend neither on its window's width nor on its chunk's; the two round differently in the last places (chunk_from).
+int Session::prefill_window_rows() const { return grid_rows(/*alone=*/false); }
+int Session::prefill_alone_rows() const { return grid_rows(/*alone=*/true); }
+
+int Session::grid_rows(bool alone) const {
     if (m_.slots() <= 1) return 0;
     if (!basalt::volta::card()) return kGridRows;
     const PromptV70* const v70 = chunk_from() < INT_MAX ? prompt_->v70() : nullptr;
-    return grid_rows_v70(v70 && v70->ready(), PromptV70::widest(), kRows);
+    return grid_rows_v70(v70 && v70->ready(), PromptV70::widest(), kRows, alone);
 }
 
 // The last window's first `kept` rows (its position says how many) into the kept DeltaProduct states, and the MTP

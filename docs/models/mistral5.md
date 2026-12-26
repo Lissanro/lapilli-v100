@@ -83,6 +83,8 @@ The `mistral5` architecture (code in `src/models/mistral5`):
   its own, so every expert has to be on a card. Fewer rows, or a prompt read while an expert is in RAM, go 16 at a time as decode windows
   ([flags](../configuration/diagnostics.md#mistral-5-nano-flags-lapilli-v100)). As on Basalt's cards, a chunk and a window round differently in the
   last places; the width of a chunk, or of a window, changes no bit.
+  Beside replies being written its chunks are 2,048 rows: on two V100s, a document of 17,000 tokens stops three replies for 0.6 s at a time
+  instead of 2.1, and its own reply starts after 7.3 s instead of 6.5.
 - **Decode:** windows of up to 16 rows. The projections read their weights once a window, the experts run grouped by
   expert, the attention splits each row's chosen keys in chunks and merges them, so a row's result does not depend on the
   rows beside it: drafting gives plain decoding's tokens.
