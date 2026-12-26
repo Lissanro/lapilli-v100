@@ -1352,9 +1352,9 @@ async function relever() {
       const chargeait = avant && avant.live && avant.live.state === "loading";
       const charge = mesures.live && mesures.live.state === "loading";
       const autreModele = avant && (avant.engine || {}).model !== (mesures.engine || {}).model;
+      if (autreModele) { choixMoteur = null; choixDefauts = {}; etatDefauts = ""; }   // chosen for the model before, not for this one
       if (avant && !charge && (chargeait || autreModele || (mesures.engine || {}).max_context !== (avant.engine || {}).max_context)) {
-        lireSante();
-        lireProps();
+        lireSante(); lireProps();
         if ((chargeait || autreModele) && (reglagesMoteur || Apropos.ouvert())) lireReglagesMoteur();
       }
       // the card on About follows each reading: the load's percent, and the encoder's size once the engine is back

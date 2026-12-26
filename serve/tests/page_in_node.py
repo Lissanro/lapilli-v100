@@ -54,8 +54,7 @@ const answer = (text) => stream({choices: [{delta: {content: text}}]},
   {choices: [{delta: {}, finish_reason: "stop"}], usage: {completion_tokens: 3, prompt_tokens: 9}});
 const json = (o) => ({ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(o))});
 (async () => {
-  await wait();
-  asked.length = 0;                                                         // what the page asks as it opens
+  await wait();                                                             // the page has asked for what it reads as it opens
   const out = await (async () => {
 /*GESTURES*/
   })();
