@@ -203,6 +203,20 @@ class Voice_(Given):
         self.assertEqual(self.post("/wake"), (200, {"status": "awake"}))
         self.assertEqual(self.ear(), "card:1")
 
+    def test_a_sleep_is_not_confirmed_while_a_card_is_held(self):
+        """200 "asleep" tells the program that takes the cards that they are free: not while the image server has one. Asked again,
+        it is tried again."""
+        self.made(self.image())
+        self.assertEqual(self.post("/v1/load")[0], 200)
+        self.images._start()                                 # as if it had not ended for the load
+        with mock.patch.object(self.images, "stop", side_effect=subprocess.TimeoutExpired("sd-server", 10)):
+            code, body = self.post("/sleep")
+        self.assertEqual((code, body["status"], self.images._alive()), (409, "busy", True))
+        self.assertIn("still holds a card", body["reason"])
+        self.assertEqual(self.post("/sleep"), (200, {"status": "asleep"}))
+        self.assertFalse(self.images._alive())
+        self.assertEqual(self.post("/wake"), (200, {"status": "awake"}))
+
     def test_the_sleep_of_one_model_gives_nothing_away(self):
         self.assertEqual(self.ear(), "card:1")
         self.assertEqual(self.post("/sleep", {"model": "chat"}), (200, {"status": "asleep"}))

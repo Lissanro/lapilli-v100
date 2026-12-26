@@ -558,8 +558,8 @@ class Router(CardLoans, RouterStatus):
                     if len(replicas) > 1 and result != "asleep":
                         for replica in replicas:     # a part held is no hold: the others wake on their next request
                             replica.external_sleep = False
-                if result == "asleep":
-                    leave_cards(self)                   # (Lapilli) the images and the voice hold cards too
+                if result == "asleep" and leave_cards(self) == "busy":   # (Lapilli) the images and the voice hold cards too
+                    result = Outcome("busy", "the models sleep, but the image server or the voice still holds a card: ask again")
             with self.cv:
                 if result == "awake":
                     for svc in svcs:
