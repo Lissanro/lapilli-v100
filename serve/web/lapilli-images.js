@@ -376,6 +376,12 @@ const Imagier = (() => {
     const r = new FileReader();
     r.onload = () => ok(r.result); r.onerror = () => ko(r.error); r.readAsDataURL(blob);
   });
+  // a picture drawn smaller, as a file
+  async function redessinee(c, type) {
+    const b = toileFidele() && await new Promise((ok) => c.toBlob(ok, type === "image/jpeg" ? "image/jpeg" : "image/png", 0.92));
+    if (!b) throw new Error(tr("this browser does not let the page make a reference image smaller, choose a smaller one", "ce navigateur ne laisse pas la page réduire une image de référence, choisis-en une plus petite"));
+    return b;
+  }
   async function preparerRef(blob, nom) {
     const bmp = await createImageBitmap(blob);
     const L = lim();
@@ -384,13 +390,10 @@ const Imagier = (() => {
     if (k < 1 || blob.size > REF_OCTETS || !/^image\/(png|jpeg|webp)$/.test(blob.type)) {
       // too large for the server (or for the GPU): drawn smaller, as a JPEG for a photo, a PNG otherwise
       l = Math.max(1, Math.round(l * Math.min(k, 1))); h = Math.max(1, Math.round(h * Math.min(k, 1)));
-      const c = document.createElement("canvas");
-      c.width = l; c.height = h;
+      const c = document.createElement("canvas"); c.width = l; c.height = h;
       const g = c.getContext("2d");
-      g.imageSmoothingQuality = "high";
-      g.drawImage(bmp, 0, 0, l, h);
-      envoi = await new Promise((ok) => c.toBlob(ok, blob.type === "image/jpeg" ? "image/jpeg" : "image/png", 0.92));
-      if (!envoi) throw new Error(tr("the image could not be redrawn", "l'image n'a pas pu être redessinée"));
+      g.imageSmoothingQuality = "high"; g.drawImage(bmp, 0, 0, l, h);
+      envoi = await redessinee(c, blob.type);
     }
     if (bmp.close) bmp.close();
     return {url: await enDataUrl(envoi), nom: nom || "image", l, h, blob: envoi, apercu: URL.createObjectURL(envoi)};
@@ -403,14 +406,11 @@ const Imagier = (() => {
       if (k >= 1) { out.push(r.url); continue; }
       const w = Math.max(16, Math.floor(r.l * k / 16) * 16), ht = Math.max(16, Math.floor(r.h * k / 16) * 16);
       const bmp = await createImageBitmap(r.blob);
-      const c = document.createElement("canvas");
-      c.width = w; c.height = ht;
+      const c = document.createElement("canvas"); c.width = w; c.height = ht;
       const g = c.getContext("2d");
-      g.imageSmoothingQuality = "high";
-      g.drawImage(bmp, 0, 0, w, ht);
+      g.imageSmoothingQuality = "high"; g.drawImage(bmp, 0, 0, w, ht);
       if (bmp.close) bmp.close();
-      const b = await new Promise((ok) => c.toBlob(ok, r.blob.type === "image/jpeg" ? "image/jpeg" : "image/png", 0.92));
-      out.push(await enDataUrl(b));
+      out.push(await enDataUrl(await redessinee(c, r.blob.type)));
     }
     return out;
   }
@@ -585,13 +585,13 @@ const Imagier = (() => {
   };
   async function faireVignette(blob) {
     try {
+      if (!toileFidele()) return blob;
       const bmp = await avecDelai(createImageBitmap(blob), 10000, "the thumbnail");
       const k = Math.min(1, 480 / Math.max(bmp.width, bmp.height));
       const c = document.createElement("canvas");
       c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
       const g = c.getContext("2d");
-      g.imageSmoothingQuality = "high";
-      g.drawImage(bmp, 0, 0, c.width, c.height);
+      g.imageSmoothingQuality = "high"; g.drawImage(bmp, 0, 0, c.width, c.height);
       if (bmp.close) bmp.close();
       return await avecDelai(new Promise((ok) => c.toBlob((b) => ok(b || blob), "image/webp", 0.86)), 10000, "the thumbnail");
     } catch (e) { console.warn("[images]", e && e.message); return blob; }

@@ -27,6 +27,14 @@ const memoire = {
   },
 };
 
+/** False in a browser that hides from a page what it draws, against trackers (Firefox's resistFingerprinting, on in LibreWolf): what is
+ *  read back is noise, and no error says so. An image is then used as its file is. */
+const toileFidele = () => {
+  const cx = document.createElement("canvas").getContext("2d");
+  cx.fillStyle = "#404040"; cx.fillRect(0, 0, 4, 1);
+  return cx.getImageData(0, 0, 4, 1).data.every((v, i) => i % 4 === 3 || Math.abs(v - 64) < 9);
+};
+
 /** What another tab of this browser wrote joins this page's conversations. Each tab writes its whole list: the last one to write dropped
  *  what the others had begun. One this page is writing stays as it is here, and one missing there stays too: that tab may not know it (a
  *  deletion is told apart, below). */

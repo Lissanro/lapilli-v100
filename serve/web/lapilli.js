@@ -3340,14 +3340,14 @@ function lireImage(f) {
     const img = new Image();
     img.onload = () => {
       URL.revokeObjectURL(url);
-      const k = Math.min(1, IMAGE_COTE / Math.max(img.naturalWidth, img.naturalHeight, 1));
-      const l = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
-      const cv = document.createElement("canvas");
+      const nom = f.name || "screenshot.png", L = img.naturalWidth, H = img.naturalHeight, k = Math.min(1, IMAGE_COTE / Math.max(L, H, 1));
+      const l = Math.max(1, Math.round(L * k)), h = Math.max(1, Math.round(H * k)), lecteur = new FileReader();
+      lecteur.onload = () => ok({nom, image: lecteur.result, l: L, h: H}); lecteur.onerror = ko;
+      if (!toileFidele()) return lecteur.readAsDataURL(f);
+      const cv = document.createElement("canvas"), cx = cv.getContext("2d");
       cv.width = l; cv.height = h;
-      const cx = cv.getContext("2d");
-      cx.fillStyle = "#ffffff"; cx.fillRect(0, 0, l, h);
-      cx.drawImage(img, 0, 0, l, h);
-      ok({nom: f.name || "screenshot.png", image: cv.toDataURL("image/jpeg", 0.9), l, h});
+      cx.fillStyle = "#ffffff"; cx.fillRect(0, 0, l, h); cx.drawImage(img, 0, 0, l, h);
+      ok({nom, image: cv.toDataURL("image/jpeg", 0.9), l, h});
     };
     img.onerror = () => { URL.revokeObjectURL(url); ko(new Error("unreadable")); };
     img.src = url;

@@ -598,8 +598,7 @@ const Orbe = (() => {
   const lire = (nom) => {                             // a CSS color as [r, g, b]
     const p = document.createElement("canvas").getContext("2d");
     p.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(nom).trim();
-    p.fillRect(0, 0, 1, 1);
-    return [...p.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    return p.fillStyle.match(/[\da-f]{2}/g).slice(0, 3).map((x) => parseInt(x, 16));      // "#rrggbb", as a canvas writes it
   };
   let cache = {theme: null};
   const couleur = (nom) => {

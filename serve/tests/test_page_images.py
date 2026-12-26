@@ -123,7 +123,7 @@ class AnImageTheServerCouldNotKeep(unittest.TestCase):
 
 # the browser's IndexedDB, with one image of before; what it does of a new one: REFUSED, [the error's name, whether the request says it too]
 GALLERY_OF_THE_BROWSER = r"""
-  const rows = new Map([["old-0", {id: "old-0", travail: "old", index: 0, nombre: 1, cree: 1, prompt: "a dog", vignette: new Blob(["x"])}]]);
+  const rows = c.rows = new Map([["old-0", {id: "old-0", travail: "old", index: 0, nombre: 1, cree: 1, prompt: "a dog", vignette: new Blob(["x"])}]]);
   const db = {transaction: () => {
     const tx = {error: null, objectStore: () => ({getAll: () => later(() => [...rows.values()]), delete: (id) => { rows.delete(id); return later(() => {}); },
       put(f) { const {...copy} = f; wrote.push(copy); }})};
@@ -154,6 +154,15 @@ MADE = r"""
   return {made, back: note(), said};
 """
 
+# a canvas that gives back what is drawn on it, or noise: HIDDEN
+CANVAS = r"""
+  const create = document.createElement;
+  document.createElement = (tag) => tag !== "canvas" ? create(tag) : {toBlob: (ok) => ok(new Blob(["drawn smaller"])),
+    getContext: () => ({fillRect() {}, drawImage() {}, getImageData: (x, y, w, h) =>
+      ({data: Uint8ClampedArray.from({length: 4 * w * h}, (_, i) => i % 4 === 3 ? 255 : HIDDEN ? 37 * i % 256 : 64)})})};
+  c.createImageBitmap = async () => ({width: 960, height: 960, close() {}});
+"""
+
 
 @unittest.skipUnless(NODE, "node is not installed")
 class AnImageTheBrowserCouldNotKeep(unittest.TestCase):
@@ -175,6 +184,15 @@ class AnImageTheBrowserCouldNotKeep(unittest.TestCase):
 
     def test_one_it_keeps_is_as_before(self):
         self.assertEqual(self.go(None), {"made": "2 images, kept in this browser", "back": "2 images, kept in this browser", "said": []})
+
+    def test_a_thumbnail_the_browser_hides_is_the_image_itself(self):
+        """Firefox's resistFingerprinting gives a page noise for what it drew: every image of the gallery was that noise."""
+        gestures = MADE.replace("return {made, back: note(), said};", 'return {kept: await ctx.rows.get("job1-0").vignette.text()};')
+        for hidden, kept in ((False, "drawn smaller"), (True, "a picture")):
+            with self.subTest(hidden=hidden):
+                before = GALLERY_OF_THE_BROWSER.replace("REFUSED", "null") + CANVAS.replace("HIDDEN", json.dumps(hidden))
+                got = play(gestures, {"images.travail": {"id": "job1"}}, ("lapilli-images.js",), before)
+                self.assertEqual(got, {"kept": kept, "broken": []})
 
 
 if __name__ == "__main__":

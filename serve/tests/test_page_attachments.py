@@ -1,6 +1,7 @@
 """(Lapilli, v0.18) The files a message carries, in node over a stub DOM (serve/tests/page_in_node.py)."""
 from __future__ import annotations
 
+import json
 import unittest
 
 from serve.tests.page_in_node import NODE, play
@@ -22,6 +23,20 @@ CHOSEN = r"""
   };
 """
 
+# a photo is drawn again before it is sent: in a browser that gives back what a page draws, and in one that hides it from the page
+DRAWN = r"""
+  const colors = (n) => Uint8ClampedArray.from({length: n}, (_, i) => i % 4 === 3 ? 255 : HIDDEN ? 37 * i % 256 : 64), create = document.createElement;
+  document.createElement = (tag) => tag !== "canvas" ? create(tag) : {toDataURL: () => "the drawing",
+    getContext: () => ({fillRect() {}, drawImage() {}, getImageData: (x, y, w, h) => ({data: colors(4 * w * h)})})};
+  ctx.Image = class { set src(v) { this.naturalWidth = 3000; this.naturalHeight = 1500; setTimeout(() => this.onload()); } };
+  ctx.FileReader = class { readAsDataURL(f) { setTimeout(() => { this.result = "the file"; this.onload(); }); } };
+  ctx.URL = {createObjectURL: () => "blob:", revokeObjectURL() {}};
+  ctx.photo = {name: "a.png", type: "image/png", size: 9};
+  run("sante = {model: 'm', max_context: 8192, images: true}; pieces = []; ajouterFichiers([photo])");
+  await wait();
+  return {sent: run("pieces.map((p) => [p.image, p.l, p.h])")};
+"""
+
 
 @unittest.skipUnless(NODE, "node runs the page")
 class Attached(unittest.TestCase):
@@ -34,6 +49,12 @@ class Attached(unittest.TestCase):
     def test_one_that_cannot_be_read_leaves_the_others(self):
         got = play(CHOSEN + """return {left: await choose(file("1.png", 5), file("bad.png", 5, null), file("bad.txt", 5, null), file("2.txt", 5))};""")
         self.assertEqual(got, {"left": ["1.png", "2.txt"], "broken": []})
+
+    def test_a_photo_the_browser_hides_goes_as_its_file(self):
+        """Firefox's resistFingerprinting gives a page noise for what it drew, and no error: the model was sent that noise."""
+        for hidden, sent in ((False, ["the drawing", 1600, 800]), (True, ["the file", 3000, 1500])):
+            with self.subTest(hidden=hidden):
+                self.assertEqual(play(DRAWN.replace("HIDDEN", json.dumps(hidden))), {"sent": [sent], "broken": []})
 
 
 if __name__ == "__main__":
