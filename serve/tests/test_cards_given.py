@@ -70,6 +70,7 @@ class Given(unittest.TestCase):
         try:
             conn.request("POST", path, body=json.dumps(body or {}).encode(), headers={"Content-Type": "application/json"})
             r = conn.getresponse()
+            self.retry_after = r.getheader("Retry-After")
             return r.status, json.loads(r.read())
         finally:
             conn.close()
@@ -126,6 +127,18 @@ class Images_(Given):
         self.assertFalse(self.images._alive())
         self.assertEqual(self.post("/wake"), (200, {"status": "awake"}))
         self.assertEqual(self.made(self.image()).state, "completed")
+
+    def test_openais_route_refuses_one_as_a_chat_request(self):
+        """docs/running.md: the same 503, which says when to ask again. It was a 500."""
+        self.pause()
+        refused = (503, {"error": {"type": "server_error", "message": "the server is paused; POST /wake to serve requests again"}})
+        for path, body in (("/v1/chat/completions", {"messages": [{"role": "user", "content": "hi"}]}),
+                           ("/v1/images/generations", {"prompt": "a fox"})):
+            with self.subTest(path):
+                self.assertEqual((self.post(path, body), self.retry_after), (refused, "5"))
+        self.post("/wake")
+        code, body = self.post("/v1/images/generations", {"prompt": "a fox"})
+        self.assertEqual((code, len(body["data"])), (200, 1))
 
     def test_a_pause_alone_keeps_the_cards(self):
         self.made(self.image())

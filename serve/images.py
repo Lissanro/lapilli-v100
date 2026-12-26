@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from serve.engine import lifeline
+from serve.engine.errors import GpuBusy, QueueFull, QueueTimeout, ServerPaused, ServerStarting
 from serve.images_cards import lent_at_once, on_lent_cards
 from serve.images_install import Installer, ffmpeg_path, sd_cli_next_to
 
@@ -157,6 +158,7 @@ class Job:
     poster: bytes | None = None     # its first frame as a JPEG (GET /api/images/jobs/{id}/poster): the gallery's thumbnail
     video_info: dict | None = None  # its frames, fps and bytes
     error: str | None = None
+    refused: Exception | None = None   # what a chat request would have got instead of its turn: the API answers it the same
     remote: str | None = None       # sd-server's job id
     cancel: bool = False
     done: threading.Event = field(default_factory=threading.Event)
@@ -524,6 +526,7 @@ class Images:
             except Exception as e:                      # a job never takes the worker down
                 with self.lock:
                     if job.state not in STATES_DONE:
+                        job.refused = e if isinstance(e, (GpuBusy, QueueFull, QueueTimeout, ServerPaused, ServerStarting)) else None
                         self._finish(job, "failed", str(e) or type(e).__name__)
 
     def _run(self, job: Job) -> None:

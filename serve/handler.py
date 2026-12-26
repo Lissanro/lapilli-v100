@@ -1147,11 +1147,11 @@ def make_handler(target: Service | Router, surface=None, web_port=None, api_scri
                         if cancel.is_set():                  # the client left: its job goes too
                             im.cancel(job.id)
                             raise ClientGone
-                    if job.state == "completed":
-                        self._json(200, {"created": int(job.finished or time.time()), "output_format": "png",
-                                         "data": [{"b64_json": b} for b in job.images]})
-                    else:
-                        self._json(500, {"error": {"type": "server_error", "message": job.error or job.state}})
+                    if job.refused is not None:              # a paused server, one that starts, a full queue: as a chat request
+                        raise job.refused
+                    made = {"created": int(job.finished or time.time()), "output_format": "png", "data": [{"b64_json": b} for b in job.images]}
+                    self._json(*((200, made) if job.state == "completed" else
+                                 (500, {"error": {"type": "server_error", "message": job.error or job.state}})))
                     return
                 if path == "/api/pricing":
                     shown = router.shown()
