@@ -58,6 +58,14 @@ def cannot_apply(info) -> str | None:
     return None
 
 
+def _within(path: str, base: str) -> bool:
+    """Whether a real path is `base` or inside it."""
+    try:
+        return os.path.commonpath([path, base]) == base
+    except ValueError:                   # (v0.18) Windows: a link to another drive; it kept the model from starting
+        return False
+
+
 class LoraError(ValueError):
     """A refusal with its HTTP status: 400 for the request's fault, 404 for an adapter that is not there, 409 for a
     change that has no room or would break a name in use."""
@@ -464,7 +472,7 @@ class Adapters:
             raise LoraError(f"lora: {rel} is not inside the adapters folder {self.folder}")
         base = os.path.realpath(self.folder)
         real = os.path.realpath(os.path.join(base, *pure.parts))
-        if os.path.commonpath([real, base]) != base or real == base:
+        if not _within(real, base) or real == base:
             raise LoraError(f"lora: {rel} is not inside the adapters folder {self.folder}")
         if not os.path.exists(real):
             raise LoraError(f"lora: no such file: {rel} in {self.folder}", 404)
@@ -477,7 +485,7 @@ class Adapters:
         else:
             inside = []
         for f in inside:
-            if os.path.lexists(f) and os.path.commonpath([os.path.realpath(f), base]) != base:
+            if os.path.lexists(f) and not _within(os.path.realpath(f), base):
                 raise LoraError(f"lora: {rel}: {os.path.basename(f)} is a link out of the adapters folder {self.folder}")
         return real
 

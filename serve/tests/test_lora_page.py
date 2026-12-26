@@ -421,6 +421,20 @@ class KeptFile(unittest.TestCase):
             p.write_text(json.dumps({"lora": block(names={"x": {"nope": 1}}), "lora_places": -2}))
             self.assertEqual(page.load(p), {})
 
+    def test_a_link_to_another_drive_is_left_out_never_the_model(self):
+        """Under Windows, a link of the adapters folder to another drive (os.path.commonpath raises there: "Paths don't have the
+        same drive") is refused in a sentence by the Apply, and left out at a start."""
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d) / "lora"
+            folder.mkdir()
+            (folder / "fr.gguf").write_bytes(b"GGUF")
+            kept = block(adapters=(("fr", "fr.gguf", 1.0),), names={"francais": {"fr": 1.0}})
+            with mock.patch("serve.api.lora.os.path.commonpath", side_effect=ValueError("Paths don't have the same drive")):
+                with self.assertRaisesRegex(LoraError, "^lora: fr.gguf is not inside the adapters folder"):
+                    Adapters.from_page(kept, folder, strict=True)
+                adapters, left = Adapters.from_page(kept, folder)
+            self.assertEqual(([x["name"] for x in left], adapters.adapters()), (["fr", "francais"], []))
+
     def test_the_engines_certain_refusals_are_its_own_sentences(self):
         """The server refuses only what the engine refuses for certain, in its words: src/lora/read.cpp and gguf.cpp."""
         read = (ROOT / "src" / "lora" / "read.cpp").read_text(encoding="utf-8")
