@@ -1,5 +1,5 @@
 // src/dense/forward.cpp - a decode window of the dense stack: its commit, its layers' body, and its launch as a graph.
-#include "forward_ops.hpp"
+#include "window_graphs.hpp"
 
 namespace basalt::dense {
 
@@ -42,8 +42,8 @@ void commit_window(Model& m, SessionState& st, int n, cudaStream_t s, bool conv_
 namespace {
 
 // The window's work on the device, all of it from device inputs (tokens, positions, rows, first cell), so it can be
-// captured once per row count and replayed at any position.
-void window_body(Model& m, SessionState& st, int T, int64_t pos, const kernels::DraftTree* tree = nullptr) {
+// captured once per row count and replayed at any position.  `handed`: window_layers.
+void window_body(Model& m, SessionState& st, int T, int64_t pos, const kernels::DraftTree* tree, const std::function<void()>* handed = nullptr) {
     const Geometry& g = m.g;
     const Weights& w = m.wd;
     WindowScratch& b = m.ws;
@@ -61,7 +61,7 @@ void window_body(Model& m, SessionState& st, int T, int64_t pos, const kernels::
                      tree ? tree->mask : nullptr);
         }
         win_ffn(m, L, T, s);
-    }, s);
+    }, s, handed);
     if (m.lb > 0) return;   // the second card of a split has no head
     const bool need_xn = st.hid != nullptr || !on_wg(w.head.type);
     prod(m, w.head, wnorm(m, b.x, w.out_norm, need_xn ? b.xn : nullptr, w.head.type, H, T, g.eps, s), st.logits, T, s);
@@ -72,10 +72,23 @@ void window_body(Model& m, SessionState& st, int T, int64_t pos, const kernels::
 
 namespace {
 
+// The graph of a window of T rows: one per row count, state buffer (a one-row window writes the other one, st.alt_ready; the graph is the
+// one of the buffer in use) and kind of window.
+cudaGraphExec_t& window_graph(SessionState& st, int T, const kernels::DraftTree* tree) {
+    return (tree ? st.tree_wg : st.wg)[st.gdn != st.gdn_first ? 1 : 0][T];
+}
+
+// What a lone window sets in its session before its kernels are launched or captured.
+void window_state(SessionState& st, int T) {
+    st.alt_ready = T == 1 && st.gdn_alt != nullptr;
+    st.rec_row = 0;   // its GDN rows from the window scratch's first row
+}
+
 // One card's window: its inputs uploaded, then its graph for T rows (the first window of T rows runs as launched, then is
-// captured for the next ones).  `tokens` null: the card takes its rows from the other (a split's second card).
+// captured for the next ones).  `tokens` null: the card takes its rows from the other (a split's second card).  A split's card
+// without its graph runs as launched, `handed` called after its hand-off (forward_window).
 bool launch_window(Model& m, SessionState& st, const int32_t* tokens, int T, int64_t pos, const int32_t* pos3,
-                   std::string& err, const kernels::DraftTree* tree = nullptr) {
+                   std::string& err, const kernels::DraftTree* tree, const std::function<void()>* handed = nullptr) {
     WindowScratch& b = m.ws;
     const cudaStream_t s = st.stream;
     auto cuda_fail = [&](const char* what, cudaError_t e) {
@@ -90,51 +103,46 @@ bool launch_window(Model& m, SessionState& st, const int32_t* tokens, int T, int
     cudaMemcpyAsync(b.pos0, first, sizeof first, cudaMemcpyHostToDevice, s);
     if (tokens) cudaMemcpyAsync(b.tok, tokens, (size_t) T * sizeof(int32_t), cudaMemcpyHostToDevice, s);
     cudaMemcpyAsync(b.pos, pos3, (size_t) T * 3 * sizeof(int32_t), cudaMemcpyHostToDevice, s);
-    // a one-row window writes the other state buffer (st.alt_ready); the graph is the one of the buffer in use
-    st.alt_ready = T == 1 && st.gdn_alt != nullptr;
-    st.rec_row = 0;   // a lone window's GDN rows from the window scratch's first row
-    cudaGraphExec_t& wg = (tree ? st.tree_wg : st.wg)[st.gdn != st.gdn_first ? 1 : 0][T];
+    window_state(st, T);
+    cudaGraphExec_t& wg = window_graph(st, T, tree);
     if (wg) {
         if (const cudaError_t e = core::window_sync::timed_graph_launch(wg, s); e != cudaSuccess) return cuda_fail("dense window graph", e);
         return cuda_ok("dense window", err);
     }
-    // The first window of T rows runs as launched, then is captured for the next ones.  A layer split's window waits on the
-    // other card's inside its graph: it is captured first and only its graph runs, so no kernel loads lazily (which waits for
-    // the card to idle) while a wait holds the card.
-    const bool split = m.hand != nullptr;
-    if (!split) {
-        window_body(m, st, T, pos, tree);
-        if (!cuda_ok("dense window", err)) return false;
-    }
-    cudaGraph_t graph = nullptr;
-    if (const cudaError_t e = cudaStreamBeginCapture(s, cudaStreamCaptureModeRelaxed); e != cudaSuccess)
-        return cuda_fail("dense window capture", e);
-    window_body(m, st, T, pos, tree);
-    const cudaError_t ec = cudaStreamEndCapture(s, &graph);
-    const cudaError_t ei = ec == cudaSuccess ? cudaGraphInstantiate(&wg, graph, 0) : ec;
-    if (ei != cudaSuccess) {
-        if (graph) cudaGraphDestroy(graph);
-        wg = nullptr;
-        return cuda_fail("dense window capture", ei);
-    }
-    cudaGraphDestroy(graph);
-    if (split) {
-        if (const cudaError_t e = core::window_sync::timed_graph_launch(wg, s); e != cudaSuccess) return cuda_fail("dense window graph", e);
-    }
-    return cuda_ok("dense window", err);
+    window_body(m, st, T, pos, tree, handed);
+    if (!cuda_ok("dense window", err)) return false;
+    return m.hand != nullptr || capture_next(st, wg, s, [&] { window_body(m, st, T, pos, tree); }, "dense window capture", err);
 }
 
 }  // namespace
 
 bool forward_window(Model& m, SessionState& st, const int32_t* tokens, int T, int64_t pos, const int32_t* pos3,
                     std::string& err, const kernels::DraftTree* tree) {
-    if (m.split) {   // the later cards' graphs first: each waits for the residual from the card before it
-        lower_flags(*m.hand);
-        if (m.split_model->hand != nullptr && m.split_model->hand != m.hand) lower_flags(*m.split_model->hand);
-        const core::OnDevice on(m.split_dev);
-        if (!forward_window(*m.split_model, *st.peer, nullptr, T, pos, pos3, err, tree)) return false;
+    if (!m.split) return launch_window(m, st, tokens, T, pos, pos3, err, tree);
+    // A layer split's window waits on the other card's inside its graph: it is captured first and only its graph runs, so no
+    // kernel loads lazily (which waits for the card to idle) while a wait holds the card.  (Lapilli) Every card's graph is made
+    // before any card is launched: the later card, launched first, waited for ever when the main card's graph then failed.
+    SplitCards cards;
+    if (!cards.list(m, err)) return false;
+    SessionState* state[SplitCards::kMost];
+    bool graphs[SplitCards::kMost];
+    for (int c = 0; c < cards.n; ++c) {
+        SessionState& cs = *(state[c] = c == 0 ? &st : state[c - 1]->peer.get());
+        cudaGraphExec_t& wg = window_graph(cs, T, tree);
+        if (!wg) {
+            const core::OnDevice on(cards.dev[c]);
+            window_state(cs, T);
+            if (!capture_next(cs, wg, cs.stream, [&] { window_body(*cards.m[c], cs, T, pos, tree); }, "dense window capture", err)) return false;
+        }
+        graphs[c] = wg != nullptr;
     }
-    return launch_window(m, st, tokens, T, pos, pos3, err, tree);
+    cards.lower();
+    const auto launch = [&](int c, const std::function<void()>* handed) {
+        const core::OnDevice on(cards.dev[c]);
+        return launch_window(*cards.m[c], *state[c], c == 0 ? tokens : nullptr, T, pos, pos3, err, tree, handed);
+    };
+    return launch_split(cards.n, graphs, [&](int c) { return launch(c, nullptr); },
+                        [&](int c, const std::function<void()>& next) { return launch(c, &next); }, [&] { cards.release(); });
 }
 
 }  // namespace basalt::dense

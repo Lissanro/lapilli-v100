@@ -199,6 +199,7 @@ void drop_graphs(SessionState& st) {
             cudaGraphExecDestroy(e);
             e = nullptr;
         }
+    st.graph_pause.reset();
 }
 
 // What init_state made, on the current device (the arena frees itself).

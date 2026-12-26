@@ -1,6 +1,6 @@
 // src/dense/forward_batch.cpp - a batch window of the dense stack: several sessions' rows through the layers in one
 // forward, staged and launched as a graph.
-#include "forward_ops.hpp"
+#include "window_graphs.hpp"
 
 namespace basalt::dense {
 
@@ -74,7 +74,7 @@ model::GraphLru<core::CapturedGraph>::Key batch_graph_key(const Model& m, const 
 // The batch window's work on the device, all of it from device inputs (tokens, positions, segment table and per-layer KV
 // addresses), so it can be captured once per launch shape and replayed for any combination of sessions and positions.
 // Per-session output copies (dacc, hid, logits) run outside the graph in Session::batch_take.
-void batch_body(Model& m, const BatchSeg* segs, int S) {
+void batch_body(Model& m, const BatchSeg* segs, int S, const std::function<void()>* handed) {
     const Geometry& g = m.g;
     WindowScratch& b = m.ws;
     const cudaStream_t s = segs[0].st->stream;
@@ -96,7 +96,7 @@ void batch_body(Model& m, const BatchSeg* segs, int S) {
             if (L.kind == Mixer::Gdn) batch_gdn(m, L, m.gdn_index[(size_t) il], gdn_floats, S, rows, max_n, shape.trees, s);
             else batch_attn(m, L, m.attn_index[(size_t) il], rows, shape, s);
             win_ffn(m, L, rows, s);
-        }, s);
+        }, s, handed);
         if (m.lb > 0) return;   // the second card of a split has no head
         bool need_xn = !on_wg(w.head.type);
         for (int k = 0; k < S && !need_xn; ++k) need_xn = segs[k].st->hid != nullptr;
@@ -146,25 +146,28 @@ void stage_batch(Model& m, const BatchSeg* segs, int S, const int32_t* tokens, c
 
 namespace {
 
-// One card of a layer split's batch window (forward_batch); `tokens` null on the second card. Only captured, as
-// launch_window's: each card's graph keyed by launch shape alone in its model's batch.
-bool launch_batch(Model& m, const BatchSeg* segs, int S, const int32_t* tokens, const int32_t* pos3, std::string& err) {
-    const cudaStream_t s = segs[0].st->stream;
-    stage_batch(m, segs, S, tokens, pos3);
+// The graph of one card of a layer split's batch window, keyed by launch shape alone in its model's batch: captured when it is
+// missing, as forward_window's, and nothing launched. (Lapilli) Null: the card has no memory for it, and the shape goes without one
+// from then on, as on one card (model/batch_driver.hpp).
+bool batch_graph(Model& m, const BatchSeg* segs, int S, core::CapturedGraph*& graph, std::string& err) {
+    using Shared = model::BatchShared;
     int rows = 0;
     for (int k = 0; k < S; ++k) rows += segs[k].T;
     model::GraphLru<core::CapturedGraph>::Key key = batch_graph_key(m, segs, S);
     key.push_back((uint64_t) rows);
-    if (core::CapturedGraph* g = m.batch.graphs.find(key)) {
-        if (!g->launch(s, err)) return false;
-        return cuda_ok("dense batch window", err);
-    }
+    graph = m.batch.graphs.find(key);
+    if (graph != nullptr) return true;
+    if (const uint8_t* seen = m.batch.seen.find(key); seen != nullptr && *seen == Shared::kGraphless) return true;
     core::CapturedGraph g;
-    if (!g.begin(s, err)) return false;
-    batch_body(m, segs, S);
-    if (!g.end(s, err)) return false;
-    if (!m.batch.graphs.insert(std::move(key), std::move(g)).launch(s, err)) return false;
-    return cuda_ok("dense batch window", err);
+    const core::CaptureRun made = core::capture_only(g, segs[0].st->stream, [&] { batch_body(m, segs, S); }, [&](std::string&) {
+        (void) cudaGetLastError();
+        if (!std::exchange(m.batch.graph_short_noted, true))
+            basalt::log::warn("basalt dense", "a batch window's graph found no device memory: windows of its shape run without one");
+        return true;
+    }, err);
+    if (made == core::CaptureRun::Captured) graph = &m.batch.graphs.insert(std::move(key), std::move(g));
+    if (made == core::CaptureRun::Direct) m.batch.seen.insert(std::move(key), uint8_t(Shared::kGraphless));
+    return made != core::CaptureRun::Failed;
 }
 
 }  // namespace
@@ -175,15 +178,34 @@ bool forward_batch(Model& m, const BatchSeg* segs, int S, const int32_t* tokens,
               std::to_string(kernels::kWindowSegsMax) + ")";
         return false;
     }
-    if (m.split) {   // the later cards' sessions, their graphs first: each waits for the residual from the card before it
-        lower_flags(*m.hand);
-        if (m.split_model->hand != nullptr && m.split_model->hand != m.hand) lower_flags(*m.split_model->hand);
-        std::vector<BatchSeg> ps((size_t) S);
-        for (int k = 0; k < S; ++k) ps[(size_t) k] = {segs[k].st->peer.get(), segs[k].T, segs[k].pos};
-        const core::OnDevice on(m.split_dev);
-        if (!forward_batch(*m.split_model, ps.data(), S, nullptr, pos3, err)) return false;
+    SplitCards cards;
+    if (!cards.list(m, err)) return false;
+    std::vector<BatchSeg> peers[SplitCards::kMost];   // the later cards' sessions
+    core::CapturedGraph* graph[SplitCards::kMost] = {};
+    bool graphs[SplitCards::kMost];
+    const auto card_segs = [&](int c) { return c == 0 ? segs : peers[c].data(); };
+    for (int c = 0; c < cards.n; ++c) {
+        if (c > 0) {
+            const BatchSeg* before = card_segs(c - 1);
+            peers[c].resize((size_t) S);
+            for (int k = 0; k < S; ++k) peers[c][(size_t) k] = {before[k].st->peer.get(), before[k].T, before[k].pos};
+        }
+        const core::OnDevice on(cards.dev[c]);
+        if (!batch_graph(*cards.m[c], card_segs(c), S, graph[c], err)) return false;
+        graphs[c] = graph[c] != nullptr;
     }
-    return launch_batch(m, segs, S, tokens, pos3, err);
+    cards.lower();
+    const auto stage = [&](int c) { stage_batch(*cards.m[c], card_segs(c), S, c == 0 ? tokens : nullptr, pos3); };
+    return launch_split(cards.n, graphs, [&](int c) {
+        const core::OnDevice on(cards.dev[c]);
+        stage(c);
+        return graph[c]->launch(card_segs(c)[0].st->stream, err) && cuda_ok("dense batch window", err);
+    }, [&](int c, const std::function<void()>& next) {
+        const core::OnDevice on(cards.dev[c]);
+        stage(c);
+        batch_body(*cards.m[c], card_segs(c), S, &next);
+        return cuda_ok("dense batch window", err);
+    }, [&] { cards.release(); });
 }
 
 }  // namespace basalt::dense

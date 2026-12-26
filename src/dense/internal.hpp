@@ -1,6 +1,7 @@
 // src/dense/internal.hpp - the dense stack's model, session state and forward passes (see basalt/dense/model.hpp).
 #pragma once
 
+#include "basalt/core/capture_or_direct.hpp"   // (Lapilli) a window whose graph finds no memory
 #include "basalt/core/pooled_kv.hpp"
 #include "basalt/dense/model.hpp"
 #include "basalt/kernels/moe_hgemm.hpp"
@@ -319,6 +320,7 @@ struct SessionState {
     cudaGraphExec_t bd_wg[2] = {};               // single-session block_draft graph ([0] linear, [1] UBTree)
     cudaGraphExec_t bctx_wg[kWindow + 1] = {};   // block_ctx_window graph per row count n
     cudaGraphExec_t mtp_wg[kWindow] = {};        // the drafter chain's step k (one row), captured on its first run
+    core::GraphPause graph_pause{4096};          // (Lapilli) after a graph that found no device memory: the launches without a try
     // the drafter (null without one): its KV, the last window's normed hidden rows, and the row waiting for the
     // token after it (cell tail_cell, -1 none)
     uint16_t *mtp_kc = nullptr, *mtp_vc = nullptr;
@@ -372,8 +374,9 @@ bool forward_window(Model& m, SessionState& st, const int32_t* tokens, int T, in
 /// One window of S sessions as one batch: segment k is segs[k].T rows (tokens and pos3 [row][3] packed in segment order, at
 /// most Model::rows in all) at cells segs[k].pos.. of its session; runs on the first session's stream. stage_batch puts the
 /// rows' inputs, segment geometry and per-layer cache pointers on the card; batch_body launches the window from them into
-/// WindowScratch (capturable by shape alone, independent of which sessions are in the batch); forward_batch runs both on a
-/// layer split's cards, each card's graphs in its model's batch.
+/// WindowScratch (capturable by shape alone, independent of which sessions are in the batch), and calls `handed` right after a
+/// split card's hand-off to the next one (split_launch.hpp); forward_batch runs both on a layer split's cards, each card's
+/// graphs in its model's batch.
 struct BatchSeg {
     SessionState* st = nullptr;
     int T = 0;
@@ -382,7 +385,7 @@ struct BatchSeg {
 };
 model::GraphLru<core::CapturedGraph>::Key batch_graph_key(const Model& m, const BatchSeg* segs, int S);
 void stage_batch(Model& m, const BatchSeg* segs, int S, const int32_t* tokens, const int32_t* pos3);
-void batch_body(Model& m, const BatchSeg* segs, int S);
+void batch_body(Model& m, const BatchSeg* segs, int S, const std::function<void()>* handed = nullptr);
 bool forward_batch(Model& m, const BatchSeg* segs, int S, const int32_t* tokens, const int32_t* pos3, std::string& err);
 /// Runs a prompt chunk; rows are token embeddings, or `rows` (fp32 [T][n_embd]) when given.  `pos3` [T][3].
 /// `paced`: decode windows run beside it (PrefillRequest::beside): its layers go out a few at a time, at most two slices in

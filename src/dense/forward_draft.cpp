@@ -1,6 +1,6 @@
 // src/dense/forward_draft.cpp - the dense stack's drafter passes: the block drafter's drafts and the MTP drafter's chunk,
 // window, step and batch.
-#include "forward_ops.hpp"
+#include "window_graphs.hpp"
 #include "basalt/kernels/volta_card.hpp"
 
 namespace basalt::dense {
@@ -140,17 +140,7 @@ bool block_draft_batch(Model& m, SessionState* const* sts, const int32_t* anchor
             return cuda_ok("block drafter", err);
         }
         run_body(true);
-        if (!cuda_ok("block drafter", err)) return false;
-        cudaGraph_t graph = nullptr;
-        if (cudaStreamBeginCapture(s, cudaStreamCaptureModeRelaxed) == cudaSuccess) {
-            run_body(true);
-            if (cudaStreamEndCapture(s, &graph) == cudaSuccess && cudaGraphInstantiate(&ge, graph, 0) == cudaSuccess) {
-                cudaGraphDestroy(graph);
-            } else {
-                if (graph) cudaGraphDestroy(graph);
-                ge = nullptr;
-            }
-        }
+        if (!cuda_ok("block drafter", err) || !capture_next(*sts[0], ge, s, [&] { run_body(true); }, "block drafter capture", err)) return false;
     } else {
         run_body(false);
     }
@@ -408,16 +398,8 @@ bool mtp_step(Model& m, SessionState& st, int k, const float* hid, const int32_t
     }
     // the first run goes as launched (kernels load lazily), then the step is captured for the next ones
     mtp_body(m, st, hid, tok, 1, c0, out, lp_row, host, s);
-    if (!cuda_ok("drafter", err)) return false;
-    cudaGraph_t graph = nullptr;
-    if (cudaStreamBeginCapture(s, cudaStreamCaptureModeRelaxed) != cudaSuccess) return cuda_ok("drafter capture", err);
-    mtp_body(m, st, hid, tok, 1, c0, out, lp_row, host, s);
-    if (cudaStreamEndCapture(s, &graph) != cudaSuccess || cudaGraphInstantiate(&ge, graph, 0) != cudaSuccess) {
-        if (graph) cudaGraphDestroy(graph);
-        ge = nullptr;
-        return cuda_ok("drafter capture", err);
-    }
-    cudaGraphDestroy(graph);
+    if (!cuda_ok("drafter", err) ||
+        !capture_next(st, ge, s, [&] { mtp_body(m, st, hid, tok, 1, c0, out, lp_row, host, s); }, "drafter capture", err)) return false;
     if (m.ws_done) cudaEventRecord(m.ws_done, s);
     return cuda_ok("drafter", err);
 }

@@ -1,6 +1,6 @@
 // src/dense/forward_chunk.cpp - a prompt chunk of the dense stack: its start, its layers, its finish, and the block
 // drafter's context from a chunk and from a window.
-#include "forward_ops.hpp"
+#include "window_graphs.hpp"
 
 namespace basalt::dense {
 
@@ -208,17 +208,7 @@ bool block_ctx_window(Model& m, SessionState& st, int n, int64_t pos, std::strin
         return cuda_ok("block drafter context", err);
     }
     run_body();
-    if (!cuda_ok("block drafter context", err)) return false;
-    cudaGraph_t graph = nullptr;
-    if (cudaStreamBeginCapture(s, cudaStreamCaptureModeRelaxed) == cudaSuccess) {
-        run_body();
-        if (cudaStreamEndCapture(s, &graph) == cudaSuccess && cudaGraphInstantiate(&ge, graph, 0) == cudaSuccess) {
-            cudaGraphDestroy(graph);
-        } else {
-            if (graph) cudaGraphDestroy(graph);
-            ge = nullptr;
-        }
-    }
+    if (!cuda_ok("block drafter context", err) || !capture_next(st, ge, s, run_body, "block drafter context capture", err)) return false;
     if (m.ws_done) cudaEventRecord(m.ws_done, s);
     return cuda_ok("block drafter context", err);
 }

@@ -1280,9 +1280,9 @@ static inline void win_tap(Model& m, size_t j, const uint16_t* rows16, float* da
 // A window's layers [m.lb, m.le) of `rows` rows in m.ws.x, the drafter's features of its target layers into `dacc`; on a layer
 // split, each card takes the residual from the card before it and hands its own to the next (SplitHand).  A middle card
 // waits for the card after it and splices that card's rows into the hand the card before it is waiting on.  `layer` runs
-// one layer.
+// one layer; `handed` (null: nothing) is called between a card's hand-off and its wait for the rows that come back.
 template <class LayerFn>
-static inline void window_layers(Model& m, int rows, float* dacc, LayerFn layer, cudaStream_t s) {
+static inline void window_layers(Model& m, int rows, float* dacc, LayerFn layer, cudaStream_t s, const std::function<void()>* handed = nullptr) {
     const Geometry& g = m.g;
     WindowScratch& b = m.ws;
     const SplitHand* h = m.hand;
@@ -1305,6 +1305,7 @@ static inline void window_layers(Model& m, int rows, float* dacc, LayerFn layer,
         const SplitHand* down = m.split_model->hand;
         kernels::copy_from_mapped((float*) down->fwd, (const float*) b.x, half, s);
         kernels::signal_flag(down->flag, 1, s);
+        if (handed) (*handed)();
         kernels::wait_flag_ge(down->flag + 1, 1, s);
         kernels::copy_from_mapped((float*) b.x, (const float*) down->ret, half, s);
         for (size_t q = 0; q < down->taps.size(); ++q)
@@ -1316,6 +1317,7 @@ static inline void window_layers(Model& m, int rows, float* dacc, LayerFn layer,
     } else if (h) {   // the main card: on to the second card, then its rows back and the features of its target layers
         kernels::copy_from_mapped((float*) h->fwd, (const float*) b.x, half, s);
         kernels::signal_flag(h->flag, 1, s);
+        if (handed) (*handed)();
         kernels::wait_flag_ge(h->flag + 1, 1, s);
         kernels::copy_from_mapped((float*) b.x, (const float*) h->ret, half, s);
         for (size_t q = 0; block && q < h->taps.size(); ++q) {
@@ -1323,15 +1325,6 @@ static inline void window_layers(Model& m, int rows, float* dacc, LayerFn layer,
             win_tap(m, h->first_tap + q, (const uint16_t*) b.hq, dacc, rows, s);
         }
     }
-}
-
-// The split's flags lowered for the next window: both cards are past the last one's (the main card's stream has met the
-// second card's flag, and the second card met the main card's before raising it).
-static inline void lower_flags(SplitHand& h) {
-    volatile uint32_t* f = h.flag;
-    f[0] = 0;
-    f[1] = 0;
-    std::atomic_thread_fence(std::memory_order_seq_cst);
 }
 
 // ---- a batch window: the rows of several sessions packed (m.ws.x), the sequence-bound steps reading segment geometry
