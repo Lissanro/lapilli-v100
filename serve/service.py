@@ -91,6 +91,7 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceTurn
         # call, so a reply that ends in call markup the parser did not read can be written again (once) in its place.
         hold = ToolMarkupHold(armed=bool(declared) and isinstance(parser, OutputParser) and not force)
         markup_retried = None                          # the retry's report for the done line
+        fallback = None                                # what the retry replaces: sent after all when it writes nothing
         parser_done = False                            # the retry finished the parser early
         deferred_evs = []                              # final parser events held until logprobs flush
         detok, n, finish = Detokenizer(self.tok, self.marks), 0, "length"
@@ -523,18 +524,21 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceTurn
                                                         parse_special=True)
                                 if room_left - len(extra) >= TOOL_RETRY_MIN_ROOM:
                                     retry_evs = deferred_evs + hold.split(dead[0])
-                                    dropped = hold.drop()
+                                    dropped, held_back, held_lp = hold.drop(), "", []
                                     if stops is not None:   # (v0.16) the block's end a stop string held back goes too
-                                        stops.held = ""
+                                        held_back, stops.held = stops.held, ""
                                     if lp_channels is not None:
                                         if retry_evs:
-                                            lp_channels.drop_tail(len(dropped))
+                                            held_lp = lp_channels.drop_tail(len(dropped))
                                             for item in lp_channels.finish(retry_evs):
                                                 yield "logprobs", item
+                                        else:
+                                            held_lp = list(lp_channels.pending)
                                         lp_channels.pending.clear()
                                         lp_channels.frame.clear()
                                     for ev in retry_evs:
                                         yield "event", ev
+                                    fallback = (dropped + held_back, held_lp, len(hold.sent))
                                     deferred_evs = []
                                     hold.armed = False          # one retry: its own reply goes out as it is written
                                     markup_retried = {"reason": kind, "chars": len(dropped), "names": names[:3]}
@@ -656,6 +660,11 @@ class Service(ServiceLoad, ServiceStatus, ServicePrompt, ServiceRaw, ServiceTurn
                 yield "logprobs", item
         for ev in last_evs:
             yield "event", ev
+        if fallback is not None and finish in ("stop", "length") and not (
+                hold.calls or "".join(hold.sent[fallback[2]:]).strip() or (stops is not None and stops.held)):
+            for entry in fallback[1]:                   # the retry wrote no answer and no call: the reply as it was
+                yield "logprobs", ("content", entry, None)
+            yield "event", Event("content", fallback[0])
         if stops is not None and stops.hit is None and stops.held:
             yield "event", Event("content", stops.flush())     # the held tail was not a stop string
         # prompt_tokens: the engine's count, now known; a text prompt's length before the engine reads it is an estimate

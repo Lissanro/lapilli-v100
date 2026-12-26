@@ -531,8 +531,12 @@ class ToolMarkupHoldLogprobs(unittest.TestCase):
         from serve.service import Service
         from serve.util.text import ByteTokenizer
 
+        class RawBytes(ByteTokenizer):
+            def token_bytes(self, tid):
+                return bytes([tid]) if tid < 256 else self.decode([tid]).encode()
+
         root = Path(__file__).resolve().parents[2]
-        tok = ByteTokenizer()
+        tok = RawBytes()
         queue = list(scripts)
         prompts = []
 
@@ -576,6 +580,23 @@ class ToolMarkupHoldLogprobs(unittest.TestCase):
                 self.fail(f"unexpected empty-delta chunk carrying content logprobs: {c}")
             seen.append((txt, lps))
         self.assertIn("<tool", [t for t, _ in seen])
+
+    def test_the_held_tail_counts_a_split_character_once(self):
+        for text, chars, tail in (("a\u00e0", 1, "\u00e0"), ("ab\U0001f642c", 2, "\U0001f642c"), ("x\u00e0y", 2, "\u00e0y")):
+            c = logprobs.Channels(False)
+            c.pending = [{"token": bytes([b]).decode("utf-8", "replace"), "bytes": [b]} for b in text.encode()]
+            with self.subTest(text):
+                self.assertEqual(bytes(b for e in c.drop_tail(chars) for b in e["bytes"]).decode(), tail)
+
+    def test_a_retry_that_writes_nothing_gives_the_text_back_with_its_logprobs(self):
+        dead = "<tool_call>\nI will list the files \U0001f642.\n</tool_call>"
+        for prose, retry in (("", ""), ("Voil\u00e0.\n", ""), ("Voil\u00e0.\n", "ok")):
+            with self.subTest(prose=prose, retry=retry):
+                out, prompts = self._run_service([prose + dead, retry])
+                self.assertEqual(len(prompts), 2)
+                choice, text = out["choices"][0], prose + (retry or dead)
+                self.assertEqual(choice["message"]["content"], text)
+                self.assertEqual(bytes(b for e in choice["logprobs"]["content"] for b in e["bytes"]), text.encode())
 
     def test_dead_markup_retry_drops_dead_tokens_and_keeps_prose_logprobs(self):
         call = "<tool_call>\n<function=ping>\n</function>\n</tool_call>"

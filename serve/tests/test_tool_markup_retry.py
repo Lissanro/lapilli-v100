@@ -133,6 +133,19 @@ class Retry(unittest.TestCase):
         self.assertIn("Your last reply ended with a tool call that was not run",
                       tok.decode(engine.prompts[1]))           # the note the retry read
 
+    def test_a_retry_that_writes_nothing_gives_the_reply_back(self):
+        """(Lapilli) The retry ended at once, or was cut inside its call: the reply's end was lost, the whole reply when it was only that."""
+        cut, dead = CALL.replace("ls", "x" * 9000), "<tool_call>\nI will list the files now.\n</tool_call>"
+        for name, retry, room, finish, streams in (("ends at once", "", 2000, "stop", (False, True)),
+                                                   ("a line break alone", "\n", 2000, "stop", (False, True)),
+                                                   ("cut inside its call", cut, 5000, "length", (False,))):   # streamed, that call has begun
+            for reply, sampling, stream in itertools.product((dead, "Checking.\n" + dead, STRAY),
+                                                             ({}, {"stop": ["</tool_call>\n\nNext"]}), streams):
+                with self.subTest(name, reply=reply[:20], sampling=sampling, stream=stream):
+                    engine, text, calls, done, _ = self.run_reply([reply, retry], room, sampling=sampling, stream_tools=stream)
+                    self.assertEqual(len(engine.prompts), 2)
+                    self.assertEqual((text.split(), calls, done["finish"]), (reply.split(), [], finish))
+
     def test_the_prose_before_the_dead_markup_goes_out(self):
         # the hold keeps everything from the first opener, so the retry gives back the answer's own prose and drops
         # only the block that is no call
