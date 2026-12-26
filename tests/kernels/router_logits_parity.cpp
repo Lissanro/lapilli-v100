@@ -2,7 +2,8 @@
 // one-row kernel) and against router_logits with the same weights as fp32, both bitwise, and against a double precision
 // sum (every output of a small chunk, a spread sample of a large one: max abs error, and max error relative to the sum of the absolute terms). Each chunk's logits also
 // print a checksum, to compare two builds of the kernel. --embd N picks the width (3072 default, 5120 the other many-token
-// kernel); --bench T [--reps N] times a T-token call.
+// kernel); --bench T [--reps N] times a T-token call; --exp NAME=V sets a gate (router_3072: which launches a 3072-wide gate takes).
+#include "basalt/core/diag.hpp"
 #include "basalt/kernels/router.hpp"
 
 #include <cuda_runtime.h>
@@ -52,6 +53,7 @@ int main(int argc, char** argv) {
         if (!std::strcmp(argv[i], "--bench") && i + 1 < argc) bench_t = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--reps") && i + 1 < argc) reps = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--embd") && i + 1 < argc) a.n_embd = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--exp") && i + 1 < argc && !basalt::core::read_exp(argv[++i])) return 2;
     }
     const int E = a.n_embd, NE = a.n_expert;
     const std::vector<int> sizes = bench_t ? std::vector<int>{bench_t} : std::vector<int>{1, 7, 64, 65, 100, 255, 256, 511, 512, 1000, 1024, 1500, 4095, 4096, 4099, 14800};

@@ -233,6 +233,8 @@ key takes the other way (`1` Basalt 0.11.0's, `0` Lapilli 0.17's). The replies d
 - `--exp qsa_seg_stream=1`: the windows of several conversations score the sparse attention's keys with the kernel that reads each
   conversation's keys once. It copies ahead with instructions a V100 lacks.
 - `--exp gu_rows2=1`: NVFP4 experts of 2,048 by 512 (the 35B-A3B models) take the gate and up rows two by two in small windows.
+- `--exp router_3072=1`: the router of a model 3,072 wide (Hy4-flash, Mistral 5 Nano) reads its gate with Basalt 0.11.0's kernels. Alone, that
+  kernel takes 15 % less time at 2 rows and 35 % less at 16; no whole model is timed with it yet.
 - `--exp dspark_moe_grouped=1`: DeepSeek 4.1's DSpark drafter runs its experts in groups of tokens that picked the same ones.
 - `--exp df2_host_taps=1`: the rows a prompt leaves for the DFlash 2 drafter are kept in RAM instead of on the card (about 130 MiB of VRAM), and
   taken back 256 at a time.

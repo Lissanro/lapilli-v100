@@ -22,6 +22,7 @@
 // SOFTWARE.
 #include "basalt/kernels/router.hpp"
 
+#include "basalt/core/diag.hpp"
 #include "basalt/kernels/pdl.hpp"
 #include "basalt/kernels/volta_card.hpp"
 #include "basalt/kernels/weight_load.cuh"
@@ -713,6 +714,13 @@ router_select_warp_kernel(const float* __restrict__ logits, const float* __restr
     }
 }
 
+// (Lapilli) --exp router_3072=1 or 0: Basalt 0.11.0's launches of a 3,072-wide gate, the same bits. On a V100 the kernel alone takes 15 %
+// less time at 2 rows and 35 % less at 16; not by default there until a whole model is timed with them.
+bool router_3072_on() {
+    static const bool on = basalt::core::exp_flag("router_3072", basalt::volta::card() ? 0 : 1) != 0;
+    return on;
+}
+
 template <typename W>
 void router_logits_impl(const float* x, const W* gate, int n_tokens, const RouterArgs& a, float* logits, void* stream) {
     if (n_tokens <= 0) return;
@@ -727,8 +735,7 @@ void router_logits_impl(const float* x, const W* gate, int n_tokens, const Route
     constexpr int kXregBigMinTok = 4096;  // from which the 16-token blocks still fill the card (a block takes all experts)
     const bool xreg3 = a.n_embd == 4 * 3 * kLogitThreads;
     const bool xreg5 = a.n_embd == 4 * 5 * kLogitThreads;
-    // (Lapilli, V100) Basalt 0.11.0's launches of a 3072-wide gate: the same bits, not timed on a V100, which keeps the launches it had
-    const bool new_3072 = xreg3 && !basalt::volta::card();
+    const bool new_3072 = xreg3 && router_3072_on();
     const bool rows2_2304 = n_tokens >= 2 && a.n_embd == 2304 && a.n_expert % 2 == 0;
     for (int t0 = 0; t0 < n_tokens; t0 += kLaunchTok) {
         const int nt = n_tokens - t0 < kLaunchTok ? n_tokens - t0 : kLaunchTok;
