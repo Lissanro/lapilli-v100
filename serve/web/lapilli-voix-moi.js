@@ -139,7 +139,7 @@ const VoixMoi = (() => {
     $m("go").onclick = commencer;
     $m("fin").onclick = finir;
     $m("annuler").onclick = () => { fermer(); if (apres) apres(null); };
-    addEventListener("pagehide", lacher);
+    addEventListener("pagehide", quitter);
   }
   return {ouvrir, fermer, quitter, occupe, dessiner, brancherPage, ouvert: () => ouvert, active: () => !!r};
 })();

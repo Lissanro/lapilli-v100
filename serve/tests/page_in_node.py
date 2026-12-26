@@ -24,7 +24,7 @@ function stub() {
     set(t, k, v) { t[k] = v; return true; },
   });
 }
-const elements = {}, document = stub(), asked = [], broken = [], observer = function () { return {observe() {}, disconnect() {}}; };
+const elements = {}, listeners = {}, document = stub(), asked = [], broken = [], observer = function () { return {observe() {}, disconnect() {}}; };
 document.getElementById = (id) => elements[id] || (elements[id] = stub());
 document.documentElement = {lang: "en", dataset: {}, classList: {toggle() {}}};
 let live = null;                                                            // the page that runs; a first try left behind asks nothing more
@@ -33,7 +33,8 @@ const base = (me) => ({document, console, navigator: {language: "en-US"}, locati
   matchMedia: () => ({matches: false, addEventListener() {}}),
   fetch: (url, o = {}) => new Promise((ok) => { if (me === live) asked.push({url, body: o.body ? JSON.parse(o.body) : null, ok}); }),   // the test answers
   setTimeout: (f, ms) => (ms > 1000 ? 0 : setTimeout(f, ms)), clearTimeout, setInterval: () => 0, clearInterval() {},
-  requestAnimationFrame: (f) => setTimeout(f, 0), addEventListener() {}, ResizeObserver: observer, MutationObserver: observer,
+  requestAnimationFrame: (f) => setTimeout(f, 0), cancelAnimationFrame: clearTimeout, ResizeObserver: observer, MutationObserver: observer,
+  addEventListener(k, f) { if (me === live) (listeners[k] ??= []).push(f); },
   getComputedStyle: () => stub(), performance, HTMLElement: function () {}, AbortController, TextDecoder, history: {replaceState() {}},
   innerHeight: 800, URL, Blob, Response, AbortSignal, atob,
   XMLHttpRequest: function () {
@@ -71,7 +72,8 @@ const json = (o) => ({ok: true, status: 200, json: async () => JSON.parse(JSON.s
 
 def play(gestures: str, stock: dict | None = None, scripts: tuple = ()) -> dict:
     """What `gestures` returns, the body of an async function, with `broken`: the errors nobody caught. It has run(js) in the page,
-    elements[id], send(text), asked (each request: url, body, ok(answer)), requests(/url/), chats(), answer(text), json(o), wait(ms).
+    elements[id], send(text), asked (each request: url, body, ok(answer)), requests(/url/), chats(), answer(text), json(o), wait(ms),
+    listeners[event] (the window's), ctx (its globals).
     `stock`: what this browser keeps, by the page's own keys. `scripts`: the page's other scripts the test needs, the rest are stubs."""
     kept = {f"lapilli.{k}": json.dumps(v) for k, v in (stock or {}).items()}
     r = subprocess.run([NODE, "-e", HARNESS.replace("/*GESTURES*/", gestures), "--", str(WEB), json.dumps(kept), json.dumps(scripts)],

@@ -555,7 +555,7 @@ const Voix = (() => {
     addEventListener("keyup", (e) => { if (s && s.tient && e.key === " ") { e.preventDefault(); relacher(); } });
     addEventListener("blur", relacher);
     document.addEventListener("visibilitychange", veiller);
-    addEventListener("pagehide", () => { if (s) { const x = s; s = null; lacher(x); } });
+    addEventListener("pagehide", () => fermer());    // (v0.18) the Back button may show this page again as it is left: with its keyboard
   }
 
   return {ouvrir, fermer, releve, brancherPage, commence, ecrit, finit, corps, consigne, consigneDe, finConsigne, empechement, prise, refusMicro,
