@@ -88,6 +88,26 @@ class Talking(unittest.TestCase):
                 """, False)
                 self.assertEqual(got, {"sent": "Hello there.", "open": "b"} if elsewhere else {"sent": note + "Hello there.", "open": "a"})
 
+    def test_the_rest_of_a_sentence_still_being_made_was_not_heard(self):
+        """Beside a busy processor the voice makes its sound no faster than one listens: what had come of a sentence passed for all of it, and
+        the model was told that words had been heard which had not been said yet."""
+        for made, heard in ((False, "I can prepare the summary"), (True, "meeting, with its three open points, and read it to you just")):
+            with self.subTest(all_of_it_had_come=made):
+                got = self.go("""
+                    await say("What can you do?");
+                    const text = "I can prepare the summary of your last meeting, with its three open points, and read it to you just before you leave.";
+                    chats()[0].ok(answer(text));
+                    await wait();
+                    const sound = new ArrayBuffer(8 + 2 * 24000 * 2), speaker = (data) => nodes["lapilli-voix"].port.onmessage({data});
+                    new DataView(sound).setUint32(0, 1, true);
+                    server({type: "saying", id: 1, text}); server(sound);            // two seconds of it so far
+                """ + ('server({type: "sent", id: 1});' if made else "") + """
+                    speaker({debut: 1}); speaker({joue: [[1, 1.8]]});
+                    await say("Stop.");
+                    return {sent: last()};
+                """, False)
+                self.assertEqual(got["sent"], f'[I interrupted you: I only heard your answer up to "{heard}".]' + chr(10) * 2 + "Stop.")
+
 
 @unittest.skipUnless(NODE, "node runs the page")
 class Leaving(unittest.TestCase):

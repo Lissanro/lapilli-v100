@@ -413,7 +413,9 @@ const Voix = (() => {
     while (i >= 0 && r.phrases[i].debut >= r.entendu) i--;
     if (i < 0) return null;
     const net = (t) => t.replace(/```[\s\S]*?(```|$)/g, " ").replace(/[*_`#>|]/g, "").replace(/\s+/g, " ").trim();      // as it was said: without its signs
-    const p = r.phrases[i], fin = i + 1 < r.phrases.length ? r.phrases[i + 1].debut : r.recu, t = net(p.texte);
+    const p = r.phrases[i], t = net(p.texte);
+    // where it ends: at the next one, or with what came once that is all of it; while it is still being made, its letters say it, 15 a second
+    const fin = i + 1 < r.phrases.length ? r.phrases[i + 1].debut : p.entiere ? r.recu : Math.max(r.recu, p.debut + t.length / 15);
     const n = Math.round(t.length * Math.min(1, (r.entendu - p.debut) / Math.max(0.1, fin - p.debut)));
     const dit = n >= t.length ? t : t.slice(0, n).replace(/\S*$/, "");                                // a word cut in two was not heard
     return `${i ? net(r.phrases[i - 1].texte) : ""} ${dit}`.trim().split(" ").slice(-12).join(" ").replace(/[\s,;:]+$/, "") || null;
