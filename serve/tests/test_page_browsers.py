@@ -67,6 +67,16 @@ class APhoneHeldSideways(unittest.TestCase):
         self.assertFalse(cover and "safe-area-inset-left" not in styles)
 
 
+class ASentenceInItsField(unittest.TestCase):
+    def test_it_has_its_room_in_every_browser(self):
+        """"What the model is told" shows its original sentence while it is empty. Chromium alone counts it in the field's size: in Safari its last
+        line was cut at 800 px; in Firefox at 390 px, where the room of a narrow section, 172 px, replaced the phone's own 228."""
+        styles, window = ((WEB / name).read_text(encoding="utf-8") for name in ("lapilli.css", "lapilli-apropos.css"))
+        self.assertRegex(styles, r"(?s)@media \(max-width: 560px\) \{[^@]*\n  \.vx-style \{ min-height: 228px; \}")
+        self.assertRegex(window, r"\n@media \(min-width: 561px\) \{ @container \(max-width: 510px\) \{ \.reglages \.vx-style \{ min-height: 184px; \}")
+        self.assertNotIn("not (field-sizing", window)                      # Safari has it, and does not count the greyed sentence
+
+
 @unittest.skipUnless(NODE, "node runs the page")
 class AMicrophoneThatDoesNotStart(unittest.TestCase):
     def test_what_each_browser_says_of_it_has_its_sentence(self):

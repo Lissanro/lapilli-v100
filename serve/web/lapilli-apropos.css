@@ -246,12 +246,10 @@ a.credit__nom:hover { color: var(--accent-texte); text-decoration: underline; te
 @media (max-width: 720px) {
   .reglages > .annonces { left: 16px; right: 16px; top: 68px; bottom: auto; align-items: stretch; }
 }
-/* "What the model is told": as tall as its sentence, the original one shown while it is empty (cut at 800 px: 142 px for 130);
-   a long one scrolls past 360 px. Without field-sizing, room for that sentence where the section is narrow */
+/* "What the model is told": as tall as its sentence, a long one scrolls past 360 px. The original one, shown while it is empty, counts
+   in Chromium only: room for it where the section is narrow (cut at 800 px: 142 px for 130); a phone has its own, larger */
 .reglages .vx-style { field-sizing: content; max-height: 360px; }
-@supports not (field-sizing: content) {
-  @container (max-width: 640px) { .reglages .vx-style { min-height: 172px; } }
-}
+@media (min-width: 561px) { @container (max-width: 510px) { .reglages .vx-style { min-height: 184px; } } }
 /* a narrow section on a tablet: the names' column only as wide as its longest name (220 px left the voice's "no, a conversation
    loads them" 4 px past its card at 800 px); a phone puts each value under its name (above) */
 @media (min-width: 721px) {
