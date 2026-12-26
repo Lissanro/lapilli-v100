@@ -233,6 +233,7 @@ def _refuse_images(why: str):
 class ServiceCore:
     """Service's state: what it is built with, the loaded model's properties, the saved totals, the budgets."""
     loading = booting = False                      # a load or wake runs; the start-up load runs
+    parked = False                                      # (Lapilli) asleep for another model (park), which has its cards
     load_kind = "weights"                               # what the running load is: "weights" or "wake"
     on_loaded = None                                    # called after each weights load or wake this service ran
     release_gpu = None                                  # (Lapilli, V100) frees the cards before a load: the image server

@@ -426,12 +426,16 @@ class ServiceTurn:
                     self.settings_state = {"status": "failed", "error": str(e), "restored": True, "at": int(time.time()), **job}
                     done = True
                     return dict(self.settings_state)
-            was_loaded = self.loaded()
+            # parked in RAM, its cards another model's: ended there without its GPU memory back, never restarted beside that model
+            parked = self.parked and getattr(eng, "asleep", False) is True
+            was_loaded = self.loaded() and not parked
             what = ", ".join(f"{k} {v}" if k != "lora" else
                              f"lora {len(v['adapters'])} adapters and {len(v['names'])} model names" for k, v in job.items())
             print(f"[server] engine settings: {what}" + (" (restarting the engine)" if was_loaded else
                                                          " (applied when the model loads)"), flush=True)
-            if was_loaded:
+            if parked:
+                eng.discard()
+            elif was_loaded:
                 eng.unload()
             eng.spawn = (old_spawn[0], args) + tuple(old_spawn[2:])
             if "vision" in job:

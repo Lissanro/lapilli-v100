@@ -213,6 +213,30 @@ class Applied(unittest.TestCase):
         self.assertEqual(page.context_of(self.engine.spawn[1]), 32768)  # the previous arguments kept for the next try
         self.assertEqual(page.load(self.svc.page_settings["path"]), {})
 
+    def test_a_parked_model_is_ended_and_the_next_request_loads_it(self):
+        """The model cache keeps it in RAM and another model has its cards: a restart there would put two models on them. Its process,
+        which has the settings of before, ends without its GPU memory back (discard)."""
+        ended = []
+
+        def nap(**_):
+            self.engine.asleep = True
+
+        def end(how):
+            ended.append(how)
+            self.engine.asleep, self.engine.loaded_now, self.engine.unloaded = False, False, True
+        self.engine.can_sleep, self.engine.sleep = lambda: True, nap
+        self.engine.discard, self.engine.unload = lambda: end("discard"), lambda: end("unload")
+        self.assertEqual(self.svc.park(lambda: None), "asleep")
+        self.request("/api/engine-settings", {"context": 65536})
+        self.assertEqual(self.wait_state("ok", "failed")["status"], "ok")
+        self.assertEqual((ended, self.engine.starts, self.engine.alive()), (["discard"], [], False))
+        self.svc.load()                                                 # its next request
+        self.assertEqual((self.engine.max_context, len(self.engine.starts)), (65536, 1))
+        self.assertEqual(self.svc.sleep(), "asleep")                    # by itself (--idle-sleep): its cards are its own
+        self.request("/api/engine-settings", {"context": 32768})
+        self.assertEqual(self.wait_state("ok", "failed")["status"], "ok")
+        self.assertEqual((ended[1:], self.engine.max_context, len(self.engine.starts)), (["unload"], 32768, 2))
+
     def test_a_model_held_by_post_sleep_is_left_alone_until_the_wake(self):
         """Its cards are another program's: ending the engine there first asks the driver for its GPU memory back."""
         self.engine.asleep = self.svc.external_sleep = True             # what POST /sleep leaves

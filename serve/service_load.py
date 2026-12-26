@@ -613,6 +613,7 @@ class ServiceLoad:
             if not self.engine.alive():
                 return "not loaded"
             if getattr(self.engine, "asleep", False) is True:
+                self.parked = self.parked or fits is not None
                 if external:
                     self.external_sleep = True
                     if self.vision is not None and hasattr(self.vision, "unload"):
@@ -642,6 +643,7 @@ class ServiceLoad:
                     return Outcome("no ram", "the GPU state would not fit in RAM" if isinstance(e, RamShort) else str(e),
                                    **getattr(e, "fields", {}))
                 return Outcome("unsupported", str(e))
+            self.parked = fits is not None              # (Lapilli) by park() only; set before the fifo goes: a settings change may wait for it
             if external:
                 self.external_sleep = True
                 if self.vision is not None and hasattr(self.vision, "unload"):
