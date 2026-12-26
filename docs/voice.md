@@ -167,7 +167,8 @@ from the second sentence of an answer on, the ear reads each one before you hear
 one before it plays (not on `/v1/audio/speech`, where nothing says what has been heard). Pocket TTS draws nothing: on the processor it
 speaks seven times faster than one listens, its first sound in 0.05 s.
 
-Numbers, times, dates, units and amounts are said in words, in French and in English. Code, tables and links are shown and not read.
+Numbers, times, dates, units and amounts are said in words, in French and in English. Code and addresses are shown and not read; a link is
+read by its words, and a table one row after the other.
 
 ### The language
 
