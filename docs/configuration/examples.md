@@ -20,7 +20,7 @@ Like the first, with `"gpu": "0,1"`, `"gpu-mode": "peer"` and `"vision": 1`, whi
 ## Inkling 2 Mini on one card
 
 The whole model sits on the card; the context takes what the weights leave ([guide](../models/inkling2.md#memory)).
-(Lapilli) On a V100 take the `DQ8` pack: the `MX8` one below has not been tested there.
+(Lapilli) On a V100 take the `DQ8` pack: it refuses the `MX8` one below at start.
 
 ```json
 {

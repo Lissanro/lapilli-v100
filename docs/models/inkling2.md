@@ -5,7 +5,7 @@ supports next to the others: [models](index.md). Rounding and quality: [precisio
 
 (Lapilli) The figures of this page are Basalt's, measured on Blackwell cards. On a V100, take the pack
 `Inkling-2-Mini-NVFP4-DQ8.basalt` at the revision the [README](../../README.md#inkling-2-mini-on-one-v100) gives: it is the one
-measured there, and the `MX8` pack below has not been tested on a V100.
+measured there. A V100 refuses the `MX8` pack below at start: a prompt's products of MXFP8 experts need FP8 tensor cores.
 
 ## Pack
 
@@ -22,7 +22,8 @@ and DSpark drafter:
 
 `Inkling-2-Mini-NVFP4-DQ8.basalt` (19.7 GB) stores layers 20 to 23 as Q8_0 of the release's MXFP8 values,
 everything else as above. The MX8 pack reads a prompt about 5% faster on the card, with the release's native bits on
-block-scaled MXFP8 tensor cores, at level quality ([precision](../precision/inkling2.md#against-the-reference)). Either loads.
+block-scaled MXFP8 tensor cores, at level quality ([precision](../precision/inkling2.md#against-the-reference)). Either
+loads (Lapilli: on a V100, only the DQ8 pack).
 
 Build it from the release directory: `tools/convert/convert.py --checkpoint DIR` reads both safetensors files, the quant config,
 the tokenizer and the template, and writes the MX8 form.

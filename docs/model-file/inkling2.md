@@ -21,8 +21,8 @@ python3 tools/convert/convert.py --checkpoint Inkling-2-Mini --out Inkling-2-Min
     UE8M0 scales then 128 E4M3 codes (132 bytes), the release's own bits.
   - The same layers in the DQ8 pack: Q8_0 blobs, no tail (34 bytes per 32 values). Each value is its E4M3 code times
     2^(UE8M0 - 127) in ggml's reference Q8_0 rounding; one Q8_0 block is one MXFP8 block. Rounding error:
-    [precision](../precision/inkling2.md). `convert.py` writes the MX8 form; both load. (Lapilli) Only the DQ8 pack has been
-    tested on a V100: download it ([README](../../README.md#inkling-2-mini-on-one-v100)).
+    [precision](../precision/inkling2.md). `convert.py` writes the MX8 form; both load. (Lapilli) A V100 takes only the
+    DQ8 pack and refuses the MX8 one at start: download the DQ8 ([README](../../README.md#inkling-2-mini-on-one-v100)).
   - The engine reads a row of an expert 256 values at a time, so it allocates each layer's experts with `mmq::read_past_bytes`
     extra zeroed bytes after the last blob; the file holds none.
 - `gguf`: every other text tensor in llama.cpp-style names. The attention projections (q, k, v, relative-bias, gate, sink,

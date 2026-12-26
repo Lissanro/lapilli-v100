@@ -9,6 +9,7 @@
 #include "models/inkling2/caches.hpp"
 #include "models/inkling2/model.hpp"
 
+#include "basalt/core/cuda_cc.hpp"   // (Lapilli) kCudaCC
 #include "basalt/core/expert_cache.hpp"
 #include "basalt/core/progress.hpp"
 #include "basalt/core/loader.hpp"
@@ -226,6 +227,12 @@ model::Result InklingModel::plan(const model::LoadRequest& req, core::LoadPlan& 
     if (req.kv == "nvfp4" && volta_device())
         return {model::Status::Error, "inkling2: --kv nvfp4 needs a card newer than a V100 (its windows' attention); use --kv "
                                       "fp8, int8 or fp16 (the default)"};
+    // (Lapilli, V100) The MX8 pack's last layers: a prompt's products of MXFP8 experts run on FP8 tensor cores (mmq::fits)
+    if (basalt::core::kCudaCC == 70)
+        for (const ExpertLayer& e : pack_.experts)
+            if (e.gu_type == GGML_TYPE_MXFP8 || e.d_type == GGML_TYPE_MXFP8)
+                return {model::Status::Error, "inkling2: " + path + " holds experts in MXFP8, which a V100 does not compute: take "
+                                              "Inkling-2-Mini-NVFP4-DQ8.basalt, the same model with those experts in Q8_0"};
     flags_ = req;
     // (Lapilli, V100) A card without the driver's virtual memory management (a V100 under Windows) grows no cache from the
     // KV pool: each cache is one allocation of its whole range from its session's start (core::ElasticArray's plain

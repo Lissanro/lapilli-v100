@@ -25,6 +25,10 @@ if(BUILD_TESTING)
   target_link_libraries(mmq_volta_parity PRIVATE mmq ggml_quants ${_gpu_runtime_target})
   basalt_gpu_test(NAME mmq_volta_parity COMMAND mmq_volta_parity --no-bench)
   set_tests_properties(mmq_volta_parity PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1200)
+  # (Lapilli) what the prompt products say they take, asked without a card
+  add_executable(mmq_fits_test tests/prefill/mmq_fits_test.cpp)
+  target_link_libraries(mmq_fits_test PRIVATE mmq ${_gpu_runtime_target})
+  basalt_cpu_test(NAME mmq_fits_test COMMAND mmq_fits_test)
   # and against ggml's path with its emulated instruction, a program a format: minutes of compilation each, so only on request
   option(BASALT_MMQ_EMULATED_TESTS "Build the tests of the MMQ products against ggml's emulated mma path (slow)" OFF)
   if(BASALT_MMQ_EMULATED_TESTS)

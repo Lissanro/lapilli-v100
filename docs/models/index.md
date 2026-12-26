@@ -36,8 +36,8 @@ not accept stops the start with a sentence that says so. Of these formats, our V
 DeepSeek Coder's default `fp8`); the others are accepted there but not measured.
 
 (Lapilli) The Packs row names Basalt's default packs, and a V100 does not take them all: it refuses the Qwen4-35B-A3B pack in its
-newest revision and the Gemma 4 31B's at start. The packs measured on V100s, with the revision to download, are in the
-[README](../../README.md#recommended-models).
+newest revision, the Gemma 4 31B's and Inkling 2 Mini's `MX8` at start. The packs measured on V100s, with the revision to
+download, are in the [README](../../README.md#recommended-models).
 
 (Lapilli) The Context and Images rows give the engine's own defaults. `basalt serve` starts with a context of 65,536 tokens, or the
 model's length when it is shorter, and with `--vision dynamic` when the pack has an image encoder

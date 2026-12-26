@@ -2,6 +2,7 @@
 // src/prefill/mmq/; mmq_host.cu supplies the host symbols it references.
 #include "basalt/prefill/moe_mmq.hpp"
 #include "basalt/prefill/moe_mxfp8.hpp"
+#include "basalt/core/cuda_cc.hpp"   // (Lapilli) kCudaCC
 
 #include "mmq/mmq.cuh"
 #include "mmq/quantize.cuh"
@@ -221,7 +222,8 @@ bool supported(int t) {
 
 bool fits(int t, int64_t w_rows) {
     if (!supported(t)) return false;
-    if (t == kMxfp8) return w_rows % mxfp8::kBlockTokens == 0;
+    // (Lapilli) not on a V100: those products need FP8 tensor cores, and their kernels only stop the card there (volta_sm100.hpp)
+    if (t == kMxfp8) return basalt::core::kCudaCC != 70 && w_rows % mxfp8::kBlockTokens == 0;
     // mul_mat_q_case's choice: the "fallback" configs when the rows are not a multiple of 128; then
     // mul_mat_q_switch_J's loop - a tile size whose config exists for this card and fits its shared memory
     const bool fallback = w_rows % 128 != 0;
