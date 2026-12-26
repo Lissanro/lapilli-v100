@@ -230,14 +230,14 @@ class Options(unittest.TestCase):
                  "lora-init-without-apply": True, "lora-alias": {"m-lora": {"domain": 1.0}}, "lora-vram-mib": 64},
                 {"model": "n.basalt", "lora": ["lora/c.gguf"], "lora-scaled": ["d=lora/d.gguf:2"], "lora-alias": ["n-x=d:-1"]}]}))
             cfg = load_config_file(str(f), build_parser())
-            here = os.path.abspath(d)
+            here = Path(os.path.abspath(d), "lora")
             argv = cfg.models[0].argv
-            self.assertEqual(argv[argv.index("--alias"):], ["--alias", "m", "--lora", f"domain={here}/lora/a.gguf",
-                                                            "--lora-scaled", f"style={here}/lora/b.gguf:0.5",
+            self.assertEqual(argv[argv.index("--alias"):], ["--alias", "m", "--lora", f"domain={here / 'a.gguf'}",
+                                                            "--lora-scaled", f"style={here / 'b.gguf'}:0.5",
                                                             "--lora-init-without-apply", "--lora-alias", "m-lora=domain:1.0"])
             self.assertEqual(cfg.models[0].own_words, ["--lora-vram-mib", "64"])
             argv = cfg.models[1].argv
-            self.assertEqual(argv[argv.index("--lora"):], ["--lora", f"{here}/lora/c.gguf", "--lora-scaled", f"d={here}/lora/d.gguf:2",
+            self.assertEqual(argv[argv.index("--lora"):], ["--lora", str(here / "c.gguf"), "--lora-scaled", f"d={here / 'd.gguf'}:2",
                                                            "--lora-alias", "n-x=d:-1"])
             f.write_text(json.dumps({"version": 2, "models": [{"model": "m.basalt", "lora": {"a": 3}}]}))
             with self.assertRaisesRegex(ValueError, "models\\[0\\].lora"):

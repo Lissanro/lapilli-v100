@@ -48,7 +48,7 @@ class PoolLoad(unittest.TestCase):
             return {"/proc/self/cgroup": "0::/parent/leaf",
                     "/sys/fs/cgroup/parent/leaf/memory.max": "max",
                     "/sys/fs/cgroup/parent/memory.max": str(8 << 30),
-                    "/sys/fs/cgroup/parent/memory.current": str(3 << 30)}[str(path)]
+                    "/sys/fs/cgroup/parent/memory.current": str(3 << 30)}[path.as_posix()]
 
         with mock.patch.object(pool_load.Path, "read_text", read), \
                 mock.patch.object(pool_load.Path, "exists", return_value=False):

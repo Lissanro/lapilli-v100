@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -257,7 +258,7 @@ class Applied(Route, unittest.TestCase):
     def test_a_peft_folder_and_two_adapters(self):
         st = self.apply(block(adapters=(("hotdogs", "hotdogs.gguf", 0.5), ("style", "style", -1.0))))
         self.assertEqual(st["status"], "ok", st)
-        self.assertEqual([c.rsplit("/", 1)[-1] for c in self.engine.commands], ["hotdogs.gguf", "style"])
+        self.assertEqual([os.path.basename(c) for c in self.engine.commands], ["hotdogs.gguf", "style"])
         need = mib(need_bytes([size_of(self.folder / "hotdogs.gguf"), size_of(self.folder / "style")]))
         self.assertEqual(self.engine.starts[-1][-2:], ["--lora-vram-mib", str(need)])
         self.assertEqual(self.svc.lora.mix(None, None), [(0, 0.5), (1, -1.0)])
@@ -274,7 +275,7 @@ class Applied(Route, unittest.TestCase):
                          [("hotdogs", "page"), ("hot", "api")])
         self.assertIn("hot", self.svc.served_names())
         self.assertEqual(self.engine.starts[-1][-2:], ["--lora-vram-mib", "64"])
-        self.assertEqual([c.rsplit("/", 1)[-1] for c in self.engine.commands[-2:]], ["hotdogs.gguf", "style"])
+        self.assertEqual([os.path.basename(c) for c in self.engine.commands[-2:]], ["hotdogs.gguf", "style"])
         self.refused(block(adapters=(("hot", "hotdogs.gguf", 1.0),)), 409, "lora: the name hot is taken")
         self.refused(block(names={"hot": {"hotdogs": 1.0}}), 409, "lora: the name hot is taken")
 
@@ -288,7 +289,7 @@ class Applied(Route, unittest.TestCase):
         self.assertIs(st["restored"], True)
         self.assertEqual((list(self.engine.spawn[1]), self.svc.lora), before)
         self.assertTrue(self.engine.loaded_now)
-        self.assertEqual(self.engine.commands[-1].rsplit("/", 1)[-1], "hotdogs.gguf")    # placed again, as before
+        self.assertEqual(os.path.basename(self.engine.commands[-1]), "hotdogs.gguf")    # placed again, as before
         self.assertNotIn("m-bad", self.svc.served_names())
         self.assertEqual(page.load(self.svc.page_settings["path"])["lora"], block())       # what was kept stays
 
@@ -310,7 +311,7 @@ class Applied(Route, unittest.TestCase):
         self.assertEqual(self.engine.starts, [])
         self.assertEqual(page.load(self.svc.page_settings["path"])["lora"], block())
         self.svc.load()
-        self.assertEqual(self.engine.commands[-1].rsplit("/", 1)[-1], "hotdogs.gguf")
+        self.assertEqual(os.path.basename(self.engine.commands[-1]), "hotdogs.gguf")
 
     def test_a_restart_that_refuses_an_adapter_of_the_page_leaves_it_out(self):
         """At a start that is not the page's Apply (an idle unload, a crash): the model starts without it, and its names say why."""

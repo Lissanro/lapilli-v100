@@ -816,7 +816,7 @@ class EveryOption(unittest.TestCase):
             # test_prefill_assistant, test_kv_pool_setting, test_update_check_setting)
             if name in ("api-key", "api-key-file", "engine-bin", "grammar", "prefill-assistant", "kv-pool", "update-check"):
                 continue
-            v = "localhost" if name == "host" else self.sample(act)
+            v = "localhost" if name == "host" else f"{self.sample(act)}:0.5" if name == "lora-scaled" else self.sample(act)
             if isinstance(act, argparse._AppendAction):
                 cli, cfgv = ["--" + name, str(v)], [v]
             elif v is True:
