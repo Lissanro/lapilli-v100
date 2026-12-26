@@ -46,10 +46,11 @@ bool Prefill::Run::Chunk::qsa(const core::LayerView& v) {
     // KV streaming: this layer's cells [0, p0) come in from the host copy to the staging pool, and the
     // chunk's cells go to the host copy, the staging pool, and the VRAM slots of resident blocks
     const bool staged = st.kv_mode == 1;
-    if (staged) {
-        basalt::kernels::kv_stage_from_host(pools_of(m.stage, m.ident_table), st.host,
-                                            core::qsa_kv_format(st),
-                                            (p0 + s.page_size - 1) / s.page_size, s, m.cs);
+    if (staged && !basalt::kernels::kv_stage_from_host(pools_of(m.stage, m.ident_table), st.host,
+                                                       core::qsa_kv_format(st),
+                                                       (p0 + s.page_size - 1) / s.page_size, s, m.cs)) {
+        err = "prefill: staging KV history";
+        return false;
     }
     const basalt::kernels::KvHostPools* host_w = &st.host;
     if (st.kv_hybrid) {   // K8V4: K INT8 unrotated, V rotated Q4_0 (only V and the output rotate)

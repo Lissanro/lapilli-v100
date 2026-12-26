@@ -107,9 +107,10 @@ void kv_ring_save(const QsaAttnPools& slots, const KvHostPools& host, int fmt, i
 
 /// Copy the first `n_blocks` blocks of a linear host copy (`host.ring_blocks == 0`) into a fully resident
 /// (identity-layout) pool: the prompt path's staging of one layer. Returns false on ring-backed host pools or a CUDA
-/// submission error (without calling `std::exit`). Not capturable (DMA).
-bool kv_stage_from_host(const QsaAttnPools& stage, const KvHostPools& host, int fmt, int64_t n_blocks,
-                        const QsaShapes& s, void* stream);
+/// submission error (without calling `std::exit`). Not capturable (DMA). (Lapilli) A read that goes on after false would
+/// answer without the conversation's history: the compiler asks for the check.
+[[nodiscard]] bool kv_stage_from_host(const QsaAttnPools& stage, const KvHostPools& host, int fmt, int64_t n_blocks,
+                                      const QsaShapes& s, void* stream);
 
 /// Copy blocks `[b0, b1)` from an identity-layout staging pool back to a linear host copy (`host.ring_blocks == 0`)
 /// via async bulk DMA D2H. Returns false on ring-backed host pools or a CUDA submission error (without calling
