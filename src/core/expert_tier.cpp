@@ -93,7 +93,8 @@ uint64_t ExpertTier::least_free(const ExpertTierSpec& spec, const Reserve& reser
     return reserve.copies + vram_floor + (uint64_t) std::max(spec.top_k, 1) * one_each;
 }
 
-bool ExpertTier::open(const Reserve& reserve, float* h_rows, core::LoadPlan& reads, std::string& err) {
+bool ExpertTier::open(const Reserve& asked, float* h_rows, core::LoadPlan& reads, std::string& err) {
+    Reserve reserve = asked;
     int dev = 0;
     if (cudaGetDevice(&dev) != cudaSuccess) dev = s_.gpus.cards.empty() ? 0 : s_.gpus.cards[0].device;
     device_ = dev;
@@ -195,6 +196,11 @@ bool ExpertTier::open(const Reserve& reserve, float* h_rows, core::LoadPlan& rea
     if (!peer_open(s_.gpus, err)) return false;
     for (const auto& p : peers_) peer_init_room_.push_back(p->room());
     const int uniform_peer_slots = peers_.empty() ? 0 : split_.on() ? split_.total() : peer_placement().homes;
+    if (const uint64_t idle = core::policy::idle_beside_homes(reserve.whole, main_homes, uniform_peer_slots, n_expert_)) {   // (Lapilli, V100)
+        reserve.homes -= idle, reserve.beside_homes -= idle;
+        main_homes = main_homes_in(free_b + floor_credit(reserve.homes));
+        if (cap_per_layer_ >= 0) main_homes = (int) std::min<int64_t>(main_homes, cap_per_layer_);
+    }
     std::vector<std::vector<uint64_t>> ranked_bytes;
     auto peer_compact_count = [&](const std::vector<int>& rank_offset) -> int {
         if (!any_per_expert || peers_.empty()) return 0;

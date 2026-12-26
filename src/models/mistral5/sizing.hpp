@@ -14,7 +14,8 @@ namespace basalt::models::mistral5 {
 Sizing size_start(const Geometry& g, KvFmt kv, bool mtp, int drafts, int64_t context, const model::LoadRequest& req, bool vmm);
 
 /// tier_reserve (model.hpp) told whether the main card is a V100: no expert is copied in for a prompt chunk there, each card computes the
-/// ones it holds, so nothing is left free for the staging of those off the card (`per_off` 0).
+/// ones it holds, so nothing is left free for the staging of those off the card (`per_off` 0). With an expert in RAM its prompts are read in
+/// decode windows (PromptV70::ready): the chunk's buffers are kept only while the cards hold them all (`whole`), or with --vision.
 core::ExpertTier::Reserve tier_reserve(const Geometry& g, const Sizing& sizing, int64_t context, uint64_t slot, bool v100);
 
 /// On two V100s in gpu-mode peer, each card computes the rows of a prompt chunk that choose its own experts: fills `s` with what the

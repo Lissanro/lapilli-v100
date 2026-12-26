@@ -705,7 +705,8 @@ int main() {
     // without virtual memory: 28 layers of 512 experts of 3,264 KiB, a start at 32K, 262K and 1M tokens. However much RAM there
     // is, every expert is homed on a card, the RAM holds none, and the main card opens no slot more: nothing is left to copy.
     // Each card computes the experts it holds: no staging of the others beside the homes, and on the second card the buffers of
-    // its share of a prompt chunk before its slots (214 MiB)
+    // its share of a prompt chunk before its slots (214 MiB). With experts in RAM prompts are read in decode windows: the main card
+    // then homes more of them in the place of a chunk's buffers (TierAsk::whole)
     {
         std::vector<CardRoom> rooms;
         const GpuCards gc = gpu_cards(basalt::program::GpuMode::Peer, {31.2, 31.2}, rooms);
@@ -726,10 +727,11 @@ int main() {
         peers.reserve = 600 * kMiB;
         CardMemory c;
         c.weights = 4309 * kMiB;
-        const auto plan = [&](uint64_t need_mib, double free_gib, bool keep) {
+        const auto plan = [&](uint64_t need_mib, double free_gib, bool keep, bool idle = true) {
             t.keep_homes = keep;
             t.copies = need_mib * kMiB;
             t.homes = t.copies + 3016 * kMiB;   // a prompt's buffers
+            t.whole = keep && idle ? 3016 * kMiB : 0;
             t.beside_homes = t.homes - t.modules;
             c.free = peers.rooms[0].free = peers.rooms[1].free = (uint64_t) (free_gib * (double) kGiB);
             MemoryPlan p;
@@ -749,14 +751,30 @@ int main() {
             const MemoryPlan q = plan(need, 31.2, false);
             CHECK(q.why.empty() && q.cards[0].experts > 28 * 166 && q.host.expert_bytes > 0);
         }
-        // two 16 GiB cards: 82 homes and 166, the 264 others in RAM, and no room for a slot more
-        const MemoryPlan p = plan(675, 15.5, true);
-        CHECK(p.why.empty() && p.cards[1].experts == 28 * 166 && p.cards[0].experts == 28 * 82 && p.verdict == "ram");
-        CHECK(p.host.expert_bytes == (uint64_t) 264 * 28 * 3264 * 1024);
+        // two 16 GiB cards: 116 homes and 166, the 230 others in RAM, and no room for a slot more; 82 beside a chunk's buffers
+        const MemoryPlan p = plan(675, 15.5, true), b = plan(675, 15.5, true, false);
+        CHECK(p.why.empty() && p.cards[1].experts == 28 * 166 && p.cards[0].experts == 28 * 116 && p.verdict == "ram");
+        CHECK(p.host.expert_bytes == (uint64_t) 230 * 28 * 3264 * 1024);
+        CHECK(b.cards[1].experts == 28 * 166 && b.cards[0].experts == 28 * 82 && b.host.expert_bytes == (uint64_t) 264 * 28 * 3264 * 1024);
+        // four slots of 1M tokens on the 32 GiB ones: 45 homes, not 11
+        const MemoryPlan s = plan(23052, 31.2, true), w = plan(23052, 31.2, true, false);
+        CHECK(s.why.empty() && s.cards[0].experts == 28 * 45 && s.cards[1].experts == 28 * 346 && s.host.experts == 28 * 121);
+        CHECK(w.why.empty() && w.cards[0].experts == 28 * 11 && w.cards[1].experts == 28 * 346 && w.host.experts == 28 * 155);
+        // where every expert just fits beside a chunk's buffers, a start that finds a byte less homes the same ones (its chunks take fewer rows);
+        // where they just fit without them, it leaves one of each layer in RAM
+        plan(675, 31.2, true);
+        t.peer_slots = 346;
+        const uint64_t all = t.copies + t.vram_floor + 166ull * 28 * 3264 * 1024;
+        for (const auto& [free_b, main] : {std::pair<uint64_t, int>{all + t.whole, 166}, {all + t.whole - 1, 166}, {all, 166}, {all - 1, 165}}) {
+            t.free = free_b;
+            const TierFit f = plan_tier(t);
+            CHECK(f.main == main && f.start == main && f.peer == 346 && f.ram == 166 - main && f.file == 0);
+        }
+        t.peer_slots = 0;
         // with a staging kept for each expert off the main card (a model that copies them in), fewer homes, and the slots a
         // start opens beside them for copies of the RAM's experts
         t.per_off = 2 * 3264 * 1024;
-        const MemoryPlan k = plan(675, 15.5, true);
+        const MemoryPlan k = plan(675, 15.5, true, false);
         CHECK(k.why.empty() && k.cards[1].experts == 28 * 166 && k.cards[0].experts == 28 * (49 + 33));
         CHECK(k.host.expert_bytes == (uint64_t) 297 * 28 * 3264 * 1024);
     }

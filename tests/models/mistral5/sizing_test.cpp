@@ -7,7 +7,8 @@
 // context and state, or the start ends out of memory at its second slot.
 //
 // On V100s no expert is copied in for a prompt chunk: nothing is left free for the staging of those off the main card, and with two of them
-// the second one computes the rows of its own, through buffers that come before its slots (share_prompt).
+// the second one computes the rows of its own, through buffers that come before its slots (share_prompt). The main card's buffers of a chunk
+// are kept only while the cards hold every expert, or when pictures are encoded in their room.
 //
 // The bytes are the published pack's (its geometry below), worked out by hand from the caches' rows and the state's arrays. The
 // shared scratch follows the card's multiprocessors: read from the model (batch_bytes), not written here.
@@ -103,6 +104,7 @@ void run(const Geometry& g, const Row& r, int slots, program::GpuMode mode, bool
         same("free beside copies", k.copies, z.need - tail);
         same("free beside homes", k.homes, z.need + PromptPath::reserve_bytes(g, r.context));
         same("staging of an expert off the card", k.per_off, v100 ? 0 : 2 * slot);
+        same("kept while every expert is on a card", k.whole, v100 ? k.homes - k.copies - tail : 0);
         same("free beside a short prompt", k.beside_homes, k.homes - kModules);
     }
 
@@ -149,7 +151,14 @@ int main() {
         req.gpus.mode = program::GpuMode::Peer;
         const Sizing asked = size_start(g, KvFmt::Fp8, false, 0, 32768, req);
         same("need", asked.need, size_start(g, KvFmt::Fp8, false, 0, 32768, req, core::vmm::supported()).need);
-        same("staging", tier_reserve(g, asked, 32768, 3342336).per_off, tier_reserve(g, asked, 32768, 3342336, basalt::volta::card()).per_off);
+        const core::ExpertTier::Reserve one = tier_reserve(g, asked, 32768, 3342336), two = tier_reserve(g, asked, 32768, 3342336, basalt::volta::card());
+        same("staging", one.per_off, two.per_off);
+        same("a chunk's buffers", one.whole, two.whole);
+        // --vision: an encode takes its buffers there, and homes lend none
+        req.vision = true;
+        const core::ExpertTier::Reserve seen = tier_reserve(g, size_start(g, KvFmt::Fp8, false, 0, 32768, req, false), 32768, 3342336, true);
+        same("a chunk's buffers with --vision", seen.whole, 0);
+        check(seen.homes - seen.copies >= 1024 * kMiB, "the encoder's room", seen.homes - seen.copies, 1024 * kMiB);
     }
     // the second card's share of a prompt chunk: two V100s in gpu-mode peer
     {

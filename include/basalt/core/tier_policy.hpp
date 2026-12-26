@@ -529,6 +529,12 @@ inline int64_t homes_beside(uint64_t free_bytes, uint64_t keep, uint64_t one_eac
     return slots_beside(free_bytes, keep + (uint64_t) most * per_off, one_each - per_off, most);
 }
 
+/// (Lapilli, V100) How much of the room kept beside the homes nothing will use. `whole` of it serves only while the cards hold every expert (each
+/// computes its own rows of a prompt chunk): when `homes` on the main card and `peers` on the second ones leave some of a layer's `n_expert` off
+/// them, prompts are read in decode windows, and the room takes homes in its place. The main card then has room for more than it had with it,
+/// so where every expert just fits, or just does not, the same ones are homed: a start with a little less free memory places them as the one before.
+inline uint64_t idle_beside_homes(uint64_t whole, int64_t homes, int64_t peers, int64_t n_expert) { return homes + peers < n_expert ? whole : 0; }
+
 /// Extra slots per layer beside `per_layer` open ones: what `free_bytes` holds above the tier's own room (`room`) and the
 /// reserve (`floor`), within the expert count and the slot cap (`cap` < 0: none).
 inline int64_t grow_slots(uint64_t free_bytes, uint64_t room, uint64_t floor, uint64_t one_each, int64_t per_layer, int n_expert, int64_t cap) {

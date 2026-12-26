@@ -82,6 +82,7 @@ Sizing size_start(const Geometry& g, KvFmt kv, bool mtp, int drafts, int64_t con
     z.pool = z.cells + (uint64_t) z.slots * state;
     z.need = z.cells + core::policy::slot_state_room(state, z.slots, req.diag_tier_frozen || !vmm) +
              batch_bytes(g, z.batch_rows, z.verify_rows, context) + kModuleRoom;
+    z.images = req.vision;
     return z;
 }
 
@@ -100,7 +101,10 @@ core::ExpertTier::Reserve tier_reserve(const Geometry& g, const Sizing& sizing, 
     res.copies = sizing.need - sizing.lendable;
     // Prompt buffers for at least an 8K-row chunk and staging for a layer's two-ahead copies of off-card experts.
     res.homes = sizing.need + PromptPath::reserve_bytes(g, context);
-    res.per_off = v100 ? 0 : 2 * slot;   // (Lapilli) a V100 stages none (sizing.hpp)
+    // (Lapilli) a V100 stages none, and reads a prompt in windows, without those buffers, when an expert is on no card. A picture is encoded
+    // in their room, and homes lend none: it stays with --vision
+    res.per_off = v100 ? 0 : 2 * slot;
+    res.whole = v100 && !sizing.images ? PromptPath::reserve_bytes(g, context) : 0;
     // attach() still needs the full sum for plan_ext(). On reclaim the session is already
     // backed, so a copies-only tier needs just the module allowance above its free floor.
     res.beside_homes = res.homes - kModuleRoom;
@@ -636,8 +640,8 @@ bool Mistral5Model::open_tier(const model::LoadRequest& req, const Sizing& sizin
     s.peer_reserve_mib = req.peer_reserve_mib;
     s.peer_reserves_mib = req.peer_reserves_mib;
     s.peer_split = req.gpus.cards.size() > 2;   // with several second cards, each holds a share of every layer
-    // Prompt passes stage every off-card expert. Leave room on the peer to map the RAM sources.
-    if (req.gpus.cards.size() == 2 && !req.peer_reserve_given && req.peer_reserves_mib.empty() &&
+    // Prompt passes stage every off-card expert. Leave room on the peer to map the RAM sources. (Lapilli) A V100's stage none
+    if (!basalt::volta::card() && req.gpus.cards.size() == 2 && !req.peer_reserve_given && req.peer_reserves_mib.empty() &&
         req.peer_reserve_mib == model::flag_default::peer_reserve_mib && !req.resident_budget && req.diag_tier_ram < 0) {
         const uint64_t unit = slot * layers;
         const uint64_t bytes = unit * (g.n_expert + 1);   // one swap spare per layer
@@ -756,10 +760,11 @@ model::Result Mistral5Model::attach(const model::LoadRequest& req, std::vector<s
             max_off = std::max(max_off, off);
         }
         prompt_reserve_bytes_ = PromptPath::reserve_bytes(pack_.geo, ctx_) + 2ull * (uint64_t) max_off * stage_slot_;
+        if (basalt::volta::card() && !req.vision)   // (Lapilli) nor keeps buffers for prompts it reads in windows
+            prompt_reserve_bytes_ -= core::policy::idle_beside_homes(prompt_reserve_bytes_, tier_->main_card_homes(), tier_->peer_homes(), pack_.geo.n_expert);
         basalt::log::info("basalt mistral5", "prompt reserve: %.0f MiB free above the VRAM reserve (%d expert%s a layer staged)",
                           (double) prompt_reserve_bytes_ / 1048576.0, max_off, max_off == 1 ? "" : "s");
     }
-    (void) req;
     if (dmap_[0]) {   // the head's rows are on the card now
         kernels::gather_rows(head_[0].w, (int64_t) mx8_bytes(1, head_[0].K), dmap_[0], dhead_[0].rows,
                              const_cast<uint8_t*>(dhead_[0].w), nullptr);

@@ -238,6 +238,9 @@ public:
         /// the homes and the staging's room come from one reading of the free memory
         uint64_t per_off = 0;
         uint64_t beside_homes = 0; ///< beside homes and the copies next to them, where a short prompt's workspaces fit
+        /// (Lapilli, V100) Of `homes` and `beside_homes`, what is kept only while the cards hold every expert: the buffers of a prompt chunk that
+        /// each card reads with its own experts (core::policy::idle_beside_homes)
+        uint64_t whole = 0;
         uint64_t modules = 0;      ///< ... until a first token has loaded the kernel modules
         /// Of `copies` and `homes`, the caches of one whole-context conversation, which grow into that room: what a KV floor
         /// held before the tier stands for (0: the reserves are workspaces alone and the caches grow into the tier's slots).

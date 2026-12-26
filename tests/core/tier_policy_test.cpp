@@ -281,6 +281,26 @@ int main() {
             if (h > 0) CHECK(h * one + ((uint64_t) n - h) * per_off + keep <= free_b);
             if (h < (uint64_t) n) CHECK((h + 1) * one + ((uint64_t) n - h - 1) * per_off + keep > free_b);
         }
+        // (Lapilli, V100) idle_beside_homes: the room beside the homes that serves only while the cards hold every expert takes homes in its place
+        // where they do not. The homes then follow the free memory one by one: none is lost where all of them just fit beside that room
+        for (const int64_t peers : {(int64_t) 0, (int64_t) 100, n}) {
+            constexpr uint64_t whole = 100000;
+            const auto homes = [&](uint64_t free_b) {
+                const int64_t with = homes_beside(free_b, keep + whole, one, 0, n);
+                const uint64_t idle = idle_beside_homes(whole, with, peers, n);
+                CHECK(idle == (with + peers < n ? whole : 0) && idle_beside_homes(0, with, peers, n) == 0);
+                return std::min(homes_beside(free_b, keep + whole - idle, one, 0, n), n - peers);
+            };
+            int64_t last = 0;
+            const uint64_t all = keep + (uint64_t) (n - peers) * one;
+            for (uint64_t free_b = 0; free_b < all + 2 * whole; free_b += 500) {
+                const int64_t h = homes(free_b);
+                CHECK(h >= last && h <= last + 1);
+                last = h;
+            }
+            for (const uint64_t less : {0, 1, 2 * (int) one}) CHECK(homes(all + whole - less) == n - peers);
+            CHECK(homes(all) == n - peers && (peers == n || homes(all - 1) == n - peers - 1));
+        }
         // #2120: the plan reads 64 more free than the tier. With the plan's staging as a fixed reserve the tier places a
         // home fewer than that staging assumes; sized from the tier's reading, the staging holds what its homes leave off
         const uint64_t plan_free = keep + (uint64_t) n * per_off + 50 * (one - per_off) + 10, tier_free = plan_free - 64;

@@ -73,11 +73,14 @@ TierFit plan_tier(const TierAsk& a) {
     const auto credit = [&](uint64_t beside) { return core::policy::kv_floor_credit(a.kv_floor, a.kv_floor_one_conv, a.caches, beside, a.modules); };
     const auto slots = [&](uint64_t room, uint64_t keep) { return (int) core::policy::slots_beside(room, keep, f.one_each, a.n_expert); };
     int copies = slots(a.free + credit(a.copies), a.copies + a.vram_floor);
-    int main_homes = (int) core::policy::homes_beside(a.free + credit(a.homes), a.homes + a.vram_floor, f.one_each, a.per_off, a.n_expert);
-    if (a.cap >= 0) {
-        copies = (int) std::min<int64_t>(copies, a.cap);
-        main_homes = (int) std::min<int64_t>(main_homes, a.cap);
-    }
+    const auto homes_in = [&](uint64_t keep) {
+        const int n = (int) core::policy::homes_beside(a.free + credit(keep), keep + a.vram_floor, f.one_each, a.per_off, a.n_expert);
+        return a.cap >= 0 ? (int) std::min<int64_t>(n, a.cap) : n;
+    };
+    int main_homes = f.room = homes_in(a.homes);
+    if (a.cap >= 0) copies = (int) std::min<int64_t>(copies, a.cap);
+    const uint64_t idle = core::policy::idle_beside_homes(a.whole, main_homes, a.peer_slots, a.n_expert);   // (Lapilli, V100) as the start does
+    if (idle > 0) main_homes = homes_in(a.homes - idle);
     // the RAM tier: its places above the reserve and the spare each layer keeps; the machine's room decides homes or copies
     platform::HostMemory avail_hm;
     avail_hm.host_available = avail_hm.host_pinnable = a.host_available;
@@ -106,7 +109,6 @@ TierFit plan_tier(const TierAsk& a) {
         tier_extra = core::file_cache_keep(usable, plan_extra, true, (uint64_t) (h.ram + h.file + 1) * f.one_each_ram, cache);
         h = core::policy::plan_homes(a.n_expert, main_homes, a.peer_slots, ram_slots(), ram_cap);
     }
-    f.room = main_homes;
     f.main = h.main;
     f.peer = h.peer;
     f.ram = h.ram;
@@ -119,7 +121,7 @@ TierFit plan_tier(const TierAsk& a) {
     // so with none there (every other expert homed on a second card) it opens none, unless an exact count asks for them
     const bool ext_source = h.main == 0 || (a.keep_homes ? h.ram > 0 || a.cap > 0 : h.peer + h.ram + h.file > 0);
     const int64_t ext = f.base < a.n_expert && ext_source
-                            ? core::policy::grow_slots(a.free > taken ? a.free - taken : 0, a.beside_homes + a.modules, a.vram_floor,
+                            ? core::policy::grow_slots(a.free > taken ? a.free - taken : 0, a.beside_homes - idle + a.modules, a.vram_floor,
                                                        f.one_each, f.base, a.n_expert, a.cap)
                             : 0;
     f.start = f.base + ext;
