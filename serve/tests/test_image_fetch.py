@@ -596,7 +596,8 @@ class LocalBounds(unittest.TestCase):
         end = time.monotonic() + 5
         while time.monotonic() < end and sum(t.name == "image-read" for t in threading.enumerate()) > base:
             time.sleep(0.05)
-        self.assertEqual(sum(t.name == "image-read" for t in threading.enumerate()), base)
+        # (Lapilli) no more, not as many: on a loaded machine a thread an earlier test left can end while this one counts
+        self.assertLessEqual(sum(t.name == "image-read" for t in threading.enumerate()), base)
 
     def test_a_header_drip_keeps_no_thread(self):
         port = self._dripping_listener()
