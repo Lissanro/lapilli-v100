@@ -145,6 +145,8 @@ have. One named in the list is built all the same.
 | ERNIE-5.5-Flash | `ernie55` |
 | Gemma 4 | `gemma4` |
 | GLM-5.3-Flash | `glm5next` |
+| Mistral 5 Nano | `mistral5` |
+| Muse Glimmer 1.5 | `museglimmer` |
 
 ```sh
 cmake -S . -B build -DBASALT_MODELS=qwen4exp                  # Flash-Next and Qwen4-35B-A3B only
