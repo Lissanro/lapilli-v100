@@ -3327,7 +3327,8 @@ document.addEventListener("keydown", (e) => {
 // ------------------------------------------------------------------ attached files (text; images when the server reads them)
 const EXT_TEXTE = /\.(txt|md|markdown|rst|tex|py|pyi|ipynb|js|mjs|cjs|ts|tsx|jsx|vue|svelte|json|jsonl|csv|tsv|log|ya?ml|toml|ini|cfg|conf|env|xml|html?|css|scss|less|c|cc|cpp|cxx|h|hh|hpp|cu|cuh|rs|go|java|kt|kts|swift|rb|php|pl|lua|r|jl|scala|sql|sh|bash|zsh|fish|ps1|psm1|bat|cmd|diff|patch|gradle|cmake|mk|dockerfile|gitignore|proto|graphql|ino|srt)$/i;
 const MAX_FICHIER = 512 * 1024;
-let pieces = [];                                // {nom, texte}; an image: {nom, image, l, h}
+let pieces = [], choisis = 0;                   // {nom, texte}; an image: {nom, image, l, h}
+const attacher = (p, rang) => { pieces.push({...p, rang}); pieces.sort((a, b) => a.rang - b.rang); dessinerPieces(); };      // as chosen, not as read
 // an image is accepted only if the server reads images (/health "images"); scaled down to 1600 px on its longest
 // side, as JPEG (transparency becomes white): fewer tokens to read, less room in this browser. It is sent as bytes
 // ("data:"): the server never reads a file by its path.
@@ -3355,11 +3356,11 @@ function lireImage(f) {
 const estTexte = (f) => f.type.startsWith("text/") || /json|xml|javascript|yaml|toml|x-sh|x-python/.test(f.type) || EXT_TEXTE.test(f.name) ||
   /(^|[\\/])(makefile|dockerfile|readme|license)$/i.test(f.name);
 function ajouterFichiers(liste) {
-  for (const f of liste) {
+  for (const f of liste) { const rang = ++choisis;
     if (f.type.startsWith("image/")) {
       if (!sante.images) { annonce("alerte", tr("No images", "Pas d'images"), tr("This server reads text only (vision is off).", "Ce serveur ne lit que du texte (vision désactivée)."), 6000); continue; }
       if (f.size > MAX_IMAGE) { annonce("alerte", tr("Image too large", "Image trop volumineuse"), tr(`${f.name} is over 32 MB.`, `${f.name} dépasse 32\u00a0Mo.`), 6000); continue; }
-      lireImage(f).then((p) => { pieces.push(p); dessinerPieces(); })
+      lireImage(f).then((p) => attacher(p, rang))
         .catch(() => annonce("erreur", tr("Unreadable image", "Image illisible"), tr(`${f.name}: this browser cannot read it.`, `${f.name}\u00a0: ce navigateur ne peut pas la lire.`), 6000));
       continue;
     }
@@ -3369,8 +3370,7 @@ function ajouterFichiers(liste) {
     r.onload = () => {
       const texte = String(r.result);
       if (texte.includes("\u0000")) { annonce("alerte", tr("Not a text file", "Pas un fichier texte"), tr(`${f.name} looks like a binary file.`, `${f.name} ressemble à un fichier binaire.`), 6000); return; }
-      pieces.push({nom: f.name, texte});
-      dessinerPieces();
+      attacher({nom: f.name, texte}, rang);
     };
     r.onerror = () => annonce("erreur", tr("Could not read the file", "Impossible de lire le fichier"), f.name, 6000);
     r.readAsText(f);
