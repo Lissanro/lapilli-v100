@@ -7,7 +7,7 @@ cmake --workflow --preset release
 ```
 
 It configures `build/`, and builds the engine into `bin/` and the server's Python environment into `.venv`. (Lapilli) It builds
-for a V100, with the seven model families Lapilli runs there ([below](#building-only-some-models)). The rest of this page is for
+for a V100, with the eight model families Lapilli runs there ([below](#building-only-some-models)). The rest of this page is for
 builds of your own: some models, the tests, another generator. Windows: [platforms](platforms.md).
 
 ## What a build needs
@@ -129,10 +129,10 @@ run the BOLT steps starting with the `bolt-instrument` build, replacing `build-b
 `-DBASALT_MODELS=<ids>` is a semicolon list of architecture ids, or `all`, the default. A model left out is not compiled at
 all: its C++ and CUDA sources, its kernels and its tests are skipped, which is most of the build time for DeepSeek.
 
-(Lapilli) `all` is the seven model families Lapilli runs on a V100. It leaves out ERNIE-5.5-Flash (`ernie55`), which does not
+(Lapilli) `all` is the eight model families Lapilli runs on a V100. It leaves out ERNIE-5.5-Flash (`ernie55`), which does not
 compile for a V100 ([issue 47](https://github.com/chris83-dev/lapilli-v100/issues/47)), GLM-5.3-Flash (`glm5next`), never tried
-on one, and Mistral 5 Nano (`mistral5`) and Muse Glimmer 1.5 (`museglimmer`), whose kernels use instructions a V100 does not
-have. One named in the list is built all the same.
+on one, and Muse Glimmer 1.5 (`museglimmer`), whose kernels use instructions a V100 does not have. One named in the list is
+built all the same.
 
 | Model | Id |
 | --- | --- |

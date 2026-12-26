@@ -1612,7 +1612,7 @@ propriétaire de V100 profite de votre travail.
 1. Télécharger `lapilli-v100-v0.17.0-v100.1-windows-x64.zip` depuis les
 [versions](https://github.com/chris83-dev/lapilli-v100/releases) et le décompresser. Il contient `bin\` (`basalt`,
 `basalt-bench`, `basalt-device`, `basalt-vision`, `sd-server` et `sd-cli` pour l'onglet Images, `speech` pour la voix), le
-serveur, la page, `data\`, `docs\`, `pyproject.toml` et `uv.lock`, et les licences, compilés pour les sept familles de modèles ; comme les archives de
+serveur, la page, `data\`, `docs\`, `pyproject.toml` et `uv.lock`, et les licences, compilés pour les huit familles de modèles ; comme les archives de
 Basalt, ni bibliothèques CUDA ni environnement Python. 2. Installer un pilote NVIDIA qui prend en charge CUDA 12.6 (essayé :
 561.17), cuBLAS 12 dans le `PATH` (`cublas64_12.dll`, `cublasLt64_12.dll` : le CUDA Toolkit 12.6 à 12.9 l'installe ; la
 bibliothèque d'exécution de CUDA est dans les programmes) et le Microsoft Visual C++ 2015-2022 Redistributable (x64) pour l'onglet Images et la voix. 3. Créer
@@ -1656,13 +1656,13 @@ cmake -S . -B build70 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECT
 cmake --build build70
 ```
 
-Les exécutables arrivent dans `bin\`, compilés pour les sept familles des dix modèles de [Les modèles](#les-modèles)
+Les exécutables arrivent dans `bin\`, compilés pour les huit familles des onze modèles de [Les modèles](#les-modèles)
 (DaisyRose-27B et Tinfield-1 sont le 27B et le Flash-Next réentraînés). Une liste en compile moins :
-`"-DBASALT_MODELS=qwen4exp;qwen35"` ([leurs noms](docs/building.md#building-only-some-models)). Quatre modèles de Basalt sont
+`"-DBASALT_MODELS=qwen4exp;qwen35"` ([leurs noms](docs/building.md#building-only-some-models)). Trois modèles de Basalt sont
 laissés de côté : ERNIE-5.5-Flash, qui ne compile pas pour une V100 (un défaut de Basalt, voir le
-[fil 47](https://github.com/chris83-dev/lapilli-v100/issues/47)) ; GLM-5.3-Flash, jamais essayé sur une V100 ; Mistral 5 Nano et
+[fil 47](https://github.com/chris83-dev/lapilli-v100/issues/47)) ; GLM-5.3-Flash, jamais essayé sur une V100 ;
 Muse Glimmer 1.5, dont les noyaux utilisent des instructions qu'une V100 n'a pas. Leurs pages restent dans `docs\`, comme dans les
-archives de Basalt. Une compilation complète des sept familles de modèles, essais compris, a pris 18 min
+archives de Basalt. Une compilation complète des sept familles de la v0.17, essais compris, a pris 18 min
 sur un i9-14900K de 24 cœurs avec 8 travaux en parallèle. La compilation fait aussi l'environnement Python du serveur
 (`.venv`) avec uv, pris dans le `PATH` ou téléchargé à la configuration ; `-DBASALT_PYTHON_ENV=OFF` vous le laisse (`uv sync`). `-DBUILD_TESTING=ON` ajoute les essais de parité (`ctest --test-dir build70 -L
 gpu`). Sous Linux, des utilisateurs l'ont compilé avec les mêmes options CMake (voir leurs rapports).

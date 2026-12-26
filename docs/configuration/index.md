@@ -7,8 +7,8 @@ Every setting: server options, engine flags, and the sampling fields. Effects on
 ([voice](../voice.md)), `models-dir` ([models](models.md#downloading-models-from-the-page)), `prefill-assistant`
 ([sampling](sampling.md)) and `exact-resume` (the [README](../../README.md#measured-details)).
 
-(Lapilli) Mistral 5 Nano and Muse Glimmer 1.5 are left out of a V100 build (their kernels are not ported to it): what these
-tables say of them is Basalt's.
+(Lapilli) Muse Glimmer 1.5 is left out of a V100 build (its kernels are not ported to it): what these tables say of it is
+Basalt's.
 
 - [How settings are given](#how-settings-are-given) · [Automatic settings](#automatic-settings) · [Server](#server) · [Model and GPUs](#model-and-gpus)
 - [Context and KV](#context-and-kv-cache) · [Expert cache](#expert-cache-and-memory) · [Prompt](#prompt-processing) · [Drafting](#drafting)
