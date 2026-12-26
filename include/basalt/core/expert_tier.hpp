@@ -267,6 +267,10 @@ public:
     /// (Lapilli) The buffers of a second card's prompt share, for its dry run too (prefill::PeerShare::peer_bytes). From the spec's experts and
     /// its `share_` fields only.
     static prefill::PeerShare::Dims share_dims(const ExpertTierSpec& s);
+    /// (Lapilli) Whether each second card opens such a share: the model states a prompt chunk, and no layer is EXL3 or STQ (those packs read
+    /// their prompts by a path of their own). And what the share takes on that card before its slots are sized, 0 without one.
+    static bool opens_share(const ExpertTierSpec& s);
+    static uint64_t share_bytes(const ExpertTierSpec& s);
 
     /// The tier's size is planned once, at the start (`attach`); nothing reads the free VRAM afterwards. A prompt
     /// borrows slots inside that total and gives the same number back.

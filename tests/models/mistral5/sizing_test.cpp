@@ -18,6 +18,7 @@
 #include "basalt/core/alloc_granule.hpp"
 #include "basalt/core/kv_floor.hpp"
 #include "basalt/core/vmm.hpp"
+#include "basalt/kernels/cpu/exl3_cpu.hpp"
 #include "basalt/kernels/volta_card.hpp"
 #include "basalt/prefill/moe_mmq.hpp"
 #include "basalt/prefill/peer_share.hpp"
@@ -234,6 +235,17 @@ int main() {
         count("another tier's sums", k.combine && k.sums16 && k.acc_fused && !k.sums10 && k.pieces == 1, 1);
         same("another tier's staging", k.group_bytes, (uint64_t) plain.launch_experts * 5 * kMiB);
         same("another tier's activations", k.act_bytes, prefill::mmq::q8_bytes(2048, 4096));
+        // the dry run counts on a second card what the start takes there before its slots; nothing when the tier opens no share
+        const int q4k = 12;   // Q4_K
+        o.n_layers = 2, o.layers.resize(2);
+        for (core::ExpertTierSpec::Layer& l : o.layers) l.gu_type = l.d_type = q4k;
+        same("a share the dry run counts", core::ExpertTier::share_bytes(o), prefill::PeerShare::peer_bytes(k));
+        o.layers[1].d_type = kernels::cpu::kStqPairTypeBase;
+        same("a pack with STQ experts: no share", core::ExpertTier::share_bytes(o), 0);
+        o.layers[1].d_type = q4k, o.layers[0].expert_gu_type = {q4k, kernels::cpu::kExl3TypeBase + 4};
+        same("one EXL3 expert: no share", core::ExpertTier::share_bytes(o), 0);
+        o.layers[0].expert_gu_type.clear(), o.share_max_tokens = 0;
+        same("no prompt chunk: no share", core::ExpertTier::share_bytes(o), 0);
     }
     // a conversation parked with one --kv is read again, not mounted, under the other: the cells have the same size, not the same number
     same("a cell's row in FP8 and INT8", kv_row_bytes(KvFmt::Fp8), kv_row_bytes(KvFmt::Int8));

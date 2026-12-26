@@ -862,30 +862,37 @@ void ExpertTier::release_peer_reduce() {
         if (sh) sh->release_reduce();
 }
 
-// Second card `card`'s prompt share takes its buffers before the card's slots are sized, and the prices of its layers.
-bool ExpertTier::open_share(size_t card, std::string& err) {
+bool ExpertTier::opens_share(const ExpertTierSpec& s) {
     // A model that states no prompt chunk has no prompt share: the peer holds and computes experts, and the model's own
     // prompt path reads them the way it reads the rest, so no staging goes on that card.
-    if (!s_.share_max_tokens) return true;
+    if (!s.share_max_tokens) return false;
     // EXL3/STQ packs use their own prompt path instead of MMQ PeerShare; skip staging so the peer keeps all VRAM for slots.
     auto is_exl3_or_stq = [](int t) {
         return kernels::cpu::exl3_supported(t) || kernels::cpu::stq_pair_supported(t);
     };
     const auto& lay = kernels::cpu::expert_layout();
-    for (int l = 0; l < n_layers_; ++l) {
-        const ExpertTierSpec::Layer& el = s_.layers[(size_t) l];
-        if (is_exl3_or_stq(el.gu_type) || is_exl3_or_stq(el.d_type)) return true;
+    for (int l = 0; l < s.n_layers; ++l) {
+        const ExpertTierSpec::Layer& el = s.layers[(size_t) l];
+        if (is_exl3_or_stq(el.gu_type) || is_exl3_or_stq(el.d_type)) return false;
         for (int t : el.expert_gu_type)
-            if (is_exl3_or_stq(t)) return true;
+            if (is_exl3_or_stq(t)) return false;
         for (int t : el.expert_d_type)
-            if (is_exl3_or_stq(t)) return true;
-        if (!lay.expert_bytes.empty() && lay.n_layers == n_layers_ && lay.has_per_expert(l)) {
+            if (is_exl3_or_stq(t)) return false;
+        if (!lay.expert_bytes.empty() && lay.n_layers == s.n_layers && lay.has_per_expert(l)) {
             for (int t : lay.expert_gu_type[(size_t) l])
-                if (is_exl3_or_stq(t)) return true;
+                if (is_exl3_or_stq(t)) return false;
             for (int t : lay.expert_d_type[(size_t) l])
-                if (is_exl3_or_stq(t)) return true;
+                if (is_exl3_or_stq(t)) return false;
         }
     }
+    return true;
+}
+
+uint64_t ExpertTier::share_bytes(const ExpertTierSpec& s) { return opens_share(s) ? prefill::PeerShare::peer_bytes(share_dims(s)) : 0; }
+
+// Second card `card`'s prompt share takes its buffers before the card's slots are sized, and the prices of its layers.
+bool ExpertTier::open_share(size_t card, std::string& err) {
+    if (!opens_share(s_)) return true;
     const prefill::PeerShare::Dims d = share_dims(s_);
     int main_dev = 0;
     cudaGetDevice(&main_dev);
