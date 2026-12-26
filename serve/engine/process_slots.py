@@ -218,6 +218,11 @@ class EngineSlots:
         plen, prio, gated, after = e[:4]
         return not (gated and self._outranked(prio)) and (after is None or self.ctl_epoch > after)
 
+    def _behind_read(self, plen: int, prio: int) -> bool:
+        """Whether a prompt of `plen` tokens at `prio` waits for a read that gave way (caller holds slot_cv): one under
+        twice its length, whose priority value is not above `prio`, and that no request of a lower value holds."""
+        return any(e[4] and e[0] < plen * 2 and e[1] <= prio and not (e[2] and self._outranked(e[1])) for e in self.wait_lens)
+
     def _take_control(self, cancel, plen: int, after_epoch: int | None = None, priority: int | None = None):
         """Wait for the control lines, yielding None heartbeats; False when cancelled. `after_epoch`: this read gave
         way. Requests under half its length pass it; longer ones wait for it, so long reads do not take turns.
@@ -231,13 +236,13 @@ class EngineSlots:
         def shorter() -> bool:      # a waiter that goes first (_ahead) and may go now waits (slot_cv held)
             return any(e is not entry and self._ahead(e, plen, priority) and self._can_go(e) for e in self.wait_lens)
 
-        def gave_way() -> bool:     # a read this request may not pass waits (slot_cv held): it gave way, it is under twice
-            # this request's length, its priority value is not above this one's, and no request of a lower value holds it
-            return not entry[4] and any(e[4] and e[0] < plen * 2 and e[1] <= prio and not (e[2] and self._outranked(e[1]))
-                                        for e in self.wait_lens)
+        def gave_way() -> bool:     # a read this request may not pass waits (slot_cv held)
+            return not entry[4] and self._behind_read(plen, prio)
         with self.slot_cv:
             self.waiting += 1
             self.wait_lens.append(entry)
+            if entry[4]:            # a shorter request may now pass the longer ones in the slot line
+                self.slot_cv.notify_all()
         beat = time.monotonic()
         acquired = False
         try:

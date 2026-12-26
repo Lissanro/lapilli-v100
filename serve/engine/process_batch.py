@@ -96,6 +96,9 @@ class EngineBatch:
         def size() -> int:
             return n + len(extra)
 
+        def behind_read() -> bool:  # asked again at each look at the slot line: a read can give way, or end, meanwhile
+            return self._behind_read(size(), prio)
+
         def ref() -> str:           # where a GEN line has its ids
             return f"#{handle}" + ("+" + ",".join(str(int(t)) for t in extra) if extra else "")
 
@@ -269,7 +272,7 @@ class EngineBatch:
                                     # a request not yet entitled to ask for room holds no place in the slot line
                                     if self.admission.room_may_ask(place, self.slot_ends, not any(self.slot_busy)):
                                         if ticket is None:
-                                            ticket = self.admission.join(prio, session if pin_session else None)
+                                            ticket = self.admission.join(prio, session if pin_session else None, behind_read)
                                     elif ticket is not None:
                                         self.admission.leave(ticket)
                                         ticket = None

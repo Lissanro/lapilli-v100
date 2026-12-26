@@ -340,6 +340,18 @@ class Admission(unittest.TestCase):
         self.assertFalse(q.may_go(urgent, busy), "a lower priority value does not free its session's slot")
         self.assertTrue(q.may_go(urgent, set()))
 
+    def test_a_prompt_behind_a_read_that_gave_way_leaves_the_slot_and_keeps_its_place(self):
+        q = AdmissionQueue()
+        waiting = False
+        long_one, short, next_short = q.join(blocked=lambda: waiting), q.join(), q.join()
+        self.assertFalse(q.may_go(short), "nothing gave way: the oldest goes first")
+        waiting = True
+        self.assertFalse(q.may_go(long_one))
+        self.assertTrue(q.may_go(short))
+        self.assertFalse(q.may_go(next_short), "short ones keep their order")
+        waiting = False
+        self.assertTrue(q.may_go(long_one), "the read ended: the long one is still first")
+
     def test_no_overtaking(self):
         q = AdmissionQueue()
         head = q.join()
