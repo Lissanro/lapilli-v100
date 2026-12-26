@@ -3,6 +3,11 @@
 Where DeepSeek rounds and how its output compares. Guide: [DeepSeek](../models/deepseek41.md).
 Method: the [quality suite](quality-suite.md) (preferred). The KLD, PPL and top-1 figures on this page were measured with [wikitext KLD](quality.md#wikitext-kld).
 
+(Lapilli) The scores of this page are Basalt's, measured on Blackwell cards. A V100 runs these steps on its own kernels
+([V100](../v100.md)), always scores with the exact output head (never the `q6k_vhead` of the table below), and refuses every pack
+with an MXFP8 tensor. The pack two V100s run is another one, the Coder, which has no BF16 reference
+([README](../../README.md#measured-details)).
+
 Test setup: RTX 5090 at 400 W with an RTX 5060 Ti at 180 W, 121 GiB of RAM. Geometry: 5120 hidden, 40 layers,
 384 routed experts (top-6) plus one shared, a 128-token window, a two-level top-512 indexer, and an Engram table on two layers.
 
@@ -174,6 +179,8 @@ basalt-bench --model DeepSeek-V4.1-Flash-1214-UD-IQ1_M.basalt --gpu 0,1 --gpu-mo
 ```
 
 ### 1214 STQ packs
+
+(Lapilli) A V100 refuses these packs at start, for their MXFP8 trunk.
 
 Community [1214 STQ-Trellis `v8` packs](https://huggingface.co/florian862-art/DeepSeek-V4.1-Flash-1214-STQ-Basalt) are quantized directly from `deepseek-ai/DeepSeek-V4.1-Flash-1214` while keeping the native `MXFP8/BF16` trunk, `BF16` vision projector, `Q8_0` DSpark drafter and `Q6_K` Engram (`--ple-io direct`). Scored zero-spill on `basalt-bench --kld 100 --kv fp16` (`25,500` WikiText-2 rows) against a native `DeepSeek-V4.1-Flash-1214` reference (`base PPL 2.800`, separate from the `1017 BF16` reference above whose base PPL is `2.731`):
 

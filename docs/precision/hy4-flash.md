@@ -3,6 +3,9 @@
 Where Hy4-flash rounds and how its output compares. Guide: [Hy4-flash](../models/hy4-flash.md).
 Method: the [quality suite](quality-suite.md) (preferred). The KLD, PPL and top-1 figures on this page were measured with [wikitext KLD](quality.md#wikitext-kld).
 
+(Lapilli) The scores and speeds of this page are Basalt's, measured on Blackwell cards. A V100 runs these steps on its own kernels
+([V100](../v100.md)); its scores are in the [README](../../README.md#the-models).
+
 ## Summary
 
 - **Against BF16:** the published pack scores mean KLD 0.209 and top-1 86.14% ([below](#against-the-bf16-reference)).

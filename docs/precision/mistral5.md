@@ -5,6 +5,8 @@ BF16: its routed experts are MXFP4, the format they were trained in, and no BF16
 the release's own bits. The method is the [quality suite](quality-suite.md); the pack and its converter are in
 [model file](../model-file/mistral5.md), the model in its [guide](../models/mistral5.md).
 
+(Lapilli) The scores of this page are Basalt's, measured on Blackwell cards; none has been measured on a V100 yet.
+
 ## Where each stage rounds
 
 | Part | Format |
@@ -85,6 +87,8 @@ scales) is the format the model was trained in.
 card in the same way as the main card's.
 
 ## Tensor mode
+
+(Lapilli) Refused on a V100.
 
 `--gpu-mode tensor` ([GPUs](../configuration/gpus.md#tensor-mode)) splits each layer between two cards and sums the halves:
 

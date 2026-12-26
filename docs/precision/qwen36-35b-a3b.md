@@ -3,6 +3,9 @@
 What the `qwen35moe` pack costs against the BF16 model. What each stage stores and where it rounds is in
 [compute detail](qwen35moe.md); the method is the [quality suite](quality-suite.md).
 
+(Lapilli) The scores and speeds of this page are Basalt's, measured on Blackwell cards. A V100 runs these steps on its own kernels
+([V100](../v100.md)); its scores are in the [README](../../README.md#the-models).
+
 - **KV cache:** `--kv fp16` (default), `--kv int8`, `--kv nvfp4` and the experimental `--kv k8v5`; the rounding is the one
   in [Qwen3.8-27B](qwen38-27b.md#where-each-stage-rounds). `k8v5` stores K as Q8_0 blocks and V as Q5_1 blocks, both turned
   by the normalized Hadamard transform, and turns the output back after attention; one card and not with `--kv-resident`.

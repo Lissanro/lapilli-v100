@@ -4,6 +4,9 @@ What the `qwen4exp` pack of Qwen4-35B-A3B costs against the BF16 model. Where ea
 ([compute detail](qwen38-flash-next.md#where-each-stage-rounds)) at this model's widths; the method is the
 [quality suite](quality-suite.md).
 
+(Lapilli) The scores and speeds of this page are Basalt's, measured on Blackwell cards. A V100 runs these steps on its own kernels
+([V100](../v100.md)); its scores are in the [README](../../README.md#the-models).
+
 - **Drafting:** greedy output with either drafter on is bitwise identical to plain decoding. The DFlash 2 drafter with
   the pack's draft vocabulary proposes only the listed and context-row tokens: their scores are the whole head's, so only
   the drafts change, never what verify keeps; the same holds for the MTP drafter and for a list `--draft-vocab` gives
@@ -13,7 +16,8 @@ What the `qwen4exp` pack of Qwen4-35B-A3B costs against the BF16 model. Where ea
   for checkpoint resumes and conversation restores.
   On one GPU with DFlash 2 and GPU KV, `--spec 32` lets a lone request verify repeating sequences in windows of
   up to 32 rows, even with several slots configured. Batched windows allow up to 16 rows per request. DFlash 2 keeps
-  its eight-row block. The verifier checks each proposed token and commits only the accepted prefix.
+  its eight-row block. The verifier checks each proposed token and commits only the accepted prefix. (Lapilli) A V100's
+  windows hold 16 rows at most: it refuses a wider `--spec`.
 - **MTP prompt K/V:** a prompt chunk that needs at least 64 of the drafter's cells computes their K/V in batched
   passes sized to the prompt workspace; a smaller chunk takes the drafter's own decode pass. Where MMQ is built and fits,
   the batched pass's input branches and K/V projections use the drafter's Q8_0 matrices through MMQ, where the drafter's
@@ -49,6 +53,8 @@ What the `qwen4exp` pack of Qwen4-35B-A3B costs against the BF16 model. Where ea
 | KV cache | fp16 (default), int8, or nvfp4 (rotated by a FWHT-256, then E2M1 codes with an E4M3 scale per 16 values; [KV cache](#kv-cache)); `k8v4` and `k8v5` are accepted and not measured on this model |
 
 ## Tensor mode
+
+(Lapilli) Refused on a V100.
 
 `--gpu-mode tensor` ([GPUs](../configuration/gpus.md#tensor-mode)) splits each product between two cards and sums the halves:
 
@@ -259,6 +265,8 @@ runs of each pack in ABCCBA order on one build, with the same expert placement.
 
 ### STQ packs
 
+(Lapilli) A V100 refuses these packs at start: their dense rows (`dense_i8`, `head_i8`, `hc_fp8`) are formats it does not read.
+
 Community [STQ-Trellis `v8` packs](https://huggingface.co/florian862-art/Qwen4-35B-A3B-STQ-Basalt) (`v3` lineup) keep the published pack's non-expert weights (`dense_i8`, `head_i8`, `hc_fp8`, `IQ4_NL` PLE, DFlash 2, MTP) and quantize routed experts per expert directly from BF16 in the PAIR1 format (2.00 to 4.00 bpw) on a single GPU. At `4.000 bpw`, STQ improves on the published NVFP4 pack in both KLD (`0.0628` vs. `0.0721`) and routed-expert VRAM footprint (`15.15` vs. `16.88 GiB`), while the `2.000–3.000 bpw` tiers trade KLD for `6–16 GB` single-GPU footprints. Scored with `--kv fp16` to isolate weight quantization error from KV cache rounding (`--kv int8` is recommended for serving in [the model guide](../models/qwen4-35b-a3b.md#community-stq-packs)) over the whole [quality suite](quality-suite.md) (`417` conversations, `205,459` assistant rows, same BF16 reference in [jesdga/basalt-quality-v2](https://huggingface.co/datasets/jesdga/basalt-quality-v2)):
 
 | Pack | Avg bpw | Experts | KLD mean | KLD median | KLD p99 | Top-1 | PPL ratio |
@@ -273,7 +281,7 @@ Community [STQ-Trellis `v8` packs](https://huggingface.co/florian862-art/Qwen4-3
 Reproduce any row against `ref_qwen4_35b_assistant.safetensors` with:
 
 ```sh
-basalt-bench --model Qwen4-35B-A3B-STQ-4.000bpw-24GB.basalt --kv fp16 --ple-io ram --quality --quality-ref ref_qwen4_35b_assistant.safetensors --quality-max-context 36864 --quality-role assistant --quality-boot 2000
+basalt-bench --model Qwen4-35B-A3B-STQ-4.000bpw-24GB.basalt --kv fp16 --ple-io ram --quality ref_qwen4_35b_assistant.safetensors --quality-max-context 36864 --quality-role assistant --quality-boot 2000
 ```
 
 ### Native GGUF `UD-IQ4_XS` (fused int8 v2 prefill and `Q4_K` decode tail)

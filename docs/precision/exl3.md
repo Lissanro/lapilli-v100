@@ -5,6 +5,8 @@ Conversion: [Flash-Next EXL3 pack](../model-file/qwen38-flash-next.md#flash-next
 [Qwen4-35B-A3B EXL3 pack](../model-file/qwen4-35b-a3b.md#qwen4-35b-a3b-exl3-pack). The measurements below are Flash-Next's.
 Method: [wikitext KLD](quality.md#wikitext-kld); the [quality suite](quality-suite.md) has no Flash-Next reference yet.
 
+(Lapilli) Basalt's measurements, on Blackwell: no EXL3 pack has been tested on a V100.
+
 Test setup: RTX 5080 16 GB (PCIe 4.0 x16) at 396 W, Ryzen 9 5900X, 62 GB of system RAM, one card, default flags. Each number names its pack.
 
 EXL3 layers run the device-planned decode tail on the main card, as the other native formats do. A single-stream window

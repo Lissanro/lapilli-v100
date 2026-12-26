@@ -3,6 +3,9 @@
 What the dense stack computes in, where it rounds, and what that costs against the BF16 model.
 Method: the [quality suite](quality-suite.md) (preferred). The KLD, PPL and top-1 figures on this page were measured with [wikitext KLD](quality.md#wikitext-kld).
 
+(Lapilli) The scores and speeds of this page are Basalt's, measured on Blackwell cards. A V100 runs these steps on its own kernels
+([V100](../v100.md)); its scores are in the [README](../../README.md#the-models).
+
 ## Weights
 
 The published pack, from QUASAR's quantization-aware checkpoint ([model file](../model-file/qwen38-27b.md)):

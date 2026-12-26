@@ -3,6 +3,8 @@
 Where Muse Glimmer 1.5 rounds and how its output compares. Guide: [Muse Glimmer 1.5](../models/museglimmer.md). Pack:
 [model file](../model-file/museglimmer.md).
 
+(Lapilli) This page is Basalt's, for Blackwell cards: Lapilli has no V100 kernels for this model.
+
 ## Summary
 
 - **The weights are Meta's NVFP4 release, bit for bit.** The converter's verify step rebuilds every release tensor from
@@ -135,7 +137,7 @@ is recommended for serving).
 Reproduce any row against `ref_glimmer15_bf16_assistant.safetensors` with:
 
 ```sh
-basalt-bench --model Muse-Glimmer-1.5-30B-STQ-3.50bpw-Attn4.00.basalt --kv fp16 --spec 0 --quality --quality-ref ref_glimmer15_bf16_assistant.safetensors --quality-max-context 36864 --quality-boot 2000
+basalt-bench --model Muse-Glimmer-1.5-30B-STQ-3.50bpw-Attn4.00.basalt --kv fp16 --spec 0 --quality ref_glimmer15_bf16_assistant.safetensors --quality-max-context 36864 --quality-boot 2000
 ```
 
 ## 8-bit packs

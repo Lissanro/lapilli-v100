@@ -3,6 +3,9 @@
 Where Gemma 4 rounds and how its output compares. Method: the [quality suite](quality-suite.md). Guide:
 [Gemma 4](../models/gemma4.md).
 
+(Lapilli) The scores and speeds of this page are Basalt's, measured on Blackwell cards. A V100 runs these steps on its own kernels
+([V100](../v100.md)); its scores are in the [README](../../README.md#the-models).
+
 ## Summary
 
 - **Against the BF16 model:** on the quality suite's full set the 12B (FP8) scores mean KLD 0.0126 and top-1 97.34%, the

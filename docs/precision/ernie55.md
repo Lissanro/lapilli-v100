@@ -3,6 +3,8 @@
 Where ERNIE-5.5-Flash rounds and how its output compares. Guide: [ERNIE-5.5-Flash](../models/ernie55.md).
 Method: the [quality suite](quality-suite.md).
 
+(Lapilli) This page is Basalt's, for Blackwell cards: this model does not compile for a V100.
+
 ## Summary
 
 - **Pack source & BF16 reference:** The `.basalt` pack converts Baidu's official `baidu/ERNIE-5.5-Flash-Preview` release
