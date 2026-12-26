@@ -113,6 +113,8 @@ MODELS["ltx23"] = {"kind": "video", "recipe": "ltx23-distilled", "label": "LTX-2
                    # frame, and the sound 4.1 s for 121 frames
                    "decode_us_per_px": 0.32, "decode_audio_s_per_frame": 0.034}
 REQUIRED_SLOTS = ("diffusion_model", "llm", "vae")
+CANCEL_S = 60                    # (v0.18) seconds sd-server has to end a cancelled job (it hears a cancel between two steps, not while it
+                                 # reads a model's files, nor stuck): beyond them its process is stopped, and the cards come back
 READ_SHOWN = 256 << 20           # model files read for a job beyond this: its "preparing" says it reads them, and how far
 SIDE_MIN, SIDE_MAX, AREA_MAX, MULTIPLE = 256, 2816, 2400 * 1792, 32   # the model card's largest sizes are ~4.3 MP
 PROMPT_MAX = 4000
@@ -611,12 +613,15 @@ class Images:
             return self._finish(job, "failed", _remote_error(out) or f"the image server refused the job ({code})")
         job.remote, job.state = out["id"], "generating"
         self.loaded_kind = model.get("kind", "image")
-        cancel_sent = False
+        cancel_sent = 0.0
         while True:
             time.sleep(0.5)
             if job.cancel and not cancel_sent:
                 self._http("POST", f"/sdcpp/v1/jobs/{job.remote}/cancel", {})
-                cancel_sent = True
+                cancel_sent = time.time()
+            if cancel_sent and time.time() - cancel_sent > CANCEL_S:
+                self.stop()
+                return self._finish(job, "cancelled", "cancelled")
             code, st = self._http("GET", f"/sdcpp/v1/jobs/{job.remote}", None)
             if code != 200 or not isinstance(st, dict):
                 if not self._alive():

@@ -67,6 +67,8 @@ class H(BaseHTTPRequestHandler):
                 j = jobs.get(jid)
                 if j is None:
                     return self.send(404, {"error": "not found"})
+                if j["deaf"]:                                # stuck: it says so for ever, whatever is asked
+                    return self.send(200, {"id": jid, "kind": "img_gen", "status": "generating", "progress": {"stage": "preparing"}})
                 if j["cancel"]:
                     j["status"] = "cancelled"
                 elif j["load"]:                              # one file read per reading, under "preparing"
@@ -110,6 +112,7 @@ class H(BaseHTTPRequestHandler):
                         "loras/" + x["path"] for x in body.get("lora") or []]
                     loaded["recipe"] = recipe
                 jobs[jid] = {"polls": 0, "cancel": False, "status": "queued", "count": body.get("batch_count", 1), "load": load,
+                             "deaf": body.get("prompt") == "never ends",
                              "video": video, "fps": body.get("fps", 16), "son": video and str(recipe).startswith("ltx")}
             return self.send(202, {"id": jid, "kind": "img_gen", "status": "queued", "poll_url": f"/sdcpp/v1/jobs/{jid}"})
         if self.path.startswith("/sdcpp/v1/jobs/") and self.path.endswith("/cancel"):

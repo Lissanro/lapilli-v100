@@ -231,6 +231,18 @@ class Switch(unittest.TestCase):
         self.assertEqual(job.state, "cancelled")
         self.assertTrue(any("cancel" in n for n in self.notes()))
 
+    def test_a_cancel_sd_server_does_not_hear_ends_the_job(self):
+        """Stuck, or reading a model's files for minutes: it goes on saying "generating". Its process is stopped, the cards come back."""
+        with mock.patch("serve.images.CANCEL_S", 1, create=True):
+            job = self.images.submit(check({"prompt": "never ends"}))
+            deadline = time.time() + 30
+            while job.state != "generating" and time.time() < deadline:
+                time.sleep(0.05)
+            self.images.cancel(job.id)
+            self.assertTrue(self.images.wait(job, 10), "the job keeps the cards for ever")
+        self.assertEqual((job.state, self.images.making()), ("cancelled", False))
+        self.assertEqual(self.run_job().state, "completed")      # the next one starts another sd-server
+
     def test_a_model_installed_during_an_image_is_there_for_the_next_one(self):
         """sd-server knows the files that were there when it started: one at work when an install ends starts again after its image."""
         turbo = self.models / "diffusion_models/qwen_image_2.1_turbo-Q8_0.gguf"
