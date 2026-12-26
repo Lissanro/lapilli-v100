@@ -7,6 +7,8 @@
 //     it) against the same rows in a batch window of 64 segments (the wide shape) and of 8 (the middle one); a call with
 //     experts off the card (the down writes the card's rows, the others come in, then the finish) against the same call
 //     with every expert on it; the first t rows of an 8-row window alone against them in it, and against the CPU;
+//   - (Lapilli) below compute capability 10.0 (a V100), which has no tensor-core experts but runs the finish after
+//     native_expert_grouped: the finish alone (test_finish);
 //   - --bench: time a call (gate/up + down) and bandwidth over the experts' weights the call reads, at 1, 4, 8, 64, 256 and 320 rows;
 //   - --bench-small: a single conversation's window of 1..8 rows over 128 distinct experts, L2 cleared: gate/up, down and
 //     finish alone and chained.
@@ -253,11 +255,31 @@ MoeFinish finish_of(const Call& c, float* ring) {
     return f;
 }
 
+// The finish of the rows [r0, r0 + n) of one conversation on the CPU: `y` their experts' sums, `ring0` the ring before them.
+std::vector<double> finished(const Call& c, int r0, int n, const std::vector<double>& y, const std::vector<float>& ring0) {
+    std::vector<double> out((size_t) n * E);
+    for (int r = 0; r < n; ++r)
+        for (int i = 0; i < E; ++i) {
+            double acc = 0;
+            for (int j = 0; j < kConv; ++j) {
+                double v;
+                if (r - j >= 0) v = y[(size_t) (r - j) * E + i];
+                else {
+                    const int p = c.pos[(size_t) (r0 + r)] - j;
+                    v = p < 0 ? 0.0 : ring0[(size_t) (p % kConvRing) * E + i];
+                }
+                acc += (double) c.taps[(size_t) i * kConv + (kConv - 1 - j)] * v;
+            }
+            out[(size_t) r * E + i] = (acc + y[(size_t) r * E + i]) / std::sqrt((double) kConv + 1.0) + c.resid[(size_t) (r0 + r) * E + i];
+        }
+    return out;
+}
+
 // The call's rows [r0, r0 + n) of one conversation through the CPU reference: the outputs of the window's rows, its ring
 // before the window `ring0` (positions before pos[r0]).
 std::vector<double> reference(const Experts& X, const Call& c, int r0, int n, const std::vector<float>& ring0) {
     const bool bf = X.type == 46;
-    std::vector<double> y((size_t) n * E, 0.0), out((size_t) n * E);
+    std::vector<double> y((size_t) n * E, 0.0);
     for (int r = 0; r < n; ++r) {
         std::vector<double> xv(E);
         for (int i = 0; i < E; ++i) xv[(size_t) i] = from_half_bits(to_half_bits(c.x[(size_t) (r0 + r) * E + i], bf), bf);
@@ -280,21 +302,113 @@ std::vector<double> reference(const Experts& X, const Call& c, int r0, int n, co
             }
         }
     }
-    for (int r = 0; r < n; ++r)
-        for (int i = 0; i < E; ++i) {
-            double acc = 0;
-            for (int j = 0; j < kConv; ++j) {
-                double v;
-                if (r - j >= 0) v = y[(size_t) (r - j) * E + i];
-                else {
-                    const int p = c.pos[(size_t) (r0 + r)] - j;
-                    v = p < 0 ? 0.0 : ring0[(size_t) (p % kConvRing) * E + i];
-                }
-                acc += (double) c.taps[(size_t) i * kConv + (kConv - 1 - j)] * v;
+    return finished(c, r0, n, y, ring0);
+}
+
+// (Lapilli) the finish alone, over random rows in the experts' place: one conversation's window of 16 rows against the CPU, at
+// the start of a conversation (no ring behind the first rows) and further on, with the ring and the drafter's copy it leaves;
+// its first t rows alone against them in the window (a block a row, or a block a segment's channels: experts_finish chooses by
+// the row count); the conversations of a batch window, their table in the arguments and on the card, against each alone.
+void test_finish() {
+    cudaStream_t st;
+    cudaStreamCreate(&st);
+    char name[96];
+    struct Got {
+        std::vector<float> out, tap, ring;
+        bool operator==(const Got& o) const { return out == o.out && tap == o.tap && ring == o.ring; }
+    };
+    // rows [r0, r0 + n) of the call as one conversation's window
+    const auto alone = [&](const Call& c, int r0, int n, const std::vector<float>& ring0) {
+        MoeFinish f = finish_of(c, dev(ring0));
+        f.rows += (size_t) r0 * K * E;
+        f.w += r0 * K;
+        f.pos += r0;
+        f.resid += (size_t) r0 * E;
+        f.out = zeros<float>((size_t) n * E);
+        f.tap = zeros<float>((size_t) n * E);
+        ExpertCall e;
+        e.pairs = n * K;
+        experts_finish(e, f, n, st);
+        cudaStreamSynchronize(st);
+        Got g{host(f.out, (size_t) n * E), host(f.tap, (size_t) n * E), host(f.ring, (size_t) kConvRing * E)};
+        cudaFree(f.ring);
+        cudaFree(f.out);
+        cudaFree(f.tap);
+        return g;
+    };
+    for (const int pos0 : {0, 300}) {
+        Call c = make_call(kDecodeRows, false, pos0);
+        const std::vector<float> part = randn((size_t) kDecodeRows * K * E, 0.2f), ring0 = randn((size_t) kConvRing * E, 0.4f);
+        c.part = dev(part);
+        std::vector<double> y((size_t) kDecodeRows * E, 0.0);
+        for (size_t r = 0; r < (size_t) kDecodeRows; ++r)
+            for (size_t s = 0; s < (size_t) K; ++s)
+                for (size_t i = 0; i < (size_t) E; ++i) y[r * E + i] += (double) c.w[r * K + s] * part[(r * K + s) * E + i];
+        std::vector<double> ring(ring0.begin(), ring0.end());   // the window's rows in their slots, the others as they were
+        for (int r = 0; r < kDecodeRows; ++r)
+            std::copy(y.begin() + r * E, y.begin() + (r + 1) * E, ring.begin() + (size_t) ((pos0 + r) % kConvRing) * E);
+        const Got w = alone(c, 0, kDecodeRows, ring0);
+        std::snprintf(name, sizeof name, "finish: 16 rows from position %d vs CPU", pos0);
+        report(name, w.out, finished(c, 0, kDecodeRows, y, ring0), 2e-6);
+        report("  the ring it leaves", w.ring, ring, 2e-6);
+        same_bits("  the drafter's copy", w.tap.data(), w.out.data(), w.out.size() * 4);
+        bool same = true;
+        for (int t = 1; t < kDecodeRows; ++t) {
+            const Got g = alone(c, 0, t, ring0);
+            same = same && !std::memcmp(g.out.data(), w.out.data(), g.out.size() * 4);
+            for (int r = 0; r < t; ++r) {
+                const size_t at = (size_t) ((pos0 + r) % kConvRing) * E;
+                same = same && !std::memcmp(&g.ring[at], &w.ring[at], (size_t) E * 4);
             }
-            out[(size_t) r * E + i] = (acc + y[(size_t) r * E + i]) / std::sqrt((double) kConv + 1.0) + c.resid[(size_t) (r0 + r) * E + i];
         }
-    return out;
+        std::printf("%-48s %s\n", "  first 1..15 rows alone = in 16 (out, ring)", same ? "bitwise" : "FAIL");
+        failures += !same;
+    }
+    // as many conversations as a call holds (16 in a V100's build), then fewer; the last two a block a row
+    for (const auto& [S, T] : {std::pair<int, int>{bk::kWindowSegsMax, 5}, {8, 5}, {3, 4}, {8, 1}}) {
+        const int R = S * T;
+        Call c = make_call(R, false, 0);
+        c.part = dev(randn((size_t) R * K * E, 0.2f));
+        for (int r = 0; r < R; ++r) c.pos[(size_t) r] = 1 + 13 * (r / T) + r % T;
+        basalt::core::device_copy(c.d_pos, c.pos.data(), c.pos.size() * 4, cudaMemcpyHostToDevice);
+        const std::vector<float> rings = randn((size_t) S * kConvRing * E, 0.4f);
+        const auto ring_of = [&](int sg) {
+            return std::vector<float>(rings.begin() + (size_t) sg * kConvRing * E, rings.begin() + (size_t) (sg + 1) * kConvRing * E);
+        };
+        bk::WindowSegs at;
+        at.n = S;
+        for (int sg = 0; sg <= S; ++sg) at.row0[sg] = sg * T;
+        bool same = true;
+        for (const bool on_card : {false, true}) {
+            MoeFinish f = finish_of(c, nullptr);
+            f.out = zeros<float>((size_t) R * E);
+            f.tap = zeros<float>((size_t) R * E);
+            if (on_card) {
+                f.seg.at_d = dev(std::vector<bk::WindowSegs>{at});
+                f.seg.n_segs = S;
+                f.seg.max_seg_rows = T;
+            } else {
+                f.seg.at = at;
+            }
+            float* const d_rings = dev(rings);
+            for (int sg = 0; sg < S; ++sg) f.seg.c[sg].m_ring = d_rings + (size_t) sg * kConvRing * E;
+            ExpertCall e;
+            e.pairs = R * K;
+            experts_finish(e, f, R, st);
+            cudaStreamSynchronize(st);
+            const std::vector<float> out = host(f.out, (size_t) R * E), tap = host(f.tap, (size_t) R * E), left = host(d_rings, rings.size());
+            for (int sg = 0; sg < S; ++sg) {
+                const auto cut = [&](const std::vector<float>& v, size_t n) {
+                    return std::vector<float>(v.begin() + (size_t) sg * n, v.begin() + (size_t) (sg + 1) * n);
+                };
+                same = same && alone(c, sg * T, T, ring_of(sg)) == Got{cut(out, (size_t) T * E), cut(tap, (size_t) T * E), cut(left, (size_t) kConvRing * E)};
+            }
+        }
+        std::snprintf(name, sizeof name, "finish: %d segments of %d = each alone", S, T);
+        std::printf("%-48s %s\n", name, same ? "bitwise" : "FAIL");
+        failures += !same;
+    }
+    cudaStreamDestroy(st);
 }
 
 void run(const Experts& X, Call& c, const MoeFinish& f, const unsigned long long* table, cudaStream_t st) {
@@ -667,8 +781,11 @@ int main(int argc, char** argv) {
         int major = 0;
         if (cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, 0) != cudaSuccess) (void) cudaGetLastError();
         if (major < 10) {
-            std::printf("inkling2_experts_parity: skipped below compute capability 10.0 (%d.x here): the tensor-core experts\n", major);
-            return 77;
+            std::printf("inkling2_experts_parity: the tensor-core experts skipped below compute capability 10.0 (%d.x here)\n", major);
+            if (argc > 1) return 77;   // the timings are those experts'
+            test_finish();             // the finish after native_expert_grouped, the same kernels on every card
+            std::printf("%s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
+            return failures ? 1 : 0;
         }
     }
     const std::string mode = argc > 1 ? argv[1] : "";
