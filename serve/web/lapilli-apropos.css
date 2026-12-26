@@ -250,6 +250,10 @@ a.credit__nom:hover { color: var(--accent-texte); text-decoration: underline; te
    in Chromium only: room for it where the section is narrow (cut at 800 px: 142 px for 130); a phone has its own, larger */
 .reglages .vx-style { field-sizing: content; max-height: 360px; }
 @media (min-width: 561px) { @container (max-width: 510px) { .reglages .vx-style { min-height: 184px; } } }
+@supports (-webkit-touch-callout: none) {          /* an iPhone, where its text is larger: 16 px (lapilli.css) */
+  .reglages .vx-style { min-height: 208px; }
+  @media (max-width: 560px) { .reglages .vx-style { min-height: 280px; } }
+}
 /* a narrow section on a tablet: the names' column only as wide as its longest name (220 px left the voice's "no, a conversation
    loads them" 4 px past its card at 800 px); a phone puts each value under its name (above) */
 @media (min-width: 721px) {

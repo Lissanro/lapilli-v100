@@ -77,6 +77,15 @@ class ASentenceInItsField(unittest.TestCase):
         self.assertNotIn("not (field-sizing", window)                      # Safari has it, and does not count the greyed sentence
 
 
+class AnIPhone(unittest.TestCase):
+    def test_a_field_does_not_enlarge_the_page(self):
+        """Touched, a field whose text is under 16 px makes Safari zoom in on it, and the page stays enlarged. "touch-callout" is its own:
+        no other browser changes."""
+        styles, window = ((WEB / name).read_text(encoding="utf-8") for name in ("lapilli.css", "lapilli-apropos.css"))
+        self.assertRegex(styles, r"@supports \(-webkit-touch-callout: none\) \{ :root :is\(input, textarea, select\) \{ font-size: 16px; \}")
+        self.assertRegex(window, r"@supports \(-webkit-touch-callout: none\) \{[^\n]*\n  \.reglages \.vx-style \{ min-height: 208px; \}")
+
+
 @unittest.skipUnless(NODE, "node runs the page")
 class AMicrophoneThatDoesNotStart(unittest.TestCase):
     def test_what_each_browser_says_of_it_has_its_sentence(self):
