@@ -340,6 +340,25 @@ class SlotsChange(unittest.TestCase):
         self.joined([*threads, *self.later(lambda: self.post("LONGREPLY", out, "next"))], 15)
         self.assertEqual(out, {k: ("ok", LONG) for k in ("first", "next")})
 
+    def test_a_completion_with_adapters_whose_engine_comes_back_with_one_place(self):
+        """The engine ends after a completion's wait and starts again to serve one request at a time: the completion holds the turn by then,
+        and reads its adapters again under it. Before, it waited there for the turn it held, and everyone behind it."""
+        self.start(2)
+        self.svc.lora = Adapters([("domain", "a.gguf", 1.0)])
+        out, real = {}, self.svc._load_in_turn
+
+        def ended_first(*a):
+            self.svc._load_in_turn = real
+            self.engine.proc.kill()
+            self.engine.proc.wait(timeout=10)
+            exe, args, *rest = self.engine.spawn
+            self.engine.spawn = (exe, page.with_choice(args, page.CHOICES["slots"], "1"), *rest)
+            real(*a)
+        self.svc._load_in_turn = ended_first
+        with mock.patch.object(Adapters, "place_one", return_value=None):
+            self.joined(self.later(lambda: self.raw("LONGREPLY", out, "one")), 15)
+        self.assertEqual((out, self.engine.batch, self.svc.fifo.locked()), ({"one": ("ok", LONG)}, 0, False))
+
 
 if __name__ == "__main__":
     unittest.main()

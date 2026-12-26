@@ -81,7 +81,7 @@ class ServiceRaw:
                     more = {"stamps": stamps} if takes_stamps else {}
                     if pin_session and "pin_session" in params:
                         more["pin_session"] = True
-                    self._lora_recheck(sampling, settle=par)          # (Lapilli) a change that landed while it waited
+                    self._lora_recheck(sampling, settle=False)        # (Lapilli) a change that landed while it waited: it ended before the turn above
                     before = getattr(self.engine, "last", None)
                     if live is not None:
                         live.state = "prompt"
