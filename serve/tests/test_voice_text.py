@@ -51,8 +51,8 @@ class FrenchText(unittest.TestCase):
                   "deux mille neuf cent quatre-vingt-dix-huit jetons par seconde, numéro cinq, R et D, deux plus deux égale quatre.")
 
     def test_sums_fractions_and_formulas(self):
-        """A subtraction was said as a range (« cinq à trois égale deux »), the typographic minus was not said (« cinq degrés »),
-        and a formula between dollars cost « deux dollars »."""
+        """A subtraction was said as a range ("cinq à trois égale deux"), the typographic minus was not said ("cinq degrés"),
+        and a formula between dollars cost "deux dollars"."""
         self.says("12 - 7 = 5, et x = 9 - 2 - 1.", "douze moins sept égale cinq, et x égale neuf moins deux moins un.")
         self.says("Il fera −5 °C, puis 10 – 20 %.", "Il fera moins cinq degrés Celsius, puis dix à vingt pour cent.")
         self.says("3 * 4 = 12, 10 / 2 = 5, 10 ÷ 2 = 5.", "trois fois quatre égale douze, dix sur deux égale cinq, dix divisé par deux égale cinq.")
