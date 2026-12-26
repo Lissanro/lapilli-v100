@@ -5,7 +5,11 @@ BF16: its routed experts are MXFP4, the format they were trained in, and no BF16
 the release's own bits. The method is the [quality suite](quality-suite.md); the pack and its converter are in
 [model file](../model-file/mistral5.md), the model in its [guide](../models/mistral5.md).
 
-(Lapilli) The scores of this page are Basalt's, measured on Blackwell cards; none has been measured on a V100 yet.
+(Lapilli) The scores of this page are Basalt's, measured on Blackwell cards, but for these two: on two V100 32 GB (`--kv fp8 --spec 0`), the
+21-conversation `--smoke` subset (26,133 rows) scores KLD **0.005374 ± 0.000406** (top-1 97.33 ± 0.19%, PPL ratio 1.004740 ± 0.000711)
+with the prompts read in chunks, as by default, and **0.005251 ± 0.000393** (97.32 ± 0.20%, 1.004682 ± 0.000590) with every prompt read
+in windows. One of Basalt's cards scores 0.005370 ± 0.000414 or 0.005252 ± 0.000405 on the same subset, by how the CPU rounds an expert's down
+projection ([tensor mode](#tensor-mode)).
 
 ## Where each stage rounds
 
