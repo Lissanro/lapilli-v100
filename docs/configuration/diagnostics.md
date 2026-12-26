@@ -255,11 +255,15 @@ key takes the other way (`1` Basalt 0.11.0's, `0` Lapilli 0.17's). The replies d
 - `--exp page_cache_load=1`: a load of 1 GiB or more reads the pack through the system's file cache when 32 GiB of RAM stay free beside it, and
   leaves it there, instead of reading the drive around that cache.
 
-One is Lapilli's own, off until it is measured:
+Two are Lapilli's own, off until they are measured:
 
 - `--exp ds_peer_sums=1`: on DeepSeek 4.1 with two cards (`--gpu-mode peer`), the second card adds up its experts' rows of a prompt and
   sends one FP16 row a token back, instead of an FP32 row for each expert that a token picked: about six times fewer bytes on its link. Its
   buffers take about 90 MiB more of that card. The replies can differ in their last bits, as they do when an expert is held elsewhere.
+- `--exp ds_arena_loan=1`: on DeepSeek 4.1 under Windows, a prompt's workspaces go into the end of the main card's arena of expert copies.
+  Without it the arena is freed for the prompt and comes back empty. With it, most copies stay: the prompt and the first words of its reply
+  find them. The replies can differ in their last bits, as above. `2` also fills the borrowed memory with NaN before the prompt uses it: a
+  read that counted on bytes it has not written would show.
 
 On the models of one card (Qwen3.8-27B, DaisyRose-27B, Qwen3.6-35B-A3B), `BASALT_DENSE_DIRECT=0` does the same as
 `--exp prefill_q8_direct=0`: each matrix turned into fp16 first, and short chunks on MMQ.

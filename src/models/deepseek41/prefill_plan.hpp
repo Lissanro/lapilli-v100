@@ -168,6 +168,31 @@ inline uint64_t chunk_bytes(const Dims& d, int chunk, int tokens) {
     return workspace_bytes(d, chunk) + (d.stq_dq_bytes == 0 && pairs >= kAheadPairs ? ahead_bytes(d) : 0);
 }
 
+/// (Lapilli) The chunk a prompt of `tokens` reads in when memory does not limit it: the smallest that holds it, kMaxChunk at most.
+inline int widest_chunk(int tokens) {
+    int c = kMaxChunk;
+    while (c / 2 >= tokens && c / 2 >= kMinChunk) c /= 2;
+    return c;
+}
+
+/// (Lapilli) Device memory lent to a prompt for its workspaces (ExpertTier::lend_block), and how far it is used. Nothing in it is freed one by
+/// one: the loan ends whole.
+struct PromptRoom {
+    uint8_t* base = nullptr;
+    uint64_t bytes = 0, used = 0;
+
+    uint64_t left() const { return bytes - used; }
+    /// The next `n` bytes, aligned as an allocation; null when what is left does not hold them.
+    void* take(uint64_t n) {
+        constexpr uint64_t kAlign = 256;
+        if (!base || n == 0 || n > left()) return nullptr;
+        void* p = base + used;
+        const uint64_t end = used + n, up = (kAlign - end % kAlign) % kAlign;
+        used = up < bytes - end ? end + up : bytes;
+        return p;
+    }
+};
+
 /// The largest chunk a prompt of `tokens` can use (halving from `max_chunk`, never below `min_chunk`) that leaves `margin` free.
 inline Fit plan_chunk(const Dims& d, uint64_t free_bytes, uint64_t margin, int tokens, int max_chunk = kMaxChunk, int min_chunk = kMinChunk) {
     Fit f;

@@ -1,6 +1,8 @@
 // src/models/deepseek41/session_prompt.cpp - Session prompt prefill: chunks, images, embeddings, the prompt path open and close, and the feature taps.
 #include "models/deepseek41/session_internal.hpp"
 
+#include "basalt/core/diag.hpp"
+
 namespace basalt::models::deepseek41 {
 
 model::Result Session::prefill_chunk(const model::PrefillRequest& r) {
@@ -40,7 +42,7 @@ model::Result Session::prefill_chunk(const model::PrefillRequest& r) {
             open_prompt_path(plan_tokens);
             if (plan_tokens >= kLendTierTokens) {
                 if (fit_trace()) basalt::log::info("basalt deepseek41", "fit trace: %d tokens (long) lend the VRAM tier", plan_tokens);
-                lend_tiers(prefill_lend_bytes(plan_tokens));
+                make_room(plan_tokens);
             }
             // the caches take their memory before the prompt workspaces do
             if (!ensure_positions(r.pos + r.n_tokens, err)) return positions_failed(err);
@@ -63,7 +65,7 @@ model::Result Session::prefill_chunk(const model::PrefillRequest& r) {
                 err.clear();
                 short_prompt_ = false;
                 if (fit_trace()) basalt::log::info("basalt deepseek41", "fit trace: %d tokens lend the VRAM tier", plan_tokens);
-                lend_tiers(prefill_lend_bytes(plan_tokens));
+                make_room(plan_tokens);
                 if (!make_prefill_fit(plan_tokens, err)) {
                     err.clear();
                     lend_tiers();
@@ -72,8 +74,10 @@ model::Result Session::prefill_chunk(const model::PrefillRequest& r) {
             }
             if (split_) prefill_->open_split_shares(plan_tokens, /*allow_skip=*/r.rows_after >= 0);
             tap_features();
-            if (!prefill_->run(r.tokens, batched, r.pos, r.rows_after, hist_, err, r, r.next_tokens, r.next_n))
-                return prompt_failed(err);
+            reading_ = true;
+            const bool read = prefill_->run(r.tokens, batched, r.pos, r.rows_after, hist_, err, r, r.next_tokens, r.next_n);
+            reading_ = false;
+            if (!read) return prompt_failed(err);
             kv_valid_ = (int64_t) hist_.size();
             if (prefill_->left_rows()) whole_from_ = prefillp::whole_from(r.pos + r.n_tokens + r.rows_after, kWindow);
             if (!r.more) {
@@ -238,7 +242,7 @@ model::Result Session::prefill_embeddings(const float* rows, int n_rows, int64_t
         err.clear();
         short_prompt_ = false;
         if (fit_trace()) basalt::log::info("basalt deepseek41", "fit trace: %d rows (images) lend the VRAM tier", n_rows);
-        lend_tiers(prefill_lend_bytes(n_rows));
+        make_room(n_rows);
         if (!make_prefill_fit(n_rows, err)) {
             err.clear();
             lend_tiers();
@@ -247,7 +251,10 @@ model::Result Session::prefill_embeddings(const float* rows, int n_rows, int64_t
     }
     if (split_) prefill_->open_split_shares(n_rows, /*allow_skip=*/false);
     tap_features();
-    if (!prefill_->run_embeddings(rows, n_rows, pos, hist_, err, callbacks)) return prompt_failed(err);
+    reading_ = true;
+    const bool read = prefill_->run_embeddings(rows, n_rows, pos, hist_, err, callbacks);
+    reading_ = false;
+    if (!read) return prompt_failed(err);
     kv_valid_ = (int64_t) hist_.size();
     close_prompt_path(/*reset_prompt=*/false);
     return {};
@@ -284,6 +291,7 @@ bool Session::make_prefill_fit(int tokens, std::string& err) {
         }
         free_b = std::min(free_b, f);
     }
+    free_b += room_.left();   // (Lapilli) the workspaces go into the tier's loan first
     // the reserve stays free through the read: the chunk halves to fit above it
     std::string te;
     uint64_t floor_b = 0;
@@ -318,14 +326,14 @@ bool Session::make_prefill_fit(int tokens, std::string& err) {
         for (int c = 0; fits && c < nc_; ++c) {
             uint64_t f = 0;
             std::string w;
-            fits = core::device_memory(m_.card_device(c), f, total_b, w) && f >= after;
+            fits = core::device_memory(m_.card_device(c), f, total_b, w) && f + room_.left() >= after;
         }
         if (fit_trace()) {
             size_t fb = 0, tb = 0;
             cudaMemGetInfo(&fb, &tb);
-            basalt::log::info("basalt deepseek41", "fit trace: chunk %d %s, %llu MiB free after, %llu MiB wanted%s%s", cap,
-                              prefill_ ? "made" : "not made", (unsigned long long) (fb >> 20), (unsigned long long) (after >> 20),
-                              e.empty() ? "" : ": ", e.c_str());
+            basalt::log::info("basalt deepseek41", "fit trace: chunk %d %s, %llu MiB free after, %llu MiB wanted, %llu of %llu lent MiB used%s%s",
+                              cap, prefill_ ? "made" : "not made", (unsigned long long) (fb >> 20), (unsigned long long) (after >> 20),
+                              (unsigned long long) (room_.used >> 20), (unsigned long long) (room_.bytes >> 20), e.empty() ? "" : ": ", e.c_str());
         }
         if (fits) {
             cudaGetLastError();   // a larger size that did not fit left its error behind
@@ -333,6 +341,10 @@ bool Session::make_prefill_fit(int tokens, std::string& err) {
             return true;
         }
         prefill_.reset();
+        if (room_.used) {   // (Lapilli) no free waited for this size's launches there
+            cudaDeviceSynchronize();
+            room_.used = 0;
+        }
         cudaGetLastError();   // nor is its error the next size's: the first kernel launched there would end the engine with it
         if (!e.empty()) err = e;
     }
@@ -341,10 +353,56 @@ bool Session::make_prefill_fit(int tokens, std::string& err) {
 }
 
 uint64_t Session::prefill_lend_bytes(int tokens) const {
-    const prefillp::Dims d = m_.prompt_dims();
-    int c = prefillp::kMaxChunk;
-    while (c / 2 >= tokens && c / 2 >= prefillp::kMinChunk) c /= 2;
-    return prefillp::chunk_bytes(d, c, tokens) + prefillp::kMargin + (256ull << 20);
+    return prefillp::chunk_bytes(m_.prompt_dims(), prefillp::widest_chunk(tokens), tokens) + prefillp::kMargin + (256ull << 20);
+}
+
+// (Lapilli) Memory for the workspaces of a prompt that finds none beside the tier: the end of its arena on loan, else as lend_tiers.
+void Session::make_room(int tokens) {
+    if (!borrow_room(tokens)) lend_tiers(prefill_lend_bytes(tokens));
+}
+
+// (Lapilli) Where the tier's arena is one allocation (ExpertTier::block_loans), the workspaces go into its end instead of taking its place
+// whole. The loan holds the widest chunk of the prompt, whatever is free at that moment: a prompt of one length then keeps the same copies. The
+// margin stays free outside the arena, as beside the copies when the engine decodes; a card with less free lends the whole arena.
+bool Session::borrow_room(int tokens) {
+    if (room_.bytes) return true;
+    std::string e;
+    core::ExpertTier* t = nc_ == 1 && !prefill_ ? op_[0]->expert_tier(e) : nullptr;
+    if (!t || !t->block_loans()) return false;
+    // a short read's workspaces, which another slot may hold, go before the loan is made: one set at a time
+    if (void* holder = m_.short_prompt_holder()) static_cast<Session*>(holder)->release_short_prompt();
+    constexpr uint64_t kSlack = 16ull << 20;   // the buffers' alignment
+    const uint64_t need = prefillp::chunk_bytes(m_.prompt_dims(), prefillp::widest_chunk(tokens), tokens) + kSlack;
+    core::OnDevice here(cs_[0].dev);
+    if (!t->lend_block(need, std::max(prefillp::kMargin, t->free_floor()), [this] { return give_back_room(); })) return false;
+    room_ = {t->lent_data(), t->lent_bytes(), 0};
+    op_[0]->lent_room = &room_;
+    if (core::exp_flag("ds_arena_loan", 0) == 2) {   // diagnostic: no buffer may count on what an allocation holds
+        cudaMemset(room_.base, 0xff, (size_t) room_.bytes);
+        cudaDeviceSynchronize();
+    }
+    return true;
+}
+
+// (Lapilli) The tier wants its whole arena (a picture, a new reserve, low memory, another slot's prompt). A prompt between two chunks opens its
+// path again for the next one, as after a read that closed for the windows.
+bool Session::give_back_room() {
+    if (reading_) return false;
+    cudaStreamSynchronize(stream_on(0));
+    prefill_.reset();
+    end_room();
+    return true;
+}
+
+// (Lapilli) The loan ends after the workspaces that were in it. No free waits for their last launches there: this does.
+void Session::end_room() {
+    if (!room_.bytes) return;
+    std::string e;
+    core::OnDevice here(cs_[0].dev);
+    cudaDeviceSynchronize();
+    op_[0]->lent_room = nullptr;
+    room_ = {};
+    if (core::ExpertTier* t = op_[0]->expert_tier(e)) t->end_block();
 }
 
 // Both cards' tiers, and both cards' caches: a split run asks each card for its own layers.
@@ -375,6 +433,7 @@ model::Result Session::prompt_failed(const std::string& err, model::Status statu
     reopen_plan_ = 0;
     for (int c = 0; c < nc_; ++c) cudaStreamSynchronize(stream_on(c));
     prefill_.reset();
+    end_room();
     short_prompt_ = false;
     std::string e;
     for (int c = 0; c < nc_; ++c) {
@@ -451,6 +510,7 @@ void Session::close_prompt_path(bool reset_prompt) {
     }
     for (int c = 0; c < nc_; ++c) cudaStreamSynchronize(stream_on(c));
     prefill_.reset();
+    end_room();
     for (int c = 0; c < nc_; ++c) {
         core::OnDevice here(cs_[(size_t) c].dev);
         core::ExpertTier* tc = op_[(size_t) c]->expert_tier(e);

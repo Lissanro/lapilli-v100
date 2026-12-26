@@ -19,6 +19,7 @@ Session::~Session() {
     vis_.reset();
     if (m_.short_prompt_holder() == this) m_.short_prompt_holder() = nullptr;
     prefill_.reset();
+    end_room();   // the tier outlives the session: its loan does not
     for (int c = 0; c < nc_; ++c) {
         core::OnDevice here(cs_[(size_t) c].dev);
         op_[(size_t) c].reset();

@@ -15,6 +15,7 @@
 #include "models/deepseek41/attn_dense.hpp"
 #include "models/deepseek41/layer_ops.hpp"
 #include "models/deepseek41/model.hpp"
+#include "models/deepseek41/prompt_room.hpp"
 
 #include <cuda_runtime.h>
 
@@ -69,7 +70,8 @@ constexpr size_t kTokenBytes = 4 * (5 + kTopK + 1 + kMaxCandBlocks + 1);
 
 class Impl final : public AttnBatch {
 public:
-    Impl(const DsModel& m, const AttnCaches& c, int cap, int max_pos) : m_(m), g_(m.geo()), c_(c), cap_(cap), max_pos_(max_pos) {}
+    Impl(const DsModel& m, const AttnCaches& c, int cap, int max_pos, prefillp::PromptRoom* room)
+        : m_(m), g_(m.geo()), c_(c), cap_(cap), max_pos_(max_pos), room_(room) {}
     ~Impl() override {
         core::OnDevice g(m_.device());
         if (pos_copied_) {
@@ -396,11 +398,8 @@ private:
 
     template <class P>
     bool alloc(P** p, size_t bytes) {
-        void* v = nullptr;
-        if (cudaMalloc(&v, bytes) != cudaSuccess) return false;
-        cudaMemset(v, 0, bytes);
-        allocs_.push_back(v);
-        *p = (P*) v;
+        if (!room_take(room_, *p, bytes, allocs_)) return false;
+        cudaMemset(*p, 0, bytes);
         return true;
     }
 
@@ -408,6 +407,7 @@ private:
     const Geometry& g_;
     AttnCaches c_;
     int cap_, max_pos_;
+    prefillp::PromptRoom* room_ = nullptr;   // (Lapilli) used by init only
     int64_t chunk_pos0_ = -1;
     int chunk_n_ = 0;
     Fixed fixed_[2];
@@ -433,8 +433,8 @@ uint64_t attn_batch_fixed_bytes(CacheFormat format) {
 uint64_t attn_batch_token_bytes() { return kTokenBytes; }
 
 std::unique_ptr<AttnBatch> make_attn_batch(const DsModel& model, const AttnCaches& caches, int max_tokens, int max_positions,
-                                           std::string& err) {
-    auto p = std::make_unique<Impl>(model, caches, max_tokens, max_positions);
+                                           std::string& err, prefillp::PromptRoom* room) {
+    auto p = std::make_unique<Impl>(model, caches, max_tokens, max_positions, room);
     if (!p->init(err)) return nullptr;
     return p;
 }

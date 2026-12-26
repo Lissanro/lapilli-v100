@@ -322,6 +322,7 @@ void ExpertTier::shrink() {
 }
 
 void ExpertTier::lend_all() {
+    if (!recall_block()) return;   // (Lapilli) a prompt is running in the arena's tail
     shrink();
     if (lent_per_layer_ > 0 || !cache_.valid() || homes_.main > 0) return;
     settle();
@@ -403,7 +404,8 @@ bool ExpertTier::open_base(int64_t per_layer, std::string& err) {
         if (any_tiered) base_cap_ = std::move(caps);
     }
     const bool seg = s_.lend_segment > 0 && homes_.main == 0 && nb > 0 && core::vmm::supported();
-    if (seg) {
+    const bool tail = seg || (s_.block_loans && homes_.main == 0 && nb > 0);   // (Lapilli) expert_tier_loan.cpp
+    if (tail) {
         // The arena's tail goes first, so a lend takes the deepest slot of every layer in turn: the layers with the most
         // copies give up the most, down to a common level. The experts off the card then stay as even across the layers
         // as the copies allow, and a prompt's staging (two layers of the most off the card) stays small.
@@ -425,7 +427,7 @@ bool ExpertTier::open_base(int64_t per_layer, std::string& err) {
         return false;
     }
     base_zero_pending_ = true;
-    if (seg) count_live();
+    if (tail) count_live();
     return true;
 }
 
@@ -631,7 +633,7 @@ void ExpertTier::keep_hottest(const std::vector<int64_t>& keep, const uint8_t* s
 }
 
 const uint8_t* ExpertTier::lent_copy(int layer, int expert, uint64_t untouched) const {
-    if (!untouched || untouched > lent_bytes_ || tier_failed_) return nullptr;
+    if (!untouched || untouched > lent_bytes_ || tier_failed_ || lent_copies_.empty()) return nullptr;
     const uint8_t* p = lent_copies_[(size_t) layer * n_expert_ + expert];
     if (!p) return nullptr;
     // A segment boundary can cut a slot. Check both ends against the final loan after all retries.
@@ -695,11 +697,12 @@ bool ExpertTier::lend(uint64_t bytes, bool scratch, uint64_t preserve, int stage
 bool ExpertTier::reclaim(std::string& err, bool restore_lent, bool* no_room) {
     if (no_room) *no_room = false;
     if (tier_failed_) { err = s_.name + ": the VRAM expert tier could not be restored safely"; return false; }
+    if (loan_owner_) return true;   // (Lapilli) its owner ends it (end_block)
     if (lent_bytes_) {
         lent_bytes_ = 0;
         count_live();
         if (restore_lent && !restore(false)) { err = s_.name + ": failed to restore the VRAM expert tier"; return false; }
-        return true;
+        if (partial_lend() || per_layer_ >= planned_per_layer_) return true;   // (Lapilli) a block arena that came back smaller tries again
     }
     // A copies-only tier (homes_.main == 0) has no fixed homes that prompts must fit beside: prompts borrow/lend from
     // this arena directly, so reclaiming down to modules_ + free_floor_ keeps expert slots alive without starving CUDA

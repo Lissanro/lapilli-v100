@@ -31,6 +31,7 @@
 #include "models/deepseek41/layer_ops.hpp"
 #include "models/deepseek41/ops.hpp"
 #include "models/deepseek41/prefill_plan.hpp"
+#include "models/deepseek41/prompt_room.hpp"
 #include "models/deepseek41/stq_peer_prefill.hpp"
 #include "basalt/core/expert_tier.hpp"
 
@@ -198,13 +199,7 @@ private:
     void dense(const DevTensor* w, int rows, int cols, const void* xq, int nc, float* dst, void* stream);
 
     template <class P>
-    bool dev(P*& p, size_t bytes) {
-        void* v = nullptr;
-        if (cudaMalloc(&v, bytes) != cudaSuccess) return false;
-        dev_.push_back(v);
-        p = (P*) v;
-        return true;
-    }
+    bool dev(P*& p, size_t bytes) { return room_take(ops_.lent_room, p, bytes, dev_); }
 
     template <class P>
     bool pin(P*& p, size_t bytes) {

@@ -18,6 +18,7 @@ class ExpertTier;
 namespace basalt::models::deepseek41 {
 
 class DsModel;
+namespace prefillp { struct PromptRoom; }
 
 // True for the expert types that run through the EXL3 / STQ kernels.
 inline bool is_exl3_type(int t) {
@@ -80,6 +81,9 @@ public:
     /// released with its other workspaces so the expert tier plans for them.
     virtual bool open_batch(int max_tokens, std::string& err) { (void) max_tokens; (void) err; return true; }
     virtual void close_batch() {}
+    /// (Lapilli) Where a prompt's workspaces on this card go first (prompt_room.hpp), set by the session while the expert tier lends it a part
+    /// of its arena; null: each is an allocation.
+    prefillp::PromptRoom* lent_room = nullptr;
     /// Pre-allocates the card's small pinned expert staging buffers before any card's ExpertTier pins host RAM.
     virtual bool ensure_staging(std::string& err) { (void) err; return true; }
     /// The expert tier (VRAM slots and the pinned RAM copy), opened on first use; null when this implementation has none.

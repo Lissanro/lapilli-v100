@@ -138,6 +138,9 @@ struct ExpertTierSpec {
     /// Bytes of each segment the base arena of copies is mapped in, so a prompt or the caches can borrow part of it
     /// (ExpertTier::lend) and the rest keep their experts; 0: one allocation, which only lend_all gives up.
     uint64_t lend_segment = 0;
+    /// (Lapilli) When that arena is one allocation (no lend_segment, or a driver without virtual memory: a V100 under Windows), its tail can
+    /// go out on loan as a prompt's scratch (ExpertTier::lend_block). False: a prompt takes the whole arena's place (lend_all).
+    bool block_loans = false;
     /// Per-tier device scratch blob slots reserved for non-evicting fetch() transfers of cold RAM misses (0: off,
     /// fetch() claims permanent LRU slots as before). When > 0, all pinned RAM misses are eligible for PCIe fetch:
     /// misses that satisfy admit_uses/admit_margin claim a permanent slot, while cold misses stage into scratch
@@ -294,7 +297,7 @@ public:
     /// On failure no_room distinguishes a lend that can safely stay out from a query, allocation or restore error.
     bool reclaim(std::string& err, bool restore = false, bool* no_room = nullptr);
     /// Whether lend() can give up part of the base arena (ExpertTierSpec::lend_segment, copies, a segmented arena).
-    bool partial_lend() const { return !live_.empty(); }
+    bool partial_lend() const { return !live_.empty() && cache_.segment_bytes() > 0; }
     /// Leaves `bytes` device bytes free above the floor by giving up the fewest slots: the ones beside the base arena,
     /// then each layer's last base slots in proportion to its share (the arena's tail holds every layer's last ones).
     /// First the most recently used experts of each layer move into the slots it keeps. False, with nothing given up,
@@ -307,6 +310,15 @@ public:
     /// A displaced expert that lies entirely in the first `untouched` bytes of the mapped scratch loan.
     /// The caller may read it until those bytes are used for scratch or the loan ends.
     const uint8_t* lent_copy(int layer, int expert, uint64_t untouched) const;
+    /// (Lapilli) Whether lend_block() can lend a part of the base arena (ExpertTierSpec::block_loans, copies, one allocation).
+    bool block_loans() const { return s_.block_loans && !live_.empty() && cache_.segment_bytes() == 0; }
+    /// (Lapilli) The last `bytes` of the arena become the caller's scratch (lent_data, lent_bytes). First the most recently used experts of
+    /// each layer move into the slots in front, which stay. The owner ends the loan with end_block(), once nothing of its own runs in it, then
+    /// reclaim(). Whatever needs the whole arena before that (lend_all, another loan) calls `give_back`: the owner lets its buffers go and
+    /// ends the loan there, or returns false (a prompt is running in them) and nothing changes. False when there is no such tail to lend, or
+    /// when less than `beside` bytes of the card would stay free outside the arena.
+    bool lend_block(uint64_t bytes, uint64_t beside, std::function<bool()> give_back);
+    void end_block() { loan_owner_ = nullptr; }
     uint64_t lent_bytes() const { return lent_bytes_; }
     uint8_t* lent_data() { return lent_bytes_ ? cache_.device_slot(0) + (cache_.mapped_bytes() - lent_bytes_) : nullptr; }
     /// An explicit new --vram-reserve-mib (`mib` < 0: the start's): the one time the size is planned again after the
@@ -650,12 +662,12 @@ private:
     int64_t base_slots() const { return base_lo_.empty() ? 0 : base_lo_.back(); }
     /// Opens the base arena for `per_layer` slots a layer on average (set_base), segmented with ExpertTierSpec::lend_segment.
     bool open_base(int64_t per_layer, std::string& err);
-    /// With a segmented arena: [base slot] its place in the arena, each layer's k-th slot at depth (k + 1/2) / base_n, so
+    /// With an arena whose tail can be lent: [base slot] its place in the arena, each layer's k-th slot at depth (k + 1/2) / base_n, so
     /// cutting the arena's tail leaves every layer a prefix of its slots in proportion to its share. Empty: the slot's own.
     std::vector<int32_t> phys_;
     /// [base slot] byte capacity of each base slot when multi-class mixed-rate VRAM sizing is active (empty = uniform max_blob).
     std::vector<uint64_t> base_cap_;
-    /// With a segmented arena: [layer] its base slots mapped now (a prefix); empty without one (all of base_n).
+    /// With such an arena: [layer] its base slots mapped and not on loan now (a prefix); empty without one (all of base_n).
     std::vector<int64_t> live_;
     int64_t live_n(int layer) const { return live_.empty() ? base_n(layer) : live_[(size_t) layer]; }
     int64_t live_base() const;
@@ -672,6 +684,8 @@ private:
     int64_t exact_per_layer_ = 0;           ///< an exact --expert-cache, per layer; 0 when auto
     std::vector<const uint8_t*> lent_copies_;   ///< [layer * n_expert + e] displaced copies in the mapped tail
     uint64_t lent_bytes_ = 0;              ///< the arena's mapped tail on loan as scratch
+    std::function<bool()> loan_owner_;     ///< (Lapilli) how the owner of a lend_block() gives it back; empty without one
+    bool recall_block();                   ///< (Lapilli) no such loan is out any more; false: its owner cannot give it back now
     int64_t lent_per_layer_ = 0;            ///< base slots given up by lend_all(), 0 when none
     int64_t planned_per_layer_ = 0;         ///< the base slots a reclaim opens again when they fit (the largest lent)
     std::vector<int32_t> res_;              ///< [layer * n_expert + e] VRAM slot or -1

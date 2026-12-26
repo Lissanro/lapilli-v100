@@ -14,6 +14,28 @@ static int g_fail = 0;
         }                                                                 \
     } while (0)
 
+// (Lapilli) the memory lent to a prompt: handed out in order, aligned as allocations, never past its end
+static void prompt_room() {
+    CHECK(widest_chunk(1) == kMinChunk && widest_chunk(kMinChunk) == kMinChunk && widest_chunk(kMinChunk + 1) == 2 * kMinChunk);
+    CHECK(widest_chunk(1000) == 1024 && widest_chunk(1024) == 1024 && widest_chunk(1025) == 2048);
+    CHECK(widest_chunk(kMaxChunk / 2) == kMaxChunk / 2 && widest_chunk(kMaxChunk / 2 + 1) == kMaxChunk && widest_chunk(1 << 30) == kMaxChunk);
+    PromptRoom none;
+    CHECK(none.left() == 0 && !none.take(1));
+    alignas(256) static uint8_t bytes[4096];
+    PromptRoom r{bytes, 4000, 0};
+    CHECK(r.left() == 4000 && !r.take(0) && !r.take(4001) && r.used == 0);
+    CHECK(r.take(1) == bytes && r.used == 256);
+    CHECK(r.take(256) == bytes + 256 && r.used == 512);
+    CHECK(r.take(300) == bytes + 512 && r.used == 1024);
+    CHECK(!r.take(2977) && r.used == 1024);           // more than what is left: nothing taken
+    CHECK(r.take(2900) == bytes + 1024 && r.left() == 0);   // ends less than one alignment before the end
+    CHECK(!r.take(1));
+    r.used = 0;                                       // a smaller size tried again from the start
+    CHECK(r.take(4000) == bytes && r.left() == 0 && !r.take(1));
+    r = {bytes, 4096, 0};
+    CHECK(r.take(3840) == bytes && r.used == 3840 && r.take(256) == bytes + 3840 && r.left() == 0);
+}
+
 static void early_experts() {
     using Plan = EarlyExperts;
     constexpr int n = Plan::kSlots;
@@ -86,6 +108,7 @@ static void early_experts() {
 }
 
 int main() {
+    prompt_room();
     early_experts();
     constexpr uint64_t GiB = 1ull << 30;
     // Unaligned mixed-size experts must neither read outside the pack section nor

@@ -247,7 +247,7 @@ bool KernelOps::open_batch(int max_tokens, std::string& err) {
     c.freq[0] = freq_[0];
     c.freq[1] = freq_[1];
     c.rope = rope_;
-    batch_ = make_attn_batch(m_, c, max_tokens, ctx_, err);
+    batch_ = make_attn_batch(m_, c, max_tokens, ctx_, err, lent_room);
     return batch_ != nullptr;
 }
 

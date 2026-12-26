@@ -29,6 +29,7 @@
 #include "models/deepseek41/model.hpp"
 #include "models/deepseek41/ops.hpp"
 #include "models/deepseek41/prefill_internal.hpp"
+#include "models/deepseek41/prompt_room.hpp"
 #include "models/deepseek41/stq_peer_prefill.hpp"
 #include "basalt/core/expert_tier.hpp"
 
@@ -94,7 +95,6 @@ public:
                 if (e) cudaEventDestroy(e);
             if (cd_[c].stage_free) cudaEventDestroy(cd_[c].stage_free);
             if (cd_[c].stage_ready) cudaEventDestroy(cd_[c].stage_ready);
-            if (cd_[c].stage_raw) cudaFree(cd_[c].stage_raw);
             if (cd_[c].stage_st) cudaStreamDestroy(cd_[c].stage_st);
         }
         if (ev_link_) {
@@ -133,13 +133,7 @@ public:
             if (!op_[c]->expert_tier(err)) return false;   // the FFN has it open by now
             cd.batch_open = op_[c]->open_batch(cap_, err);
             if (!cd.batch_open) return false;
-            auto buf = [&](auto*& p, size_t count) {
-                void* v = nullptr;
-                if (cudaMalloc(&v, count * sizeof(*p)) != cudaSuccess) return false;
-                cd.allocs.push_back(v);
-                p = (std::remove_reference_t<decltype(p)>) v;
-                return true;
-            };
+            auto buf = [&](auto*& p, size_t count) { return room_take(op_[c]->lent_room, p, count * sizeof(*p), cd.allocs); };
             // Alias buffers with strictly disjoint single-stream layer lifetimes (19*C*n -> 11*C*n):
             // - kv_dev [5*C*n] is live only in Engram (before attention); x2 [4*C*n] and attn/moe [C*n] live strictly after it.
             // - attn dies at attention hc_post before moe is written by routed FFN.
@@ -170,7 +164,7 @@ public:
             const EngramInfo& en0 = m_.pack().engram;
             if (!en0.layers.empty()) {
                 cd.stage_raw_bytes = (size_t) cap_ * (size_t) en0.hash.n_cols() * en0.row_bytes;
-                if (cudaMalloc((void**) &cd.stage_raw, cd.stage_raw_bytes) != cudaSuccess) {
+                if (!buf(cd.stage_raw, cd.stage_raw_bytes)) {
                     err = "out of device memory for the Engram rows";
                     return false;
                 }

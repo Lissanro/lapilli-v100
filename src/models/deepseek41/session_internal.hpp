@@ -280,6 +280,10 @@ private:
     bool make_prefill_fit(int tokens, std::string& err);
     uint64_t prefill_lend_bytes(int tokens) const;
     void lend_tiers(uint64_t need_bytes = 0);
+    void make_room(int tokens);
+    bool borrow_room(int tokens);
+    bool give_back_room();
+    void end_room();
     bool ensure_positions(int64_t positions, std::string& err);
     model::Result prompt_failed(const std::string& err, model::Status status = model::Status::Error);
     // The caches' positions or the prompt workspaces found no room: refused, as kv_back refuses a short pool.
@@ -456,6 +460,8 @@ private:
     float* h_feat_ = nullptr;         // the feature rows a stage waits for, per slot and row
     std::unique_ptr<Prefill> prefill_;
     bool short_prompt_ = false;   // prefill_ is a short read's and stays between reads
+    prefillp::PromptRoom room_;   // (Lapilli) the part of the tier's arena lent to prefill_ (borrow_room); empty without a loan
+    bool reading_ = false;        // (Lapilli) prefill_ runs a chunk: that part cannot go back now
     bool in_prompt_ = false;      // a multi-chunk prompt is in flight (more chunks follow)
     int reopen_plan_ = 0;         // a read closed between its chunks for the windows: the tokens its path was planned for
     std::unique_ptr<VisionEncoder> vis_;
