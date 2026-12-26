@@ -50,5 +50,13 @@ class AnOlderSafari(unittest.TestCase):
             ":<wbr>" * 25 + "/<wbr>/<wbr>x", "a" * 30 + "/", "short/one two.three"]})
 
 
+class APhoneHeldSideways(unittest.TestCase):
+    def test_nothing_is_drawn_under_its_notch(self):
+        """"cover" asks for the whole screen, notch and round corners included: only for a page that keeps clear of them itself."""
+        styles = "".join(sheet.read_text(encoding="utf-8") for sheet in WEB.glob("lapilli*.css"))
+        cover = "viewport-fit=cover" in (WEB / "lapilli.html").read_text(encoding="utf-8")
+        self.assertFalse(cover and "safe-area-inset-left" not in styles)
+
+
 if __name__ == "__main__":
     unittest.main()
