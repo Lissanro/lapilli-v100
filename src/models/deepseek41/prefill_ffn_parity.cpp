@@ -9,6 +9,7 @@
 #include "basalt/kernels/exl3_kernels.hpp"
 #include "basalt/kernels/iq_kernels.hpp"
 #include "basalt/kernels/native_mmvq.hpp"
+#include "basalt/kernels/volta_card.hpp"
 #include "basalt/prefill/moe_mmq.hpp"
 #include "models/deepseek41/engram_rows.hpp"
 #include "models/deepseek41/kernels/test_util.hpp"
@@ -597,10 +598,10 @@ int main() {
     check(cudaStreamCreate(&st), "stream");
     std::mt19937 rng(41);
     // the Engram projection is the main card's dense work; on an older card (the sm_89 peer of a -DPEER_ADA=ON build)
-    // only the expert checks below run, the work such a peer is given
+    // only the expert checks below run, the work such a peer is given. (Lapilli) A V100 is the main card here.
     cudaDeviceProp prop{};
     check(cudaGetDeviceProperties(&prop, 0), "device properties");
-    if (prop.major >= 12)
+    if (prop.major >= 12 || basalt::volta::card())
         test_engram_dense_rows(v, st);
     else
         std::printf("engram: skipped on sm_%d%d (main-card work)\n", prop.major, prop.minor);
