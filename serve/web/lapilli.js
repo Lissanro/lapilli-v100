@@ -1063,11 +1063,11 @@ function etatModele(row, m) {
     if (geste.apres == null) v = geste.quoi === "unload" ? "unloading" : v === "loaded" ? v : "loading";
     else v = geste.quoi === "unload" ? "unloaded" : "loaded";
   }
-  const live = (m && m.live) || {};
-  // a switch to this model that waits in the server's queue (a response of another client is being written): waiting, not
+  const live = (m && m.live) || {}, dit = (row.status || {}).value;
+  // a load of this model that waits in the server's queue (a response is being written, or an image made): waiting, not
   // loading yet (the row said "Loading…" while nothing loaded; seen on the bench's captures)
-  const attenteIci = !(m && m.swap) && (live.queue || []).some((q) => q && q.api == null && q.model === row.id && q.model !== ((m && m.engine) || {}).model);
-  if (attenteIci && (row.status || {}).value !== "loaded") return {cle: "loading", texte: tr("Waiting…", "En attente…")};
+  const attend = !(m && m.swap) && dit !== "loaded" && dit !== "loading" && (live.queue || []).some((q) => q && q.api == null && q.model === row.id);
+  if (attend) return {cle: "loading", texte: tr("Waiting…", "En attente…"), attend};
   const pct = v === "loading" && ((m && m.engine) || {}).model === row.id && live.load && live.load.percent != null ? live.load.percent : null;
   if (v === "loading") return {cle: "loading", texte: pct != null ? tr(`Loading · ${nf(pct)}%`, `Chargement · ${nf(pct)}\u00a0%`) : tr("Loading…", "Chargement…")};
   if (v === "unloading") return {cle: "loading", texte: tr("Unloading…", "Déchargement…")};
@@ -1137,8 +1137,7 @@ let aideModeles = "";
 function dessinerModeles(m) {
   const carte = $("carte-modeles");
   const {liste, enService, bascule, attente} = lectureModeles(m);
-  carte.hidden = !liste.length;
-  if (carte.hidden) return;
+  if ((carte.hidden = !liste.length)) return;
   const live = (m && m.live) || {};
   const occupe = live.state === "generating" || live.state === "reading" || (live.queued || 0) > 0;
   const enAction = !!geste && geste.apres == null, pause = Pause.tenu(m);
@@ -1148,8 +1147,7 @@ function dessinerModeles(m) {
       : echecs >= 3 ? tr("The server cannot be reached.", "Le serveur est injoignable.") : "";
   if (confirmation && (bloque || pause && confirmation.quoi === "use" || !liste.some((r) => r.id === confirmation.modele))) confirmation = null;
   const lignes = liste.map((row) => {
-    const e = etatModele(row, m);
-    const actuel = row.id === enService;
+    const e = etatModele(row, m), actuel = row.id === enService;
     let b = null;
     if (actuel && (e.cle === "loaded" || e.cle === "asleep")) {
       b = {quoi: "unload", libelle: tr("Unload", "Décharger"), interdit: bloque || occupe,
@@ -1172,8 +1170,7 @@ function dessinerModeles(m) {
     return {row, e, actuel, b, s, conf};
   });
   if (confirmation && confirmation.quoi === "remove" && !lignes.some((l) => l.conf === "remove")) confirmation = null;
-  const enPlace = lignes.find((l) => l.actuel);
-  const serviceCharge = !enPlace || ["loaded", "asleep", "loading"].includes(enPlace.e.cle);
+  const enPlace = lignes.find((l) => l.actuel), serviceCharge = !enPlace || ["loaded", "asleep", "loading"].includes(enPlace.e.cle);
   for (const l of lignes) { l.serviceCharge = serviceCharge; l.plusieurs = !!m.loaded_models; }
   const boite = $("modeles-liste");
   const cle = LANGUE + JSON.stringify([enService, lignes.map((l) => [l.row.id, l.e.cle, l.e.texte, l.e.erreur || "", l.actuel, l.conf,
@@ -1188,17 +1185,20 @@ function dessinerModeles(m) {
   // the state line: a switch under way (this page's or another client's), a gesture waiting for its answer, then its result
   const pctEn = live.state === "loading" && live.load && live.load.percent != null ? ` ${nf(live.load.percent)}%` : "";
   const pctFr = pctEn ? ` ${nf(live.load.percent)}\u00a0%` : "";
+  const job = (m.images || {}).job, fait = job && job.state !== "waiting" ? job.kind : "";     // (v0.18) what a load in line waits for
+  const fin = fait === "video" ? tr("video being made", "la vidéo") : fait ? tr("image being made", "l'image") : tr("current response", "la réponse");
+  const enFile = attente ? attente.model : enAction && geste.quoi === "load" && enPlace && enPlace.e.attend ? geste.modele : "";
   let texte = "", genre = "";
   if (bascule) texte = bascule.phase === "unloading" ? tr(`Unloading ${bascule.from}…`, `Déchargement de ${bascule.from}…`)
     : tr(`Loading ${bascule.to}…${pctEn}`, `Chargement de ${bascule.to}…${pctFr}`);
-  else if (attente) texte = tr(`Waiting for the current response to finish, then switching to ${attente.model}…`, `En attente de la fin de la réponse en cours, puis passage à ${attente.model}…`);
+  else if (enFile) texte = tr(`Waiting for the ${fin} to finish, then ${attente ? "switching to" : "loading"} ${enFile}…`,
+    `En attente de la fin de ${fin} en cours, puis ${attente ? "passage à" : "chargement de"} ${enFile}…`);
   else if (enAction) texte = geste.quoi === "unload" ? tr(`Unloading ${geste.modele}…`, `Déchargement de ${geste.modele}…`)
     : geste.quoi === "remove" ? tr(`Removing ${geste.modele}…`, `Suppression de ${geste.modele}…`)
     : geste.quoi === "use" ? tr(`Switching to ${geste.modele}…`, `Passage à ${geste.modele}…`) : tr(`Loading ${geste.modele}…${pctEn}`, `Chargement de ${geste.modele}…${pctFr}`);
   else if (resultatModeles) { texte = resultatModeles.texte; genre = resultatModeles.genre; }
   const etat = $("mo-etat-boite");
-  $("mo-etat").textContent = texte;
-  etat.hidden = !texte;
+  etat.hidden = !($("mo-etat").textContent = texte);
   if (genre) etat.dataset.genre = genre; else delete etat.dataset.genre;
   $("mo-etat-ic").toggleAttribute("hidden", !genre);     // an <svg> has no .hidden property: the attribute itself
   $("mo-etat-ic").querySelector("use").setAttribute("href", `web/lapilli-icons.svg#i-${genre === "echec" ? "erreur" : "succes"}`);

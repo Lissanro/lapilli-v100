@@ -22,6 +22,17 @@ GESTURES = r"""
   }
   return {...out, help: elements["modeles-aide"].textContent};
 """
+IN_LINE = r"""
+  run("Catalogue.suppression = () => null");
+  const row = (id, status) => ({id, status: {value: status}, meta: {n_ctx: 65536}}), out = {};
+  for (const [what, model, job, status] of CASES) {
+    const live = {state: "unloaded", queued: 1, queue: [{api: null, model}]};
+    const m = {engine: {model: "A"}, live, images: {job}, models: [row("A", status), row("B", status)]};
+    run(`geste = {quoi: "${what}", modele: "${model}", apres: null, ok: null}; dessinerModeles(${JSON.stringify(m)})`);
+    out[elements["mo-etat"].textContent] = run(`etatModele(${JSON.stringify(row(model, status))}, ${JSON.stringify(m)}).texte`);
+  }
+  return {out};
+"""
 
 
 @unittest.skipUnless(NODE, "node is not installed")
@@ -41,6 +52,24 @@ class SeveralLoaded(unittest.TestCase):
         self.assertEqual(self.said({"loaded_models": ["B", "A"]}), {
             "B": "Switch to B? It is loaded already.", "C": "Switch to C? The server loads it, and unloads only those it replaces.",
             "help": "3 models on this server; several can stay loaded, each on its own cards. Loading one unloads only those it replaces."})
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class LoadInLine(unittest.TestCase):
+    """Load asked for while the Images tab works: it waits for the job to end, minutes for a video, and the card said "Loading"."""
+
+    def test_what_it_waits_for_is_said(self):
+        image, video, later = {"kind": "image", "state": "generating"}, {"kind": "video", "state": "starting"}, {"kind": "image", "state": "waiting"}
+        cases = [("load", "A", image, "unloaded"), ("load", "A", video, "unloaded"), ("use", "B", image, "unloaded"), ("use", "B", later, "unloaded"),
+                 ("use", "B", None, "unloaded"), ("load", "A", None, "loading")]
+        got = play(IN_LINE.replace("CASES", json.dumps(cases)))
+        self.assertEqual(got.pop("broken"), [])
+        self.assertEqual(got["out"], {
+            "Waiting for the image being made to finish, then loading A…": "Waiting…",
+            "Waiting for the video being made to finish, then loading A…": "Waiting…",
+            "Waiting for the image being made to finish, then switching to B…": "Waiting…",
+            "Waiting for the current response to finish, then switching to B…": "Waiting…",
+            "Loading A…": "Loading…"})
 
 
 if __name__ == "__main__":
