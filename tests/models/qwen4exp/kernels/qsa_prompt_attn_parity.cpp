@@ -11,7 +11,7 @@
 //      sub-batches: off the tile grid, a batch of one, the chunk's tail);
 //   4. int8, fp16 and NVFP4 KV: the gated entry (`qsa_prompt_attn_gated`) is bitwise the unfused sequence - for
 //      NVFP4 rotate q, the warp kernel on the rotated copy, rotate the output back, `gate_attn` - and for NVFP4
-//      both sides are timed;
+//      both sides are timed; (Lapilli) a V100, whose gated entry refuses, compares `gate_attn` itself with the host;
 //   5. int8: the union prompt kernel reads a group stored with an inf scale as zero - every output value finite;
 // then times both over a prompt chunk (the old one in batches of 32, as src/models/qwen4exp/prefill/qsa.cpp calls it).
 // NVFP4 KV runs once per case on the v3 warp kernel with int8/fp16's thresholds (vs FP64 <= 1.5e-3 x scale,
@@ -307,8 +307,20 @@ int run(int fmt, int64_t ctx, int64_t nq, int reps) {
         }
         if (v100() && !k::qsa_prompt_attn_gated(d_q, pl, d_ids, d_steps, cap, s, d_qf, d_a, nq, nullptr)) {
             // (Lapilli) the gated entry refuses on a V100, where the model runs qsa_prompt_attn_batch and then gate_attn
-            // (prefill/qsa.cpp): the path the checks above cover
-            std::printf("  the gated entry: refused on a V100 (attention, then gate_attn): skipped\n");
+            // (prefill/qsa.cpp): the checks above cover the attention, and the gate is compared with the host's here
+            basalt::prefill::gate_attn(d_new, d_qf, d_b, nq, nullptr);
+            std::vector<uint16_t> gb((size_t) (nq * NH * HD));
+            ck(cudaMemcpy(gb.data(), d_b, gb.size() * 2, cudaMemcpyDeviceToHost), "down");
+            size_t off = 0;
+            for (size_t i = 0; i < gb.size(); ++i) {
+                const size_t head = i / (size_t) HD, d = i % (size_t) HD;   // q_full: a head's query, then its gate
+                const double want = (double) nw[i] / (1.0 + std::exp(-(double) qf[(2 * head + 1) * (size_t) HD + d]));
+                const double half_step = std::max(std::fabs(want) / 2048.0, 1.0 / 33554432.0);   // fp16's rounding
+                off += std::fabs((double) h2f(gb[i]) - want) <= 1.01 * half_step ? 0 : 1;        // a NaN counts
+            }
+            std::printf("  the gated entry: refused on a V100 (attention, then gate_attn); gate_attn vs the host: %s, %zu of %zu "
+                        "values off\n", off ? "FAIL" : "ok", off, gb.size());
+            gate_same = off == 0;
         } else {
             auto fused_run = [&]() {
                 if (!k::qsa_prompt_attn_gated(d_q, pl, d_ids, d_steps, cap, s, d_qf, d_a, nq, nullptr)) {
