@@ -225,6 +225,7 @@ int main() {
             CHECK_STR(default_gpu_mode_note(2, "Hy4-flash", "hy4flash"), "gpu-mode peer: the default with 2 cards for Hy4-flash" + tail);
             CHECK_STR(default_gpu_mode_note(2, "", "deepseek41"), "gpu-mode peer: the default with 2 cards for deepseek41" + tail);
             CHECK_STR(default_gpu_mode_note(4, "", "qwen4exp"), "gpu-mode peer: the default with 4 cards for qwen4exp" + tail);
+            CHECK_STR(default_gpu_mode_note(2, "", "mistral5"), "gpu-mode peer: the default with 2 cards for mistral5" + tail);
             CHECK_STR(check_gpu_modes(pick("0,1", v, "peer"), "Hy4-flash", tier), "");
             // two cards alike: bandwidth and memory within 10 % (an unknown value matches)
             CHECK(gpu_cards_alike(v[1], v[2]));

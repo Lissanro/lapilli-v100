@@ -24,7 +24,7 @@ in `basalt` itself and in `basalt-bench`. The server also supports `gpu-mode poo
 - **Refused values:** `gpu: auto`, a `gpu` list without a `gpu-mode` (for a model that has no default mode), and per-card
   tuning flags are errors, with the valid forms in the message ([upgrading](../changelog/0.5.7.md#upgrading)).
 - **Lapilli's default mode:** for a model whose peer cards hold its experts (Qwen3.8-Flash-Next and its fine-tunes, Qwen4-35B-A3B, Hy4-flash,
-  DeepSeek V4.1 Flash, ERNIE-5.5-Flash), a `gpu` list without `gpu-mode` runs `peer`, as Lapilli v0.7 did with two V100s, and
+  DeepSeek V4.1 Flash, ERNIE-5.5-Flash, Mistral 5 Nano), a `gpu` list without `gpu-mode` runs `peer`, as Lapilli v0.7 did with two V100s, and
   the start says so (`gpu-mode peer: the default with 2 cards for ...; gpu-mode sets it`). On two cards alike (bandwidth and
   memory within 10 %), Flash-Next also takes v0.7's prompt share and hot pairs without `gpu-share`: the peer computes its
   experts' rows of every routed-only prompt chunk, and 0.45 of the hottest pairs go to it.

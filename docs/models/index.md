@@ -42,7 +42,7 @@ newest revision and the Gemma 4 31B's at start. The packs measured on V100s, wit
 (Lapilli) The Context and Images rows give the engine's own defaults. `basalt serve` starts with a context of 65,536 tokens, or the
 model's length when it is shorter, and with `--vision dynamic` when the pack has an image encoder
 ([server defaults](../configuration/index.md)). Several cards named without `gpu-mode` run `peer` on the Flash-Next,
-Qwen4-35B-A3B, DeepSeek and Hy4-flash ([GPUs](../configuration/gpus.md)).
+Qwen4-35B-A3B, DeepSeek, Hy4-flash and Mistral 5 Nano ([GPUs](../configuration/gpus.md)).
 
 GLM-5.3-Flash (`glm5next`) is KDA blocks with sparse-MLA between them and an expert tier of its own; what it
 answers and what it does not is on its [page](glm-5-3-flash.md), in
