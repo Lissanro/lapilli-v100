@@ -3800,8 +3800,8 @@ async function demander(c, rattrapage = false, suite = null) {
   if (timings && timings.draft_n) titre.push(tr(`Drafts accepted: ${nf(timings.draft_n_accepted)} of ${nf(timings.draft_n)}`, `Brouillons acceptés\u00a0: ${nf(timings.draft_n_accepted)} sur ${nf(timings.draft_n)}`));
   m.metaTitre = titre.join("\n");
   const fini = enCours;
-  enCours = null;
-  occupe(false);
+  majReflexion(fini.el, m, false);                  // an answer of one word starts and ends between two paintings: the thinking closes for it too
+  enCours = null; occupe(false);
   c.modifie = Date.now();
   // a continuation that wrote nothing (refused, the link cut, stopped at once): the response stays as it was, its
   // measures and its line included; an error is told in a notice. Never its message asked again: its text would go.
