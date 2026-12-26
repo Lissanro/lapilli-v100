@@ -121,5 +121,61 @@ class AnImageTheServerCouldNotKeep(unittest.TestCase):
         self.assertEqual(self.go(None, 1, []), {"made": "2 images", "later": "1 image", "said": []})
 
 
+# the browser's IndexedDB, with one image of before; what it does of a new one: REFUSED, [the error's name, whether the request says it too]
+GALLERY_OF_THE_BROWSER = r"""
+  const rows = new Map([["old-0", {id: "old-0", travail: "old", index: 0, nombre: 1, cree: 1, prompt: "a dog", vignette: new Blob(["x"])}]]);
+  const db = {transaction: () => {
+    const tx = {error: null, objectStore: () => ({getAll: () => later(() => [...rows.values()]), delete: (id) => { rows.delete(id); return later(() => {}); },
+      put(f) { const {...copy} = f; wrote.push(copy); }})};
+    const wrote = [], later = (read) => { const q = {result: undefined}; setTimeout(() => { q.result = read(); q.onsuccess && q.onsuccess(); }, 0); return q; };
+    setTimeout(() => {
+      if (!wrote.length || !REFUSED) { for (const f of wrote) rows.set(f.id, f); return tx.oncomplete(); }
+      const error = {name: REFUSED[0]};
+      if (REFUSED[1]) tx.onerror({target: {error}});                         // comes up from the request: the transaction has no error yet
+      tx.error = error; tx.onabort({target: tx});
+    }, 3);
+    return tx;
+  }};
+  c.indexedDB = {open: () => { const r = {result: db}; setTimeout(() => r.onsuccess(), 0); return r; }};
+"""
+MADE = r"""
+  const params = {model: "turbo", prompt: "a cat", width: 64, height: 64, count: 1, seed: 7}, said = [], annonce = ctx.annonce;
+  const note = () => elements["im-galerie-note"].innerHTML.replace(/<\/span>(?=<)/g, ", ").replace(/<[^>]*>/g, "");
+  ctx.annonce = (...x) => { if (x[0] === "alerte") said.push(x.slice(1, 3)); return annonce(...x); };
+  await wait(60);
+  requests(/jobs\/job1\?images=0/)[0].ok(json({id: "job1", kind: "image", state: "completed", params, progress: {}, created: 1, finished: 3, now: 4}));
+  await wait();
+  const answer = new TextEncoder().encode(JSON.stringify({id: "job1", state: "completed", images: [btoa("a picture")]})).buffer;
+  Object.assign(requests(/jobs\/job1$/)[0], {status: 200, response: answer}).onload();
+  await wait(80);
+  const made = note();
+  run("Imagier.montrer()");                                                 // the person goes to the chat, and back to the images
+  await wait(60);
+  return {made, back: note(), said};
+"""
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class AnImageTheBrowserCouldNotKeep(unittest.TestCase):
+    """The page said "kept in this browser", and the image was gone as soon as the person came back from the chat."""
+
+    def go(self, refused: list | None) -> dict:
+        got = play(MADE, {"images.travail": {"id": "job1"}}, ("lapilli-images.js",), GALLERY_OF_THE_BROWSER.replace("REFUSED", json.dumps(refused)))
+        self.assertEqual(got.pop("broken"), [])
+        return got
+
+    def test_the_page_says_it_and_holds_it(self):
+        full = "The browser's storage is full: delete some images from the gallery. Download it before you close this page."
+        private = "The gallery could not be written (UnknownError). Download it before you close this page."
+        for browser, refused, why in (("Chromium, full", ["QuotaExceededError", False], full), ("Firefox, full", ["QuotaExceededError", True], full),
+                                      ("Safari's private window", ["UnknownError", True], private)):
+            with self.subTest(browser):
+                note = "2 images, kept in this browser, except 1"
+                self.assertEqual(self.go(refused), {"made": note, "back": note, "said": [["Not kept in this browser", why]]})
+
+    def test_one_it_keeps_is_as_before(self):
+        self.assertEqual(self.go(None), {"made": "2 images, kept in this browser", "back": "2 images, kept in this browser", "said": []})
+
+
 if __name__ == "__main__":
     unittest.main()

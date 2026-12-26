@@ -699,8 +699,7 @@ const Imagier = (() => {
       try { r = indexedDB.open("lapilli-images", 1); } catch (e) { ok(null); return; }
       r.onupgradeneeded = () => { r.result.createObjectStore("images", {keyPath: "id"}); };
       r.onsuccess = () => ok(r.result);
-      r.onerror = () => ok(null);
-      r.onblocked = () => ok(null);
+      r.onerror = r.onblocked = () => ok(null);
     });
   }
   const requete = (mode, faire) => new Promise((ok, ko) => {
@@ -709,33 +708,32 @@ const Imagier = (() => {
     const q = faire(tx.objectStore("images"));
     if (q) q.onsuccess = () => { res = q.result; };
     tx.oncomplete = () => ok(res);
-    tx.onerror = () => ko(tx.error);
-    tx.onabort = () => ko(tx.error || new Error("aborted"));
+    tx.onerror = tx.onabort = (e) => ko(e.target.error || new Error("aborted"));      // the request that fails knows why before its transaction
   });
   const ordre = (a, b) => b.cree - a.cree || (a.travail < b.travail ? 1 : a.travail > b.travail ? -1 : 0) || a.index - b.index;
   async function chargerGalerie() {
     if (!base) return;
     try {
-      const toutes = await requete("readonly", (s) => s.getAll());
-      const connues = new Set((toutes || []).map((f) => f.id));
+      const toutes = (await requete("readonly", (s) => s.getAll())) || [], connues = new Set(toutes.map((f) => f.id));
+      for (const g of galerie) if (g.seule && !connues.has(g.id)) { connues.add(g.id); toutes.push(g); }   // still in this page only
       for (const [id, url] of vignettes) if (!connues.has(id)) { URL.revokeObjectURL(url); vignettes.delete(id); }
-      galerie = (toutes || []).sort(ordre);
+      galerie = toutes.sort(ordre);
     } catch (e) { /* kept as it was */ }
   }
   async function garderImages(fiches, refus = null) {  // (v0.18) refus: why the server could not keep them
     galerie = fiches.concat(galerie.filter((g) => !fiches.some((f) => f.id === g.id))).sort(ordre);
     if (refus) for (const f of fiches) f.seule = true;  // in this page only: they stay in its list
-    const n = fiches.length > 1;
-    if (refus) annonce("alerte", tr("Not kept by the server", `Pas gardée${n ? "s" : ""} par le serveur`), `${phrase(trServeur(refus))} ${
-      tr(`Download ${n ? "them" : "it"} before you close this page.`, `Télécharge-${n ? "les" : "la"} avant de fermer cette page.`)}`, 10000);
+    const n = fiches.length > 1, sinon = tr(`Download ${n ? "them" : "it"} before you close this page.`, `Télécharge-${n ? "les" : "la"} avant de fermer cette page.`);
+    if (refus) annonce("alerte", tr("Not kept by the server", `Pas gardée${n ? "s" : ""} par le serveur`), `${phrase(trServeur(refus))} ${sinon}`, 10000);
     if (distant || attenteG) return;                 // (v0.9) the server kept them as the job finished
     if (!base) return;
     try {
-      await avecDelai(requete("readwrite", (s) => { for (const f of fiches) s.put(f); }), 20000, "the browser's storage");
+      await avecDelai(requete("readwrite", (s) => { for (const f of fiches) { delete f.seule; s.put(f); } }), 20000, "the browser's storage");
     } catch (e) {
-      annonce("alerte", tr("Not kept in this browser", fiches.length > 1 ? "Pas gardées dans ce navigateur" : "Pas gardée dans ce navigateur"), e && e.name === "QuotaExceededError"
+      fiches.forEach((f) => { f.seule = true; }); dessinerGalerie();   // its note says where they are kept
+      annonce("alerte", tr("Not kept in this browser", n ? "Pas gardées dans ce navigateur" : "Pas gardée dans ce navigateur"), `${e && e.name === "QuotaExceededError"
         ? tr(`The browser's storage is full: delete some ${galerie.some((g) => g.video) ? "images or videos" : "images"} from the gallery.`, `Le stockage du navigateur est plein\u00a0: supprime des ${galerie.some((g) => g.video) ? "images ou des vidéos" : "images"} de la galerie.`)
-        : tr(`The gallery could not be written (${e && e.name || e}).`, `Impossible d'enregistrer la galerie (${e && e.name || e}).`), 10000);
+        : tr(`The gallery could not be written (${e && e.name || e}).`, `Impossible d'enregistrer la galerie (${e && e.name || e}).`)} ${sinon}`, 10000);
     }
   }
   async function supprimer(id) {
@@ -796,11 +794,13 @@ const Imagier = (() => {
   function dessinerGalerie() {
     const boite = $("im-galerie");
     const n = galerie.length;
-    const nv = galerie.filter((g) => g.video).length, ni = n - nv;
+    const nv = galerie.filter((g) => g.video).length, ni = n - nv, nr = galerie.filter((g) => g.seule).length;
     // where they are kept, once: an empty gallery's own sentence says it (never twice, never "kept" where it is not); short
     // enough for one line at phone width ("…for this page" made the Images view scroll sideways at 390 px, in French)
     const ou = !n && !attenteG ? "" : distant || attenteG ? tr("kept by the server, for every device", n === 1 ? "gardée par le serveur, pour tous les appareils" : "gardées par le serveur, pour tous les appareils")
-      : stockage === "absent" ? tr("not kept: this browser blocks storage", `${n === 1 ? "pas gardée" : "pas gardées"}\u00a0: ce navigateur bloque le stockage`) : tr("kept in this browser", n === 1 ? "gardée dans ce navigateur" : "gardées dans ce navigateur");
+      : stockage === "absent" ? tr("not kept: this browser blocks storage", `${n === 1 ? "pas gardée" : "pas gardées"}\u00a0: ce navigateur bloque le stockage`)
+      : nr === n ? tr("not kept in this browser", n === 1 ? "pas gardée dans ce navigateur" : "pas gardées dans ce navigateur")
+      : nr ? tr(`kept in this browser, except ${nf(nr)}`, `gardées dans ce navigateur, sauf ${nf(nr)}`) : tr("kept in this browser", n === 1 ? "gardée dans ce navigateur" : "gardées dans ce navigateur");
     $("im-galerie-note").innerHTML = morceaux([ni ? tr(`${nf(ni)} ${ni > 1 ? "images" : "image"}`, `${nf(ni)}\u00a0${ni > 1 ? "images" : "image"}`) : "", nv ? tr(`${nf(nv)} ${nv > 1 ? "videos" : "video"}`, `${nf(nv)}\u00a0${nv > 1 ? "vidéos" : "vidéo"}`) : "", ou]);
     if (attenteG) {                                  // (v0.9) the server's gallery has not come yet: never this browser's in its place
       boite.innerHTML = `<p class="im-galerie__vide doux">${tr("Reading the gallery…", "Lecture de la galerie…")}</p>`;

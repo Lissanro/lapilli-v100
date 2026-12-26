@@ -45,6 +45,7 @@ let ctx = null;
 for (const others = []; !ctx && others.length < 40;) {                      // the page's other scripts' globals, as stubs
   const c = vm.createContext({...base(live = {}), ...Object.fromEntries(others.map((m) => [m, stub()]))});
   c.window = c;
+/*BEFORE*/
   try { vm.runInContext(src, c); ctx = c; }
   catch (e) { const m = /^(\w+) is not defined/.exec(e.message); if (!m) throw e; others.push(m[1]); }
 }
@@ -69,13 +70,14 @@ const json = (o) => ({ok: true, status: 200, json: async () => JSON.parse(JSON.s
 """
 
 
-def play(gestures: str, stock: dict | None = None, scripts: tuple = ()) -> dict:
+def play(gestures: str, stock: dict | None = None, scripts: tuple = (), before: str = "") -> dict:
     """What `gestures` returns, the body of an async function, with `broken`: the errors nobody caught. It has run(js) in the page,
     elements[id], send(text), asked (each request: url, body, ok(answer)), requests(/url/), chats(), answer(text), json(o), wait(ms),
     listeners[event] (the window's), ctx (its globals).
-    `stock`: what this browser keeps, by the page's own keys. `scripts`: the page's other scripts the test needs, the rest are stubs."""
+    `stock`: what this browser keeps, by the page's own keys. `scripts`: the page's other scripts the test needs, the rest are stubs.
+    `before`: what the browser has that the harness has not, put in `c`, the page's globals, before its scripts run."""
     kept = {f"lapilli.{k}": json.dumps(v) for k, v in (stock or {}).items()}
-    r = subprocess.run([NODE, "-e", HARNESS.replace("/*GESTURES*/", gestures), "--", str(WEB), json.dumps(kept), json.dumps(scripts)],
+    r = subprocess.run([NODE, "-e", HARNESS.replace("/*BEFORE*/", before).replace("/*GESTURES*/", gestures), "--", str(WEB), json.dumps(kept), json.dumps(scripts)],
                        capture_output=True, text=True, timeout=60)
     if r.returncode:
         raise AssertionError(r.stderr[-3000:])
