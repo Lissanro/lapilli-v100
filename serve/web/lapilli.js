@@ -1311,12 +1311,12 @@ let mesures = null, echecs = 0, cleAvertie = false, minuterieReleve = null, rele
 let revCatalogue = null;         // (v0.9) the catalog's number in /metrics (models_rev) when About last read it
 async function relever() {
   if (releveEnVol) { releverEncore = true; return; }         // one poll at a time: this one runs again right after
-  releveEnVol = true;
+  releveEnVol = true; clearTimeout(minuterieReleve);
   const numero = ++releveNumero;                              // (v0.7) numbered from its start: see Models
-  clearTimeout(minuterieReleve);
   try {
     // the expert map's arrays only for the Experts tab (24,576 experts make hundreds of KB): a summary otherwise
-    const r = await fetch(Api.vers(vue === "experts" ? "metrics?experts=full" : "metrics"), {cache: "no-store", headers: entetes()});
+    const r = await fetch(Api.vers(vue === "experts" ? "metrics?experts=full" : "metrics"), {cache: "no-store", headers: entetes(),
+      signal: AbortSignal.timeout && AbortSignal.timeout(10000)});    // (v0.18) a frozen machine, a link that dropped: no answer for ever, and "Ready" stayed
     if (r.status === 401) {
       poserPastille("horsligne", tr("API key required", "Clé d'API requise"));
       $("gpus-haut").hidden = true;                  // (v0.16) no reading: no card figure

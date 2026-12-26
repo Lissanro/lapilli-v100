@@ -23,6 +23,18 @@ GESTURES = r"""
 IMAGE = {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}
 GONE = {"type": "text", "text": '[image "old.png": no longer kept by this browser]'}
 
+FROZEN = r"""
+  const waits = [], pill = [];
+  document.hidden = false;
+  ctx.poserPastille = (state, text) => pill.push(text);
+  ctx.setTimeout = (f, ms) => setTimeout(f, ms > 1000 ? 1e6 : 1);
+  ctx.AbortSignal = {timeout: (ms) => { waits.push(ms); return AbortSignal.timeout(5); }};                  // the page's seconds, gone at once
+  ctx.fetch = (url, o = {}) => new Promise((ok, ko) => { if (o.signal) o.signal.addEventListener("abort", () => ko(o.signal.reason)); });
+  requests(/metrics/).at(-1).ok({ok: false, status: 500, json: async () => ({})});    // the last answer; the next readings get none
+  await wait(300);
+  return {pill, waits: [...new Set(waits)]};
+"""
+
 
 @unittest.skipUnless(NODE, "node is not installed")
 class AnImageInTheConversation(unittest.TestCase):
@@ -42,6 +54,15 @@ class AnImageInTheConversation(unittest.TestCase):
 
     def test_the_model_before_does_not_speak_for_the_one_just_chosen(self):
         self.assertEqual(self.content(False, "another")[1], IMAGE)          # /health has not been read again yet: the server says
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class AServerThatAnswersNoMore(unittest.TestCase):
+    def test_the_pill_does_not_keep_its_last_word(self):
+        """A frozen machine, a Wi-Fi link that dropped: the connection stays open and nothing comes, for minutes or for good. One reading
+        waits for the one before, so the pill went on saying "Ready"."""
+        got = play(FROZEN)
+        self.assertEqual((got["broken"], got["pill"], got["waits"]), ([], ["Server unreachable"], [10000]))
 
 
 if __name__ == "__main__":
