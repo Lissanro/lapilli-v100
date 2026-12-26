@@ -1,4 +1,5 @@
 // src/models/qwen4exp/serve/tiers.cpp - tiers operations for the persistent engine.
+#include "basalt/core/diag.hpp"
 #include "basalt/kernels/volta_card.hpp"
 #include "basalt/models/qwen4exp/serve/record_event.hpp"
 #include "basalt/models/qwen4exp/serve/usage_counts.hpp"
@@ -196,7 +197,20 @@ void Engine::apply_pending(bool wait, bool exchanges) {
 
 SwapRankInput Engine::rank_input() {
     const std::span<const int32_t> peers = peer.valid() ? std::span<const int32_t>(peer.residency()) : std::span<const int32_t>{};
-    return {g.n_layers, g.n_expert, drive.d.usage, host_res, prof_rank, peers, loan_return_.reserved()};
+    std::span<const uint8_t> held = loan_return_.reserved();
+    // (Lapilli) An expert on its way to a peer is in no card's table until it has landed, so a round takes it for the CPU's. Swapped
+    // in here too, it then sits on both cards, and without its RAM copy, which it gives up on the peer.
+    static const bool skip = basalt::core::exp_flag("skip_incoming", 0) != 0;
+    if (skip && peer.valid()) {
+        incoming_.assign(host_res.size(), 0);
+        std::copy(held.begin(), held.end(), incoming_.begin());
+        for (const size_t i : peer.incoming()) incoming_[i] = 1;
+        for (const auto& x : xpeers)
+            if (x->valid())
+                for (const size_t i : x->incoming()) incoming_[i] = 1;
+        held = incoming_;
+    }
+    return {g.n_layers, g.n_expert, drive.d.usage, host_res, prof_rank, peers, held};
 }
 
 bool Engine::rank_swaps(const SwapRankInput& input, bool across, size_t base, size_t cap, size_t saturation,

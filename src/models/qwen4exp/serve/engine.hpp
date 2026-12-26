@@ -335,6 +335,7 @@ private:
     std::vector<int32_t> prof_rank{};
     SwapRanker swap_ranker_;
     std::vector<Swap> ranked_swaps_;
+    std::vector<uint8_t> incoming_;   // (Lapilli) by expert: what a round leaves alone (rank_input)
     // the next round's ranking, made while the lone slot's drafts run, with what it read and its arguments
     SwapRankSnapshot ahead_in_;
     std::vector<Swap> ahead_swaps_;
