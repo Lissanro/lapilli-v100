@@ -92,6 +92,25 @@ uint64_t expert_slot(const std::vector<ExpertLayer>& layers) {
     return slot;
 }
 
+// (Lapilli, V100) see sizing.hpp: the buffers as ImageEncoder's carve() lays them for the largest picture
+uint64_t encoder_bytes(const Geometry& g) {
+    const int side = (g.v_image - 1) / 28 + 1;   // cells of 2 x 2 patches
+    const uint64_t n = (uint64_t) side * side * 4, W = (uint64_t) g.v_width, patch = 3ull * g.v_patch * g.v_patch;
+    Geometry part = g;
+    part.v_layers = 1;
+    const uint64_t with_one = ImageEncoder::staged_bytes(part);
+    part.v_layers = 0;
+    const uint64_t outside = ImageEncoder::staged_bytes(part), layer = with_one - outside;
+    const uint64_t work = std::max({n * 3 * W * 4, (uint64_t) g.v_heads * std::min<uint64_t>(n, 256) * n * 6, n * patch * 4 * 2,
+                                    n * ((uint64_t) g.n_embd + 1024) * 4});
+    return n * W * (4 + 4 * 2) + (work + 255) / 256 * 256 + outside + 2 * layer + 32 * kMiB;   // (the last: cuBLAS's workspace)
+}
+
+uint64_t chunk_idle(const Geometry& g, int64_t context, bool images) {
+    const uint64_t chunk = PromptPath::reserve_bytes(g, context);
+    return chunk - std::min(chunk, images ? encoder_bytes(g) + kModuleRoom : 0);
+}
+
 core::ExpertTier::Reserve tier_reserve(const Geometry& g, const Sizing& sizing, int64_t context, uint64_t slot) {
     return tier_reserve(g, sizing, context, slot, basalt::volta::card());
 }
@@ -101,10 +120,9 @@ core::ExpertTier::Reserve tier_reserve(const Geometry& g, const Sizing& sizing, 
     res.copies = sizing.need - sizing.lendable;
     // Prompt buffers for at least an 8K-row chunk and staging for a layer's two-ahead copies of off-card experts.
     res.homes = sizing.need + PromptPath::reserve_bytes(g, context);
-    // (Lapilli) a V100 stages none, and reads a prompt in windows, without those buffers, when an expert is on no card. A picture is encoded
-    // in their room, and homes lend none: it stays with --vision
+    // (Lapilli) a V100 stages none, and reads a prompt in windows, without those buffers, when an expert is on no card
     res.per_off = v100 ? 0 : 2 * slot;
-    res.whole = v100 && !sizing.images ? PromptPath::reserve_bytes(g, context) : 0;
+    res.whole = v100 ? chunk_idle(g, context, sizing.images) : 0;
     // attach() still needs the full sum for plan_ext(). On reclaim the session is already
     // backed, so a copies-only tier needs just the module allowance above its free floor.
     res.beside_homes = res.homes - kModuleRoom;
@@ -549,6 +567,7 @@ model::Result Mistral5Model::plan(const model::LoadRequest& req, core::LoadPlan&
     if (req.vision) {
         if (!g.vision) return fail("--vision: the pack has no image encoder");
         if (!vis_.stage(pack_, fd_, err)) return fail("vision: " + err);
+        if (basalt::volta::card() && vis_.region_bytes() != encoder_bytes(g)) return fail("vision: the encoder's buffers differ from their plan");
         basalt::log::info("basalt mistral5", "image encoder: %.2f GiB staged in page-locked RAM, a picture takes %.2f GiB of the card "
                           "while it is read", (double) vis_.weights_bytes() / (double) kGiB, (double) vis_.region_bytes() / (double) kGiB);
     }
@@ -760,8 +779,9 @@ model::Result Mistral5Model::attach(const model::LoadRequest& req, std::vector<s
             max_off = std::max(max_off, off);
         }
         prompt_reserve_bytes_ = PromptPath::reserve_bytes(pack_.geo, ctx_) + 2ull * (uint64_t) max_off * stage_slot_;
-        if (basalt::volta::card() && !req.vision)   // (Lapilli) nor keeps buffers for prompts it reads in windows
-            prompt_reserve_bytes_ -= core::policy::idle_beside_homes(prompt_reserve_bytes_, tier_->main_card_homes(), tier_->peer_homes(), pack_.geo.n_expert);
+        if (basalt::volta::card())   // (Lapilli) nor keeps buffers for prompts it reads in windows
+            prompt_reserve_bytes_ -= core::policy::idle_beside_homes(chunk_idle(pack_.geo, ctx_, req.vision), tier_->main_card_homes(),
+                                                                     tier_->peer_homes(), pack_.geo.n_expert);
         basalt::log::info("basalt mistral5", "prompt reserve: %.0f MiB free above the VRAM reserve (%d expert%s a layer staged)",
                           (double) prompt_reserve_bytes_ / 1048576.0, max_off, max_off == 1 ? "" : "s");
     }

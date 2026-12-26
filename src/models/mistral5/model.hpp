@@ -337,7 +337,7 @@ uint64_t scratch_bytes(const Geometry& g, int rows, int verify_rows, int64_t con
 struct Sizing {
     int slots = 1, batch_rows = 0, verify_rows = kRows;
     uint64_t cells = 0, pool = 0, need = 0, lendable = 0;
-    bool images = false;   ///< (Lapilli, V100) --vision: the encoder takes its buffers from the room of a prompt's
+    bool images = false;   ///< (Lapilli, V100) --vision: the main card keeps the room of a picture (sizing.hpp, chunk_idle)
 };
 Sizing size_start(const Geometry& g, KvFmt kv, bool mtp, int drafts, int64_t context, const model::LoadRequest& req);
 /// The bytes of the largest expert slot (256-byte aligned) of the layers the tier holds.

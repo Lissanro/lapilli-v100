@@ -8,7 +8,7 @@
 //
 // On V100s no expert is copied in for a prompt chunk: nothing is left free for the staging of those off the main card, and with two of them
 // the second one computes the rows of its own, through buffers that come before its slots (share_prompt). The main card's buffers of a chunk
-// are kept only while the cards hold every expert, or when pictures are encoded in their room.
+// are kept only while the cards hold every expert. With --vision the room of a picture always is: its encode finds it free or is refused.
 //
 // The bytes are the published pack's (its geometry below), worked out by hand from the caches' rows and the state's arrays. The
 // shared scratch follows the card's multiprocessors: read from the model (batch_bytes), not written here.
@@ -55,6 +55,7 @@ bool release(Geometry& g) {
     g.gdp.heads = 24, g.gdp.n = 3, g.gdp.conv = 4;
     g.n_expert = 512, g.n_used = 10, g.n_ff_exp = 4096, g.n_latent = 768;
     g.mtp_layers = 1, g.mtp_depth = 3;
+    g.vision = true, g.v_layers = 30, g.v_width = 2048, g.v_ff = 6144, g.v_heads = 16, g.v_patch = 14, g.v_image = 1540, g.v_merge = 2;
     return g.n_moe == 28 && g.sdsa_layers() == 8 && g.gdp_layers() == 32;
 }
 
@@ -154,11 +155,33 @@ int main() {
         const core::ExpertTier::Reserve one = tier_reserve(g, asked, 32768, 3342336), two = tier_reserve(g, asked, 32768, 3342336, basalt::volta::card());
         same("staging", one.per_off, two.per_off);
         same("a chunk's buffers", one.whole, two.whole);
-        // --vision: an encode takes its buffers there, and homes lend none
-        req.vision = true;
-        const core::ExpertTier::Reserve seen = tier_reserve(g, size_start(g, KvFmt::Fp8, false, 0, 32768, req, false), 32768, 3342336, true);
-        same("a chunk's buffers with --vision", seen.whole, 0);
-        check(seen.homes - seen.copies >= 1024 * kMiB, "the encoder's room", seen.homes - seen.copies, 1024 * kMiB);
+    }
+    // --vision on a V100: with an expert in RAM the homes take a chunk's buffers, all but the room of a picture
+    {
+        // 55 x 55 cells of 2 x 2 patches, 2,048 wide: the rows in fp32, four sets of them in fp16, a work buffer of three sets in fp32; then the
+        // weights outside the layers, two layers' and cuBLAS's workspace: 873.8 MiB
+        constexpr uint64_t kSet = 55 * 55 * 4 * 2048, kOutside = 69844992, kLayer = 109068288;
+        constexpr uint64_t kEncode = kSet * (4 + 4 * 2 + 3 * 4) + kOutside + 2 * kLayer + 32 * kMiB;
+        g_case = "--vision";
+        same("the encoder's weights", ImageEncoder::staged_bytes(g), kOutside + 30 * kLayer);
+        same("the encoder's buffers", encoder_bytes(g), kEncode);
+        for (const Row& r : kRowsWant)
+            for (const int slots : {1, 4}) {
+                g_case = "--vision, " + std::to_string(r.context) + " tokens, " + std::to_string(slots) + (slots > 1 ? " slots" : " slot");
+                model::LoadRequest req;
+                req.sessions = slots;
+                req.gpus.mode = program::GpuMode::Peer;
+                const Sizing blind = size_start(g, KvFmt::Fp8, r.mtp, r.mtp ? kMaxDrafts : 0, r.context, req, false);
+                req.vision = true;
+                const Sizing z = size_start(g, KvFmt::Fp8, r.mtp, r.mtp ? kMaxDrafts : 0, r.context, req, false);
+                const core::ExpertTier::Reserve k = tier_reserve(g, z, r.context, 3342336, true);
+                const core::ExpertTier::Reserve n = tier_reserve(g, blind, r.context, 3342336, true);
+                same("need", z.need, blind.need);
+                same("free while every expert is on a card", k.homes, n.homes);
+                same("free beside homes, an expert in RAM", k.homes - k.whole, z.need + kEncode + kModules);
+                same("the same without --vision", n.homes - n.whole, z.need);
+                same("on another card", tier_reserve(g, z, r.context, 3342336, false).whole, 0);
+            }
     }
     // the second card's share of a prompt chunk: two V100s in gpu-mode peer
     {

@@ -1,6 +1,7 @@
 // src/models/mistral5/sizing.hpp - (Lapilli, V100) size_start (model.hpp) told whether the main card has the driver's virtual memory
 // management, so that a CPU test reads both answers on any machine. The start and its dry run ask the card (core::vmm::supported).
-// tier_reserve and share_prompt likewise: told whether the cards are V100s, or asking them.
+// tier_reserve and share_prompt likewise: told whether the cards are V100s, or asking them. chunk_idle: what the start and its dry run keep there
+// for a picture.
 #pragma once
 
 #include "models/mistral5/model.hpp"
@@ -15,8 +16,17 @@ Sizing size_start(const Geometry& g, KvFmt kv, bool mtp, int drafts, int64_t con
 
 /// tier_reserve (model.hpp) told whether the main card is a V100: no expert is copied in for a prompt chunk there, each card computes the
 /// ones it holds, so nothing is left free for the staging of those off the card (`per_off` 0). With an expert in RAM its prompts are read in
-/// decode windows (PromptV70::ready): the chunk's buffers are kept only while the cards hold them all (`whole`), or with --vision.
+/// decode windows (PromptV70::ready): the chunk's buffers are kept only while the cards hold them all (`whole`: chunk_idle).
 core::ExpertTier::Reserve tier_reserve(const Geometry& g, const Sizing& sizing, int64_t context, uint64_t slot, bool v100);
+
+/// Of the buffers kept for a prompt chunk, what a V100's homes take when an expert is on no card: all of them, or with --vision all but the
+/// room of a picture: its encode is refused without encoder_bytes free above the VRAM reserve (Session::encode_image), and homes lend none.
+/// That room holds the kernel modules' a second time: on newer cards a start takes some 80 MiB past the first (memory_plan.cpp, kRuntimeBytes),
+/// and what cuBLAS loads for one picture stays on the card for the next.
+uint64_t chunk_idle(const Geometry& g, int64_t context, bool images);
+/// The device bytes an encode of the largest picture takes: ImageEncoder::region_bytes for the dry run, which stages no encoder. The start
+/// checks that they agree.
+uint64_t encoder_bytes(const Geometry& g);
 
 /// On two V100s in gpu-mode peer, each card computes the rows of a prompt chunk that choose its own experts: fills `s` with what the
 /// tier opens the second card's share by (its `share_` fields, and the experts' shape: core::ExpertTier::share_dims). On any other
