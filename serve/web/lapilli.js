@@ -66,6 +66,8 @@ async function copier(texte, bouton) {
   if (u) { u.setAttribute("href", `${ICONES}#i-coche`); setTimeout(() => u.setAttribute("href", `${ICONES}#i-copier`), 1500); }
   annonce("succes", tr("Copied to the clipboard", "Copié dans le presse-papiers"), "", 1800);
 }
+// words that did not change are not written again: it would let go of a selection, and Safari would take the window's scroll back
+const dire = (el, texte) => { if (el.textContent !== texte) el.textContent = texte; };
 
 // ------------------------------------------------------------------ times and days (a time alone does not say which day)
 const debutJour = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -384,10 +386,9 @@ function dessinerLora(L, occupe) {
   const ligne = $("m-lora-ligne"), d = $("m-lora");
   if (!L) { ligne.hidden = d.hidden = true; return; }
   if (L.available !== true) {                           // a model that takes none, or not known yet: one line, no fields
-    d.hidden = true;
-    ligne.hidden = false;
-    ligne.textContent = L.available === false ? tr(`LoRA adapters: ${sansPoint(pourquoiPasLora(L.why_not))}.`, `Adaptateurs LoRA\u00a0: ${sansPoint(pourquoiPasLora(L.why_not))}.`)
-      : tr("LoRA adapters: known once the model has loaded.", "Adaptateurs LoRA\u00a0: connus une fois le modèle chargé.");
+    d.hidden = true; ligne.hidden = false;
+    dire(ligne, L.available === false ? tr(`LoRA adapters: ${sansPoint(pourquoiPasLora(L.why_not))}.`, `Adaptateurs LoRA\u00a0: ${sansPoint(pourquoiPasLora(L.why_not))}.`)
+      : tr("LoRA adapters: known once the model has loaded.", "Adaptateurs LoRA\u00a0: connus une fois le modèle chargé."));
     return;
   }
   ligne.hidden = true;
@@ -403,10 +404,10 @@ function dessinerLora(L, occupe) {
   const dossier = $("m-lora-dossier");
   dossier.hidden = fixe;
   const chemin = `<span class="lora__chemin">${esc(L.folder || "")}</span>`;
-  dossier.innerHTML = offerts.length
+  ecrireBlocs(dossier, offerts.length
     ? tr(`From the folder ${chemin}: a GGUF file, or a PEFT folder.`, `Depuis le dossier ${chemin}\u00a0: un fichier GGUF, ou un dossier PEFT.`)
     : tr(`No adapter in ${chemin} yet: put a GGUF file or a PEFT folder there, then close About and open it again.`,
-         `Aucun adaptateur dans ${chemin} pour l'instant\u00a0: mets-y un fichier GGUF ou un dossier PEFT, puis ferme «\u00a0À propos\u00a0» et rouvre-le.`);
+         `Aucun adaptateur dans ${chemin} pour l'instant\u00a0: mets-y un fichier GGUF ou un dossier PEFT, puis ferme «\u00a0À propos\u00a0» et rouvre-le.`));
   const verrou = $("m-lora-verrou");
   verrou.hidden = !fixe;
   if (fixe) {
@@ -441,15 +442,14 @@ function dessinerLora(L, occupe) {
     const nom = r.querySelector(".lora__nom"), ech = r.querySelector(".lora__echelle"), sel = r.querySelector(".lora__fichier");
     if (document.activeElement !== nom) nom.value = a.name;
     if (document.activeElement !== ech) ech.value = a.scale == null || a.scale === "" ? "" : String(a.scale);
-    sel.value = a.file;
-    sel.title = a.file;
+    sel.value = sel.title = a.file;
     const infos = infosAdaptateur(a, L, m), ri = r.querySelector(".lora__infos");
-    ri.innerHTML = morceaux(infos);
+    ecrireBlocs(ri, morceaux(infos));
     ri.hidden = !infos.length;
     const l = laisses.find((x) => x.name === a.name), p = r.querySelector(".lora__laisse"), pris = doubles.includes(a.name);
     p.hidden = !l && !pris;
-    p.textContent = pris ? tr(`Two adapters are named ${a.name}: give each its own.`, `Deux adaptateurs s'appellent ${a.name}\u00a0: donne à chacun le sien.`)
-      : l ? tr(`Left out at the last start: ${sansPoint(l.why)}.`, `Laissé de côté au dernier départ\u00a0: ${sansPoint(trServeur(sansPoint(l.why)))}.`) : "";
+    dire(p, pris ? tr(`Two adapters are named ${a.name}: give each its own.`, `Deux adaptateurs s'appellent ${a.name}\u00a0: donne à chacun le sien.`)
+      : l ? tr(`Left out at the last start: ${sansPoint(l.why)}.`, `Laissé de côté au dernier départ\u00a0: ${sansPoint(trServeur(sansPoint(l.why)))}.`) : "");
   });
   $("m-lora-plus-ligne").hidden = fixe;
   $("m-lora-plus").disabled = gele || b.adapters.length >= 8 || !offerts.length;
@@ -462,8 +462,8 @@ function dessinerLora(L, occupe) {
     bt.tabIndex = coche ? 0 : -1;
     bt.disabled = gele;
   }
-  $("m-lora-choix-note").textContent = b.model_alone
-    ? tr("“The model alone” loads them all the same: other model names and a request's lora field apply them.", "«\u00a0Le modèle seul\u00a0» les charge quand même\u00a0: les autres noms du modèle et le champ lora d'une requête les appliquent.") : "";
+  dire($("m-lora-choix-note"), b.model_alone
+    ? tr("“The model alone” loads them all the same: other model names and a request's lora field apply them.", "«\u00a0Le modèle seul\u00a0» les charge quand même\u00a0: les autres noms du modèle et le champ lora d'une requête les appliquent.") : "");
   const bi = $("m-lora-images");
   bi.setAttribute("aria-checked", String(!!b.without_image_part));
   bi.disabled = gele;
@@ -491,7 +491,7 @@ function dessinerLora(L, occupe) {
     if (document.activeElement !== alias) alias.value = n.name;
     const l = laisses.find((x) => x.name === n.name), pl = r.querySelector(".lora__laisse");
     pl.hidden = !l;
-    pl.textContent = l ? tr(`Left out at the last start: ${sansPoint(l.why)}.`, `Laissé de côté au dernier départ\u00a0: ${sansPoint(trServeur(sansPoint(l.why)))}.`) : "";
+    dire(pl, l ? tr(`Left out at the last start: ${sansPoint(l.why)}.`, `Laissé de côté au dernier départ\u00a0: ${sansPoint(trServeur(sansPoint(l.why)))}.`) : "");
     [...r.querySelectorAll(".lora__paire")].forEach((pr) => {
       const x = n.mix[+pr.dataset.j];
       pr.querySelector(".lora__paire-adaptateur").value = x.adapter;
@@ -513,7 +513,7 @@ function dessinerLora(L, occupe) {
   if (ads.length && mo) morceauxS.push(trN(mo, `${nf(mo)}\u00a0MB of VRAM set aside for adapters`, `${nf(mo)}\u00a0MB of VRAM set aside for adapters`,
                                          `${nf(mo)}\u00a0Mo de VRAM réservé aux adaptateurs`, `${nf(mo)}\u00a0Mo de VRAM réservés aux adaptateurs`));
   sert.hidden = !(ads.length && m.loaded);
-  if (!sert.hidden) sert.innerHTML = morceauxS.filter(Boolean).map((x) => `<span class="morceau morceau--long">${esc(x)}</span>`).join("");
+  if (!sert.hidden) ecrireBlocs(sert, morceauxS.filter(Boolean).map((x) => `<span class="morceau morceau--long">${esc(x)}</span>`).join(""));
 }
 // the edits: each one a new block in choixMoteur.lora (the state line says "Not applied yet."); the rows are read back by their number
 function loraEdite(fn) {
@@ -658,9 +658,9 @@ function dessinerReglagesMoteur() {
   sel.value = String(voulu.context || "");
   const parLigne = c.source === "command line";
   sel.disabled = parLigne || occupeM;
-  $("o-m-contexte").textContent = c.serving && c.serving !== c.value ? tr(`serving ${nf(c.serving)}`, `en service\u00a0: ${nf(c.serving)}`) : "";
+  dire($("o-m-contexte"), c.serving && c.serving !== c.value ? tr(`serving ${nf(c.serving)}`, `en service\u00a0: ${nf(c.serving)}`) : "");
   if (c.source === "command line") phraseDrapeaux($("m-contexte-note"), tr("Set on the server's command line (", "Ce réglage vient de la ligne de commande du serveur ("), "--max-context", tr("): change it there.", ")\u00a0: change-le là-bas."));
-  else $("m-contexte-note").textContent = tr(`${c.model_max ? `The model reads up to ${nf(c.model_max)}\u00a0tokens. ` : ""}A longer context sets more memory aside when the engine starts.`, `${c.model_max ? `Le modèle lit jusqu'à ${nf(c.model_max)}\u00a0jetons. ` : ""}Un contexte plus long réserve plus de mémoire au démarrage du moteur.`);
+  else dire($("m-contexte-note"), tr(`${c.model_max ? `The model reads up to ${nf(c.model_max)}\u00a0tokens. ` : ""}A longer context sets more memory aside when the engine starts.`, `${c.model_max ? `Le modèle lit jusqu'à ${nf(c.model_max)}\u00a0jetons. ` : ""}Un contexte plus long réserve plus de mémoire au démarrage du moteur.`));
   const bv = $("m-vision");
   bv.setAttribute("aria-checked", String(voulu.vision === "on"));
   bv.disabled = !v.available || v.source === "command line" || occupeM;
@@ -674,21 +674,21 @@ function dessinerReglagesMoteur() {
   }
   const hv = hvConnu;                              // the last known while the engine loads (its facts are gone meanwhile)
   const encodeur = tr(`the encoder waits in RAM${hv ? ` (${go(hv)}\u00a0GB)` : ""} and uses a card only while it reads an image.`, `l'encodeur attend en RAM${hv ? ` (${go(hv)}\u00a0Go)` : ""} et n'utilise une carte que pendant qu'il lit une image.`);
-  if (!v.available) $("m-vision-note").textContent = tr("This model file carries no image encoder.", "Ce fichier de modèle n'a pas d'encodeur d'images.");
+  if (!v.available) dire($("m-vision-note"), tr("This model file carries no image encoder.", "Ce fichier de modèle n'a pas d'encodeur d'images."));
   else if (v.source === "command line") phraseDrapeaux($("m-vision-note"), tr("Set on the server's command line (", "Ce réglage vient de la ligne de commande du serveur ("), "--vision", tr("): change it there.", ")\u00a0: change-le là-bas."));
-  else $("m-vision-note").textContent = v.value === "on" ? tr(`Images can be attached in the chat: ${encodeur}`, `Tu peux joindre des images dans la discussion\u00a0: ${encodeur}`)
-    : tr(`Images cannot be attached in the chat. Turned on, ${encodeur}`, `Tu ne peux pas joindre d'images dans la discussion. Une fois la lecture des images activée, ${encodeur}`);
+  else dire($("m-vision-note"), v.value === "on" ? tr(`Images can be attached in the chat: ${encodeur}`, `Tu peux joindre des images dans la discussion\u00a0: ${encodeur}`)
+    : tr(`Images cannot be attached in the chat. Turned on, ${encodeur}`, `Tu ne peux pas joindre d'images dans la discussion. Une fois la lecture des images activée, ${encodeur}`));
   // (v0.13) the drafts: rule "C", the same answers with or without them; off writes one token at a time
   const bb = $("m-brouillon");
   const brouillonLibre = !!b.available && b.source !== "command line";
   bb.setAttribute("aria-checked", String(!!b.available && voulu.drafts === "on"));
   bb.disabled = !brouillonLibre || occupeM;
-  if (!b.available) $("m-brouillon-note").textContent = tr("This model writes one token at a time (no drafter).", "Ce modèle écrit un jeton à la fois (pas de brouillon).");
+  if (!b.available) dire($("m-brouillon-note"), tr("This model writes one token at a time (no drafter).", "Ce modèle écrit un jeton à la fois (pas de brouillon)."));
   else if (b.source === "command line") phraseDrapeaux($("m-brouillon-note"), tr("Set on the server's command line or in its config file (", "Ce réglage vient de la ligne de commande ou du fichier de config du serveur ("), "--spec", tr("): change it there.", ")\u00a0: change-le là-bas."));
-  else $("m-brouillon-note").textContent = b.value === "on"
+  else dire($("m-brouillon-note"), b.value === "on"
     ? tr(`The model drafts several tokens at a time${b.window ? ` (up to ${nf(b.window)})` : ""} and keeps the ones it would have written: the answers are the same as without, only faster.`,
          `Le modèle prépare plusieurs jetons à la fois${b.window ? ` (jusqu'à ${nf(b.window)})` : ""} et garde ceux qu'il aurait écrits\u00a0: les réponses sont les mêmes que sans, seulement plus rapides.`)
-    : tr("The model writes one token at a time: the same answers, written more slowly.", "Le modèle écrit un jeton à la fois\u00a0: les mêmes réponses, écrites plus lentement.");
+    : tr("The model writes one token at a time: the same answers, written more slowly.", "Le modèle écrit un jeton à la fois\u00a0: les mêmes réponses, écrites plus lentement."));
   let autre = false;                                   // (v0.14) a choice among those only some models have
   for (const [k, q] of Object.entries(CHOIX_MOTEUR)) {
     const o = m[k];
@@ -715,7 +715,7 @@ function dessinerReglagesMoteur() {
       bt.disabled = fixe || occupeM || (voulu[k] === o.choices[0] && !!q.peut && !q.peut(o));
     }
     if (fixe) phraseDrapeaux($(q.note), tr("Set on the server's command line or in its config file (", "Ce réglage vient de la ligne de commande ou du fichier de config du serveur ("), q.drapeau, tr("): change it there.", ")\u00a0: change-le là-bas."));
-    else $(q.note).textContent = q.dire(o);
+    else dire($(q.note), q.dire(o));
     autre = autre || (!fixe && voulu[k] !== o.value);
   }
   dessinerLora(m.lora, occupeM);                       // (v0.16) the LoRA adapters
@@ -758,21 +758,21 @@ function dessinerReglagesMoteur() {
 // (v0.16) a sentence whose hyphenated words (a model's name, a flag) go to the next line whole instead of being cut at a hyphen; a word
 // longer than the line still wraps inside itself (seen on a phone: "the name gemma-4-26b-" then "a4b is taken.")
 function motsEntiers(el, texte) {
+  if (el.textContent === String(texte || "")) return;
   el.replaceChildren(...String(texte || "").split(/( +)/).filter((m) => m !== "").map((m) => {
     if (!/\S-|-\S/.test(m)) return document.createTextNode(m);     // a hyphen inside or at the edge of a word (a flag's "--" too)
     const s = document.createElement("span");
-    s.className = "mot-entier";
-    s.textContent = m;
+    s.className = "mot-entier"; s.textContent = m;
     return s;
   }));
 }
 // a sentence whose command-line flags keep their two hyphens: they go in a monospace span (the text font joins "--")
 function phraseDrapeaux(el, ...morceaux) {
+  if (el.textContent === morceaux.join("")) return;
   el.replaceChildren(...morceaux.map((m) => {
     if (!m.startsWith("--")) return document.createTextNode(m);
     const d = document.createElement("span");
-    d.className = "drapeau";
-    d.textContent = m;
+    d.className = "drapeau"; d.textContent = m;
     return d;
   }));
 }
@@ -924,7 +924,7 @@ function dessinerDefauts() {
     if (!def.choix) champ.placeholder = d.model_file != null ? String(d.model_file) : tr("engine default", "défaut du moteur");
     champ.disabled = verrou || envoiDefauts;
     const src = el.querySelector(".defaut__source");
-    src.textContent = trT(SOURCES[d.source] || [d.source, d.source]);
+    dire(src, trT(SOURCES[d.source] || [d.source, d.source]));
     src.dataset.source = d.source;
     const retour = el.querySelector("[data-retour]");
     retour.hidden = d.source !== "page" || choixDefauts[d.key] === null;
@@ -935,14 +935,14 @@ function dessinerDefauts() {
     const note = el.querySelector(".defaut__note");
     if (verrou) phraseDrapeaux(note, tr("Set on the server's command line or in its config file (", "Ce réglage vient de la ligne de commande du serveur ou de son fichier de config ("),
       `--${def.cle.replace(/_/g, "-")}`, tr("): change it there.", ") : change-le là."));
-    else note.textContent = trT(def.note);
+    else dire(note, trT(def.note));
   }
   const change = Object.keys(choixDefauts).length > 0;
   $("d-enregistrer").disabled = !change || envoiDefauts;
   Apropos.pastille("defauts", change ? {genre: "point", titre: tr("Not saved yet.", "Pas encore enregistré.")} : null);   // (v0.16) About's column
   const texte = etatDefauts || (change ? tr("Not saved yet.", "Pas encore enregistré.") : "");
   const etat = $("d-etat-boite");
-  $("d-etat").textContent = texte;
+  dire($("d-etat"), texte);
   etat.hidden = !texte;
   if (genreDefauts && etatDefauts) etat.dataset.genre = genreDefauts; else delete etat.dataset.genre;
   $("d-etat-ic").toggleAttribute("hidden", !(genreDefauts && etatDefauts));
@@ -1193,7 +1193,7 @@ function dessinerModeles(m) {
     : geste.quoi === "use" ? tr(`Switching to ${geste.modele}…`, `Passage à ${geste.modele}…`) : tr(`Loading ${geste.modele}…${pctEn}`, `Chargement de ${geste.modele}…${pctFr}`);
   else if (resultatModeles) { texte = resultatModeles.texte; genre = resultatModeles.genre; }
   const etat = $("mo-etat-boite");
-  etat.hidden = !($("mo-etat").textContent = texte);
+  dire($("mo-etat"), texte); etat.hidden = !texte;
   if (genre) etat.dataset.genre = genre; else delete etat.dataset.genre;
   $("mo-etat-ic").toggleAttribute("hidden", !genre);     // an <svg> has no .hidden property: the attribute itself
   $("mo-etat-ic").querySelector("use").setAttribute("href", `web/lapilli-icons.svg#i-${genre === "echec" ? "erreur" : "succes"}`);
@@ -2131,9 +2131,9 @@ const Partage = (() => {
       b.setAttribute("aria-checked", String(!!etat.shared));
       b.disabled = enVol;
       if (!etat.shared) $("partage-confirmer").hidden = true;
-      $("phrase-stockage").textContent = etat.shared
+      dire($("phrase-stockage"), etat.shared
         ? tr("Conversations and images are kept by the server; settings and the key stay in this browser.", "Les conversations et les images sont gardées par le serveur\u00a0; les réglages et la clé restent dans ce navigateur.")
-        : memoire.dit(tr("Conversations, images, settings and the key stay in this browser.", "Les conversations, les images, les réglages et la clé restent dans ce navigateur."));
+        : memoire.dit(tr("Conversations, images, settings and the key stay in this browser.", "Les conversations, les images, les réglages et la clé restent dans ce navigateur.")));
       // what the server keeps, while it keeps it: its counts and their bytes, in unbreakable pieces, all from ONE reading of
       // /metrics (the switch's answer has no gallery: drawn from it, the line said "0 images" until the next reading, measured)
       const conv = (mesures && mesures.conversations) || {}, gal = (mesures && mesures.galerie) || {};
@@ -2142,11 +2142,11 @@ const Partage = (() => {
       const frais = conv.rev >= revVu && (gal.rev == null || gal.rev >= Imagier.revConnue());
       const montre = !!(actif && etat.shared && conv.shared && frais);
       $("partage-place").hidden = !montre;
-      if (montre) $("partage-place").innerHTML = morceaux([tr("On the server", "Sur le serveur"),
+      if (montre) ecrireBlocs($("partage-place"), morceaux([tr("On the server", "Sur le serveur"),
         tr(`${nf(nC)} conversation${nC === 1 ? "" : "s"}`, `${nf(nC)}\u00a0conversation${nC > 1 ? "s" : ""}`),
         tr(`${nf(nI)} image${nI === 1 ? "" : "s"}`, `${nf(nI)}\u00a0image${nI > 1 ? "s" : ""}`),
         nV ? tr(`${nf(nV)} video${nV === 1 ? "" : "s"}`, `${nf(nV)}\u00a0vidéo${nV > 1 ? "s" : ""}`) : "",
-        tr(`${taillePlace((conv.octets || 0) + (gal.octets || 0))}`, `${taillePlace((conv.octets || 0) + (gal.octets || 0), true)}`)]);
+        tr(`${taillePlace((conv.octets || 0) + (gal.octets || 0))}`, `${taillePlace((conv.octets || 0) + (gal.octets || 0), true)}`)]));
     },
     async basculer(on) {
       enVol = true; this.dessiner();

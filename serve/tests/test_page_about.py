@@ -33,6 +33,36 @@ READ = r"""
   return {addresses: first.filter((x) => x.html.includes("data-copier")).length, the_same_elements: second.every((x, i) => x === first[i])};
 """
 
+# what the page writes in an element it finds by its name: its words, its HTML, its children
+WRITTEN = r"""
+  c.written = [];
+  const find = document.getElementById, seen = {};
+  document.createTextNode = (words) => ({textContent: words});
+  document.getElementById = (id) => (seen[id] ??= new Proxy(find(id), {
+    set(el, k, value) { if (k === "textContent" || k === "innerHTML") c.written.push(id); el[k] = value; return true; },
+    get(el, k) { return k !== "replaceChildren" ? el[k] : (...x) => { c.written.push(id); el.textContent = x.map((y) => y.textContent).join(""); }; },
+  }));
+"""
+SECONDS = r"""
+  const found = document.getElementById;                                    // the page's own, that notes what is written
+  found("d-liste").children = [{dataset: {cle: "temperature"}, querySelector: found}];
+  run(`mesures = {live: {state: "idle"}, engine: {model: "m"}}; reglagesMoteur = {supported: true, state: {status: "ok"},
+    context: {value: 8192, serving: 4096, choices: [8192], source: FROM}, vision: {value: "on", available: true, source: FROM},
+    drafts: {value: "on", available: true, source: FROM}, lora: {available: false, why_not: "no"},
+    defaults: [{key: "temperature", source: FROM === "page" ? "page" : "launch", value: 0.5}]}`);
+  const read = () => { ctx.written.length = 0; run("dessinerReglagesMoteur(); dessinerApropos(mesures)"); return [...new Set(ctx.written)]; };
+  return {written_at_first: read().length > 8, then: read()};
+"""
+
+
+@unittest.skipUnless(NODE, "node runs the page")
+class ItsWords(unittest.TestCase):
+    def test_the_same_words_are_not_written_again_every_second(self):
+        """Written again all the same, they let go of a selection, and Safari took the window back up: the end of a section could not be read."""
+        for source in ("page", "command line"):
+            with self.subTest(source=source):
+                self.assertEqual(play(SECONDS.replace("FROM", json.dumps(source)), before=WRITTEN), {"written_at_first": True, "then": [], "broken": []})
+
 
 @unittest.skipUnless(NODE, "node runs the page")
 class ItsCopyButtons(unittest.TestCase):

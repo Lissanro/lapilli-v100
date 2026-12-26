@@ -292,7 +292,7 @@ const Catalogue = (() => {
     sec.hidden = !rows.length;
     if (sec.hidden) return;
     $("mo-catalogue-titre").textContent = rows.every((r) => r.state === "installed") ? tr("In the model folder", "Dans le dossier des modèles") : tr("Available to download", "À télécharger");
-    $("mo-dossier").innerHTML = `<span class="morceau morceau--long">${esc(etat.folder)}</span>` + morceaux([tr(`${go(etat.free)} GB free`, `${go(etat.free)}\u00a0Go libres`)]);
+    ecrireBlocs($("mo-dossier"), `<span class="morceau morceau--long">${esc(etat.folder)}</span>` + morceaux([tr(`${go(etat.free)} GB free`, `${go(etat.free)}\u00a0Go libres`)]));
     $("mo-dossier").title = etat.folder;
     const liste = $("mo-catalogue-liste");
     const cle = LANGUE + JSON.stringify([rows, etat.kept, etat.install_job && [etat.install_job.model, etat.install_job.state,
@@ -486,7 +486,7 @@ const Catalogue = (() => {
         offre ? tr(`${offre} to download`, `${offre} à télécharger`) : ""];
       Apropos.pastille("modeles", tete.n > 0 ? {texte: nf(tete.n), titre: tr(`${tete.n} on this server`, `${tete.n} sur ce serveur`)} : null);
     }
-    $("mo-resume").innerHTML = morceaux(pieces);
+    ecrireBlocs($("mo-resume"), morceaux(pieces));
   }
   // (v0.16) the card no longer folds: About's Models section is its own (its fold button left with the About page)
   function basculer() { $("mo-corps").hidden = false; }
