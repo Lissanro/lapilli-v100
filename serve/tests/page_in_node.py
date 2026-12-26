@@ -50,7 +50,9 @@ for (const others = []; !ctx && others.length < 40;) {                      // t
   catch (e) { const m = /^(\w+) is not defined/.exec(e.message); if (!m) throw e; others.push(m[1]); }
 }
 process.on("unhandledRejection", (e) => broken.push(String(e)));
-const run = (s) => vm.runInContext(s, ctx), wait = (ms = 40) => new Promise((r) => setTimeout(r, ms));
+const run = (s) => vm.runInContext(s, ctx);
+// in short turns: on a busy machine one long timer comes due before the page has had the turns it needs, one after the other
+const wait = async (ms = 40) => { for (; ms > 0; ms -= 4) await new Promise((r) => setTimeout(r, 4)); };
 const requests = (what) => asked.filter((d) => what.test(d.url)), chats = () => requests(/chat\/completions/);
 const send = (text) => { elements.saisie.value = text; run("envoyer()"); return wait(); };
 const stream = (...events) => {
