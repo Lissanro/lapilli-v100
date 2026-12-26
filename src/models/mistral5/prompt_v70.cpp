@@ -199,7 +199,7 @@ void PromptV70::moe(const MoeWeights& mw, const float* x, int rows, float* out, 
     if (share) ck(cudaMemcpyAsync(l.w, w.rw, (size_t) pairs * 4, cudaMemcpyDeviceToHost, st), "the experts' weights");
     ck(cudaEventRecord(l.chosen, st), "the experts' choices");
     v70::rows_f16(lat, x16, (int64_t) rows * LT, st);
-    if (share) share->send_activations(v70::kActType, lat, rows, st);
+    if (share) share->send_activations(v70::kActType, x16, rows, st);
     ck(cudaEventSynchronize(l.chosen), "the router");
 
     // each expert's rows together, their tokens rising
@@ -256,7 +256,7 @@ void PromptV70::moe(const MoeWeights& mw, const float* x, int rows, float* out, 
             x1.n = a.n;
             l.share.push_back(x1);
         }
-        if (!share->run(l.layer, lat, rows, l.share, away, st, err)) failed(err);
+        if (!share->run(l.layer, x16, rows, l.share, away, st, err)) failed(err);
     }
     v70::Group& group = l.group;
     int64_t held = 0;

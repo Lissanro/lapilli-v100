@@ -1,7 +1,8 @@
 // tests/prefill/moe_v70_peer_test.cu - (Lapilli, two V100s) a second card's share of a prompt chunk's experts on Volta's own
 // kernels (PeerShare with Layer::v70): the same bits as the main card computing the same rows, whether the share takes the chunk
 // in one run or in pieces, and whatever the launches. Flash-Next's shapes and formats; then experts without a gate, Mistral 5's, on rows
-// that cross as fp16 (Dims::f16), with the time such a layer takes. Exit 1 on a difference, 77 without two V100s.
+// that cross as fp16 (Dims::f16), with the time such a layer takes, alone and behind a long job of the main card. Exit 1 on a difference, 77
+// without two V100s.
 #include "basalt/core/on_device.hpp"
 #include "basalt/ggml/ggml.h"
 #include "basalt/kernels/elementwise.hpp"
@@ -250,8 +251,19 @@ int run_f16() {
     uint16_t* const h = room<uint16_t>((size_t) most * H);
     cudaStream_t st;
     ck(cudaStreamCreate(&st), "stream");
+    using clock = std::chrono::steady_clock;
+    const auto since = [](clock::time_point a) { return std::chrono::duration<double, std::milli>(clock::now() - a).count(); };
+    const auto middle = [](std::vector<double>& v) { return std::sort(v.begin(), v.end()), v[v.size() / 2]; };
+    const auto here = [&] { for (const v70::Group& g : groups) v70::experts(g, x16, dsrc, h, out, st); };   // the same rows, on the main card
     v70::rows_f16(dx, x16, (int64_t) CHUNK * W, st);
-    for (const v70::Group& g : groups) v70::experts(g, x16, dsrc, h, out, st);
+    std::vector<double> own;
+    for (int i = 0; i < 7; ++i) {
+        ck(cudaStreamSynchronize(st), "the main card");
+        const auto a = clock::now();
+        here();
+        ck(cudaStreamSynchronize(st), "the main card");
+        own.push_back(since(a));
+    }
     cudaMemsetAsync(acc, 0, x.size() * 4, st);
     basalt::kernels::accumulate_rows_csr(acc, out, drw, dev, doff, dat, CHUNK, W, st);
     ck(cudaStreamSynchronize(st), "the main card");
@@ -282,9 +294,9 @@ int run_f16() {
         std::string err;
         if (!share.open(0, 1, d, err)) throw std::runtime_error(err);
         size_t diff = 0, values = 0;
-        std::vector<double> ms;
+        std::vector<double> alone, behind;
         for (const int n : {CHUNK, 2500, 1000, 90, 1, CHUNK, CHUNK, CHUNK, CHUNK, CHUNK, CHUNK})
-            for (const bool ahead : {true, false}) {
+            for (const int ahead : {1, 2, 0}) {   // the rows leave ahead of the run; ahead, and the main card then has its own job; with the run
                 std::vector<PeerShare::Expert> ex((size_t) AWAY);
                 int64_t rows = 0;
                 for (int e = 0; e < AWAY; ++e) {
@@ -297,22 +309,23 @@ int run_f16() {
                 }
                 cudaMemsetAsync(dst, 0xFF, x.size() * 4, st);
                 ck(cudaStreamSynchronize(st), "before a run");
-                const auto a = std::chrono::steady_clock::now();
-                if (ahead) share.send_activations(v70::kActType, dx, n, st);
-                if (rows > 0 && (!share.run(L, dx, n, ex, dst, st, err) || !share.join(st, err))) throw std::runtime_error(err);
+                const auto a = clock::now();
+                if (ahead) share.send_activations(v70::kActType, x16, n, st);
+                if (ahead == 2) here();
+                if (rows > 0 && (!share.run(L, x16, n, ex, dst, st, err) || !share.join(st, err))) throw std::runtime_error(err);
                 ck(cudaStreamSynchronize(st), "the share");
-                if (n == CHUNK && ahead) ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count());
+                if (n == CHUNK && ahead) (ahead == 1 ? alone : behind).push_back(since(a));
                 if (rows == 0) continue;
                 ck(cudaMemcpy(got.data(), dst, got.size() * 4, cudaMemcpyDeviceToHost), "got");
                 for (size_t i = 0; i < (size_t) n * W; ++i) diff += std::memcmp(&got[i], &want[i], 4) != 0;
                 for (size_t i = (size_t) n * W; i < got.size(); ++i) diff += got[i] == got[i];   // past the chunk: what was there, a NaN
                 values += got.size();
             }
-        std::sort(ms.begin(), ms.end());
         std::printf("second card, fp16 rows, up to %d experts and %d rows a launch: %s (%zu of %zu values differ)\n", c.experts, c.launch_rows,
                     diff ? "DIFFERS" : "the main card's bits", diff, values);
-        std::printf("  a layer of %d tokens, %zu rows there, from its activations to its sums on the main card: %.2f ms\n", CHUNK, src.size(),
-                    ms[ms.size() / 2]);
+        std::printf("  a layer of %d tokens, %zu rows there, from its activations to its sums on the main card: %.2f ms alone; %.2f ms with a job of\n"
+                    "  %.2f ms queued on the main card before the run (when neither card waits for the other: the longer of the two)\n", CHUNK,
+                    src.size(), middle(alone), middle(behind), middle(own));
         std::fflush(stdout);
         fails += diff != 0;
     }

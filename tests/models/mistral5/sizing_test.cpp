@@ -188,7 +188,7 @@ int main() {
         // the hidden rows (fp16) and the experts' rows (fp32) of a launch, the activations and the sums of a chunk, then the lists
         const uint64_t peer = prefill::PeerShare::peer_bytes(d), rows = (128 + 48 + 12 + 24) * kMiB;
         check(peer >= rows && peer - rows < 4 * kMiB, "on the second card", peer, rows);
-        same("on the main card", prefill::PeerShare::main_bytes(d), 4 * kMiB);
+        same("on the main card", prefill::PeerShare::main_bytes(d), 0);
         const uint64_t host = prefill::PeerShare::host_bytes(d);
         check(host >= 36 * kMiB && host < 42 * kMiB, "pinned", host, 36 * kMiB);
         // any other tier's share stages its experts and sends its activations in q8_1

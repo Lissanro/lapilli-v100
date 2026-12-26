@@ -53,8 +53,9 @@ public:
         int pieces = 1;
         /// (Lapilli, V100) every layer runs with Layer::v70: no staging and no buffers of the MMQ products
         bool v70 = false;
-        /// (Lapilli, V100) With `v70`, the activations cross as fp16 rows (v70::rows_f16, two bytes a value: `act_bytes`), which the products
-        /// read as they came, not in q8_1.  Not with `pieces`
+        /// (Lapilli, V100) With `v70`, a run's x is rows of fp16 (v70::rows_f16) and crosses as it is (two bytes a value: `act_bytes`), not in
+        /// q8_1.  The main card then only copies: no kernel of the share waits for its multiprocessors, or takes them.  Needs `combine`; not
+        /// with `pieces`
         bool f16 = false;
     };
     /// Device bytes on each card, and pinned host bytes, `open` takes.
@@ -123,9 +124,9 @@ public:
     /// Starts staging the first groups of the next `run`, whose experts (in that order) are known before its routing:
     /// their copies go on while the main card reads the layer's attention. `run` then takes the same experts, in order.
     void prepare(const Layer& L, const std::vector<Expert>& experts);
-    /// Starts one layer: x [n_tokens][n_embd] (main card) is ready on `main_stream` (null: it is ready, and `dst` free); the
-    /// experts' rows, in order, land in the consecutive rows of `dst` (main card, n_embd floats a row). False only on a bad
-    /// argument.
+    /// Starts one layer: x [n_tokens][n_embd] (main card; fp32, or fp16 with Dims::f16) is ready on `main_stream` (null: it is ready, and
+    /// `dst` free); the experts' rows, in order, land in the consecutive rows of `dst` (main card, n_embd floats a row). False only on a bad
+    /// argument. (Lapilli) With Dims::f16, x is read until the stream `join` was given gets there; then it is the caller's again.
     /// (Lapilli) `input_ready_event` (Basalt 0.10.0, 0923c35cc) is not read: x leaves once `main_stream` has reached the
     /// run, as in v0.16 (why: PeerShare::run). send_activations sends it sooner, before the routing.
     /// (Lapilli) Basalt 0.8.0's peer-side FP32 reduction (b67efe736) is not taken: on two V100s the second card's rows go
@@ -145,7 +146,7 @@ public:
     /// 0.8.0 and 0.9.0 steps (twelve RAM experts in front; v0.16 staged in id order); `prepare` still stages up to
     /// Dims::stage_bufs groups.
     int stage_capacity() const { return 0; }
-    bool run(const Layer& L, const float* x, int n_tokens, const std::vector<Expert>& experts, float* dst, void* main_stream,
+    bool run(const Layer& L, const void* x, int n_tokens, const std::vector<Expert>& experts, float* dst, void* main_stream,
              std::string& err, Reduce* reduce = nullptr, void* input_ready_event = nullptr);
     /// `stream` (main card) waits for the rows of the last `run`. The host waits only until the second card's calls are
     /// issued (a thread of its own issues them). False when one of them failed.
@@ -155,13 +156,14 @@ public:
     /// The most tokens a `run` takes: Dims::max_tokens, or that times Dims::pieces
     int longest_run() const;
     /// `stream` (main card) waits until the last `run`'s activations have left for the host (its copies
-    /// first in the copy engine)
+    /// first in the copy engine). (Lapilli) So does a layer that sent them and then runs nothing here, before x changes.
     void wait_activations(void* stream) const;
     /// The next `run`'s activations x [n_tokens][n_embd] (main card, ready on `main_stream`), sent now, before
     /// the routing: quantized for `gu_type` into the mapped host buffer and copied to the second card as soon as they are.
     /// `run` then takes them as they are (the same bytes) when its x, n_tokens and type match. False: not sent.
-    /// (Lapilli) Of a long run (Dims::pieces), the first two pieces leave now.
-    bool send_activations(int gu_type, const float* x, int n_tokens, void* main_stream);
+    /// (Lapilli) Of a long run (Dims::pieces), the first two pieces leave now. What `main_stream` was given after this call, `run`'s products
+    /// on the second card do not wait for: only the sums' way into `dst` does, as `run` finds it.
+    bool send_activations(int gu_type, const void* x, int n_tokens, void* main_stream);
 
 private:
     struct Impl;

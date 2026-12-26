@@ -93,7 +93,7 @@ struct PeerShare::Impl {
     // the activations send_activations sent for the next run
     bool sent = false;
     int sent_tokens = 0, sent_type = -1;
-    const float* sent_x = nullptr;
+    const void* sent_x = nullptr;
     int32_t *ident = nullptr, *tok_dev = nullptr, *bounds_dev = nullptr;
     std::unique_ptr<mmq::Context> ctx;
     // pinned, portable; the activations mapped too
@@ -200,14 +200,14 @@ struct PeerShare::Impl {
     }
     // A layer's activations x [n][n_embd] in q8_1 into mapped host memory, on s_main, ev_xq behind them. (Lapilli) Rows that fit dxq
     // have the same layout there: they leave some columns at a time, each part with its event. Returns how many parts (1: whole).
-    int x_out(const float* x, int n, int type, cudaError_t& e) {
+    int x_out(const void* x, int n, int type, cudaError_t& e) {
         const auto take = [&](cudaError_t r) { if (e == cudaSuccess) e = r; };
-        if (d.f16) return f16_out(d, x, n, dxq, hxq, ev_x_part, ev_xq, s_main, e);
+        if (d.f16) return f16_out(d, x, n, hxq, ev_x_part, ev_xq, s_main, s_rows, e);
         const size_t kb = (size_t) mmq::q8_blocks(d.n_embd), col = column_bytes(n), bb = col / (size_t) n;
         const int parts = n <= kQuantRows ? link_parts(n) : 1;
         for (int64_t r0 = 0; r0 < n; r0 += kQuantRows) {
             const int64_t nr = std::min<int64_t>(kQuantRows, n - r0);
-            mmq::quantize(x + (size_t) r0 * (size_t) d.n_embd, nullptr, dxq, type, d.n_embd, d.n_embd, nr, s_main);
+            mmq::quantize((const float*) x + (size_t) r0 * (size_t) d.n_embd, nullptr, dxq, type, d.n_embd, d.n_embd, nr, s_main);
             take(cudaGetLastError());
             if (parts > 1) break;
             take(cudaMemcpy2DAsync((uint8_t*) hxq + (size_t) r0 * bb, col, dxq, (size_t) nr * bb, (size_t) nr * bb, kb,
@@ -572,7 +572,7 @@ bool PeerShare::open(int main_device, int peer_device, const Dims& d, std::strin
             for (Impl::PieceSet& q : m->piece_set)
                 for (cudaEvent_t* e : {&q.x_out, &q.sums_read})
                     ok = ok && cudaEventCreateWithFlags(e, cudaEventDisableTiming) == cudaSuccess;
-        ok = ok && cudaMalloc(&m->dxq, outgoing_bytes(d)) == cudaSuccess;
+        ok = ok && (outgoing_bytes(d) == 0 || cudaMalloc(&m->dxq, outgoing_bytes(d)) == cudaSuccess);
         layout(d, [](size_t) {}, [&](size_t b) {
             void* p = nullptr;
             if (ok && cudaHostAlloc(&p, b, cudaHostAllocPortable | cudaHostAllocMapped) == cudaSuccess)
@@ -631,7 +631,7 @@ void PeerShare::prepare(const Layer& L, const std::vector<Expert>& experts) {
     }
 }
 
-bool PeerShare::run(const Layer& L, const float* x, int n_tokens, const std::vector<Expert>& experts, float* dst,
+bool PeerShare::run(const Layer& L, const void* x, int n_tokens, const std::vector<Expert>& experts, float* dst,
                     void* main_stream, std::string& err, Reduce* reduce, void* input_ready_event) {
     if (reduce != nullptr) reduce->active = false;   // (Lapilli) see Reduce
     Impl& m = *m_;
@@ -639,7 +639,7 @@ bool PeerShare::run(const Layer& L, const float* x, int n_tokens, const std::vec
     const int prepared = m.prepared;
     m.prepared = 0;
     if (n_tokens > d.max_tokens && n_tokens <= longest_run() && prepared == 0)
-        return run_pieces(L, x, n_tokens, experts, dst, main_stream, err);
+        return run_pieces(L, (const float*) x, n_tokens, experts, dst, main_stream, err);
     if (!m.settle(false, err)) return false;
     if ((!L.stage && !L.v70 && (L.blob_bytes > L.stride || L.stride * (size_t) d.launch_experts > d.group_bytes)) ||
         n_tokens > d.max_tokens || (d.f16 && !L.v70)) {
@@ -904,7 +904,7 @@ bool PeerShare::run(const Layer& L, const float* x, int n_tokens, const std::vec
                 m.note_err(cudaStreamWaitEvent(mr, m.ev_sums_part[k], 0));
                 float* const to = dst + (size_t) a * (size_t) d.n_embd;
                 if (packed(d)) unpack_sums(d, to, (const uint8_t*) m.hacc + at, n, mr, blocks);
-                else kernels::copy_from_mapped(to, m.hacc + at / 4, (int64_t) n * d.n_embd, mr);
+                else m.note_err(sums_back(d, to, m.hacc + at / 4, n, mr));
             }
             const core::OnDevice om(m.main);
             m.note_err(cudaEventRecord(m.ev_hacc_free, mr));
@@ -924,7 +924,7 @@ bool PeerShare::run(const Layer& L, const float* x, int n_tokens, const std::vec
 }
 
 // see peer_share.hpp
-bool PeerShare::send_activations(int gu_type, const float* x, int n_tokens, void* main_stream) {
+bool PeerShare::send_activations(int gu_type, const void* x, int n_tokens, void* main_stream) {
     static const bool on = [] {
         const char* e = std::getenv("BASALT_PEER_EARLY_ACT");
         const char* c = std::getenv("BASALT_PEER_ACT_COPY");
@@ -934,6 +934,7 @@ bool PeerShare::send_activations(int gu_type, const float* x, int n_tokens, void
     Impl& m = *m_;
     const Dims& d = m.d;
     if (n_tokens <= 0 || n_tokens > longest_run()) return false;
+    if (d.f16 && m.sent) m.drain();   // no run took the last ones: once their copy to the second card is issued, these leave behind it
     if (std::string why; !m.settle(n_tokens > d.max_tokens, why)) return false;   // (Lapilli) the buffers are the other kind's until then
     if (n_tokens > d.max_tokens) {   // (Lapilli) a long run: its first two pieces, one a set
         {
@@ -949,7 +950,7 @@ bool PeerShare::send_activations(int gu_type, const float* x, int n_tokens, void
         m.post([w, x, n_tokens, gu_type] {
             const std::vector<int> cut = piece_cuts(n_tokens, w->d.max_tokens);
             for (int p = 0; p < 2 && p + 1 < (int) cut.size(); ++p)
-                w->send_piece(w->piece_set[(w->piece + (uint64_t) p) & 1], x, cut[(size_t) p], cut[(size_t) p + 1] - cut[(size_t) p], gu_type);
+                w->send_piece(w->piece_set[(w->piece + (uint64_t) p) & 1], (const float*) x, cut[(size_t) p], cut[(size_t) p + 1] - cut[(size_t) p], gu_type);
         });
         return true;
     }
@@ -962,10 +963,7 @@ bool PeerShare::send_activations(int gu_type, const float* x, int n_tokens, void
         cudaStreamWaitEvent(m.s_main, m.ev_xin, 0);   // the second card has copied the last layer's
         parts = m.x_out(x, n_tokens, gu_type, e);
     }
-    m.sent = true;
-    m.sent_x = x;
-    m.sent_tokens = n_tokens;
-    m.sent_type = gu_type;
+    m.sent = true, m.sent_x = x, m.sent_tokens = n_tokens, m.sent_type = gu_type;
     Impl* w = &m;
     m.post([w, n_tokens, parts, e] {   // on the second card as soon as they are on the host; its products read act_dev
         Impl& m = *w;
