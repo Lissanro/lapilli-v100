@@ -276,6 +276,26 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(v["state"], "done", v)
         self.assertEqual(self.there("a.gguf"), Files.data["a.gguf"])
 
+    def test_answers_that_bring_nothing_more_end_it(self):
+        """A proxy's own page in place of the file, or an empty answer, at each try: said after a few, never asked for without end."""
+        for body in (b"<html>please wait</html>", b""):
+            asked = []
+
+            def page(req, timeout=None):
+                asked.append(req)
+                if len(asked) > 40:
+                    raise RuntimeError("asked for without end")
+                r = io.BytesIO(body)
+                r.status = 200
+                return r
+            ins = self.installer()
+            ins.open = page
+            with self.subTest(body), mock.patch.object(I.time, "sleep", lambda s: None):
+                ins.start("one", "One", ins.plan("one", {"llm": 1, "vae": 1}, [], True), True)
+                v = self.wait(ins)
+                self.assertEqual(v["state"], "failed", v)
+                self.assertIn("the download failed (the server sends nothing more)", v["error"])
+
     def test_range_ignored_starts_again(self):
         Files.no_range.add("a.gguf")
         ins = self.installer()

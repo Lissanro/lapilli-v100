@@ -229,6 +229,7 @@ class Installer:
                     headers["Range"] = f"bytes={at + have}-{at + e['size'] - 1}"
                 elif have:
                     headers["Range"] = f"bytes={have}-"
+                before = have
                 try:
                     with self.open(urllib.request.Request(url, headers=headers), timeout=60) as r:
                         if (have or at is not None) and getattr(r, "status", 200) != 206:
@@ -245,6 +246,8 @@ class Installer:
                                     raise Cancelled()
                                 if have > e["size"]:
                                     break
+                    if have <= before:                 # (v0.18) as a cut connection, else it would be asked for without end
+                        raise OSError("the server sends nothing more")
                     tries = 0
                 except urllib.error.HTTPError as err:
                     if 400 <= err.code < 500 and err.code not in (408, 429):     # refused, not cut: no use trying again
