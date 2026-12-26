@@ -316,8 +316,8 @@ public:
     /// each layer move into the slots in front, which stay. The owner ends the loan with end_block(), once nothing of its own runs in it, then
     /// reclaim(). Whatever needs the whole arena before that (lend_all, another loan) calls `give_back`: the owner lets its buffers go and
     /// ends the loan there, or returns false (a prompt is running in them) and nothing changes. False when there is no such tail to lend, or
-    /// when less than `beside` bytes of the card would stay free outside the arena.
-    bool lend_block(uint64_t bytes, uint64_t beside, std::function<bool()> give_back);
+    /// when less than `beside` bytes of the card would stay free outside the arena; `why` then says which.
+    bool lend_block(uint64_t bytes, uint64_t beside, std::function<bool()> give_back, std::string* why = nullptr);
     void end_block() { loan_owner_ = nullptr; }
     uint64_t lent_bytes() const { return lent_bytes_; }
     uint8_t* lent_data() { return lent_bytes_ ? cache_.device_slot(0) + (cache_.mapped_bytes() - lent_bytes_) : nullptr; }

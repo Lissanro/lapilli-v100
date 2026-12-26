@@ -101,9 +101,12 @@ void loans(Case& c) {
     int asked = 0;
     const auto give = [&] { ++asked; tier.end_block(); return true; };
 
-    // what cannot be lent changes nothing: more than the arena, an owner that cannot give back, too little left beside the arena
-    CHECK(!tier.lend_block(2 * arena, 0, give) && !tier.lend_block(0, 0, give) && !tier.lend_block(arena / 2, 0, nullptr));
-    CHECK(!tier.lend_block(arena / 2, ~0ull, give));
+    // what cannot be lent changes nothing, and says why: more than the arena, an owner that cannot give back, too little left beside the arena
+    std::string why;
+    const auto refused = [&](const char* reason) { return why.find(reason) != std::string::npos; };
+    CHECK(!tier.lend_block(2 * arena, 0, give, &why) && refused("in all"));
+    CHECK(!tier.lend_block(0, 0, give, &why) && !tier.lend_block(arena / 2, 0, nullptr, &why) && refused("no such loan"));
+    CHECK(!tier.lend_block(arena / 2, ~0ull, give, &why) && refused("free beside it"));
     CHECK(tier.slots() == full && tier.lent_bytes() == 0 && tier.lent_data() == nullptr && asked == 0);
 
     // half the arena: every layer keeps slots in proportion to its share, with its last expert
@@ -140,7 +143,7 @@ void loans(Case& c) {
     const int64_t quarter = tier.slots();
     c.fill_loan(0x33);
     tier.lend_all();
-    CHECK(!tier.lend_block(arena / 2, 0, give));
+    CHECK(!tier.lend_block(arena / 2, 0, give, &why) && refused("another prompt"));
     CHECK(tier.slots() == quarter && quarter > kept && c.loan_is(0x33) && c.bytes_right() && asked == 0);
     // once it can, the next loan takes its place
     busy = false;
