@@ -35,4 +35,13 @@ bool plan_image(int w, int h, int patch, int k, int max_cells, ImagePlan& p, std
 /// as the processor's RGB conversion composites it, resized to the plan's size when it says so (Pillow-style bicubic).
 vision::Image encoder_input(const vision::Image& src, const std::vector<uint8_t>& alpha, const ImagePlan& p);
 
+/// (Lapilli) What stays free beside the prompt path's buffers for them to come back once a picture is read.
+inline constexpr uint64_t kLentBack = 128ull << 20;
+/// Whether a picture's region of `bytes` fits in the `lent` bytes the prompt path gave up for it, `free_b` the card's free
+/// memory with them. The card is then no fuller than while a prompt is read, whatever a long service has taken of its spare:
+/// the graphs of its windows, up to 16 a slot and 8 MiB each on a V100, whose memory the driver keeps when they go.
+inline constexpr bool picture_in_lent(uint64_t bytes, uint64_t lent, uint64_t free_b) {
+    return bytes <= lent && free_b >= lent + kLentBack;
+}
+
 }  // namespace basalt::models::gemma4

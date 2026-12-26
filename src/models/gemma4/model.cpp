@@ -782,6 +782,8 @@ bool Gemma4Model::lend_room(uint64_t bytes, std::string& err) {
     size_t free_b = 0, total_b = 0;
     basalt::core::gpu_mem_info(&free_b, &total_b);
     if (free_b >= bytes + card_spare_) return true;
+    // (Lapilli) a card whose spare the windows' graphs have taken part of: the buffers lent are room enough
+    if (parked_ && picture_in_lent(bytes, PromptPath::bytes(geo(), n_ff_pad_, mlp_nvfp4_, ctx_, kv_, mxfp8_experts_), free_b)) return true;
     refill();
     err = "no device memory for the image encoder (" + std::to_string((unsigned long long) (bytes >> 20)) + " MiB beside the card's " +
           std::to_string((unsigned long long) (card_spare_ >> 20)) + " MiB spare; " + std::to_string((unsigned long long) (free_b >> 20)) +

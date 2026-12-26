@@ -1,6 +1,6 @@
 // src/models/gemma4/vision_test.cpp - Gemma 4's image plan against the processor's get_aspect_ratio_preserving_size (the
 // sizes below are what it gives for 16-pixel patches pooled 3 x 3 and 280 soft tokens), and the picture the encoder reads:
-// transparency over white, the resize only when the plan says so.
+// transparency over white, the resize only when the plan says so; (Lapilli) the room a picture finds on a card in service.
 //
 //   gemma4_vision_test
 #include "models/gemma4/vision.hpp"
@@ -58,6 +58,13 @@ int main() {
     big.w = 96, big.h = 48, big.resized = true;
     const vision::Image r = encoder_input(src, {}, big);
     expect(r.w == 96 && r.h == 48 && r.rgb.size() == (size_t) 96 * 48 * 3, "resized to the plan's size");
+
+    // (Lapilli) the room of a Gemma 4 26B's picture: 348 MiB out of the 737 the prompt path lends, on a card with `rest` free
+    const auto fits = [](uint64_t rest, uint64_t bytes) { return picture_in_lent(bytes << 20, 737ull << 20, (737 + rest) << 20); };
+    expect(fits(600, 348), "a card with 600 MiB left of its spare reads a picture");
+    expect(fits(128, 348) && fits(128, 737), "so does one with 128 MiB left, up to all that is lent");
+    expect(!fits(127, 348), "with less the buffers lent might not come back");
+    expect(!fits(4096, 738), "a region larger than what is lent goes by the card's spare alone");
     std::printf("%s\n", g_fail ? "FAILED" : "all ok");
     return g_fail ? 1 : 0;
 }
