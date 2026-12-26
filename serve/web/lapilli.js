@@ -1871,7 +1871,7 @@ let courante = memoire.lire("courante", null);
 const partageAttendu = memoire.lire("partage-actif", false) === true;
 if (partageAttendu) convs = [];
 else if (!convs.some((c) => c.id === courante)) courante = null;
-const convCourante = () => convs.find((c) => c.id === courante) || null;
+const convCourante = () => convs.find((c) => c.id === courante && !c.partielle) || null;   // its messages still on their way: not open yet
 
 // ------------------------------------------------------------------ conversations kept by the server (About > Page settings)
 // (Lapilli) Off by default: each browser keeps its own (localStorage, as above). On, for every page of the server (POST
@@ -1962,7 +1962,7 @@ const Partage = (() => {
     return ids.every((id) => r.conversations.some((c) => c.id === id));
   }
   async function entrer(e) {
-    const depuisLocal = !actif && !attente;
+    const depuisLocal = !actif && !attente, connues = new Map(attente ? [] : convs.map((c) => [c.id, c.modifie]));
     let jointes = 0, refus1 = null, refusees = 0;
     if (memoire.lire("partage-periode", null) !== e.period) {
       for (const c of propres()) {
@@ -1976,16 +1976,16 @@ const Partage = (() => {
     }
     // (v0.9) the gallery of the Images tab: this browser's own items join too (once per period, Imagier.rejoindre)
     const g = await Imagier.rejoindre(e.period);
-    const t0 = performance.now();
-    const liste = await api("list");
-    convs = []; tenus.clear();
+    const t0 = performance.now(), liste = await api("list");
+    convs = convs.filter((c) => !c.partielle && connues.get(c.id) !== c.modifie); tenus.clear();
+    const nees = convs.length;                       // begun or gone on here while the list was on its way: they stay, and are sent
     fusionner(liste, t0);
     actif = true; attente = false; periode = liste.period; rev = liste.rev;
-    memoire.ecrire("partage-actif", true);
-    Partage.dessiner();
-    if (courante && (!convs.some((c) => c.id === courante) || !(await charger([courante])))) courante = null;
-    memoire.ecrire("courante", courante);
-    dessinerConvs(); dessinerFil();
+    memoire.ecrire("partage-actif", true); Partage.dessiner();
+    const id = courante;
+    if (id && !convCourante() && !(convs.some((c) => c.id === id) && (await charger([id]))) && courante === id) courante = null;
+    if (nees) garderConvs(); else memoire.ecrire("courante", courante);
+    dessinerConvs(); if (!ecrite()) dessinerFil();   // (a response being written has its bubble already)
     await Imagier.passerDistant();
     // what joined, in counted pieces: "2 conversations, 5 images, 1 video"
     const morceauxJoints = [jointes ? tr(`${nf(jointes)} conversation${jointes > 1 ? "s" : ""}`, `${nf(jointes)}\u00a0conversation${jointes > 1 ? "s" : ""}`) : "",
@@ -2001,7 +2001,7 @@ const Partage = (() => {
       refuses > 1 ? `${nf(refuses)} éléments sont restés dans ce navigateur seulement` : "Un élément est resté dans ce navigateur seulement"), detail(refus1 || g.refus1), 10000);
   }
   function sortir() {
-    const etait = actif || attente;
+    const etait = actif || attente, nees = attente ? convs : [];   // (begun here before the first reading)
     actif = false; attente = false; periode = null; rev = null; tenus.clear(); supprimeeAilleurs = null;
     memoire.ecrire("partage-actif", false);
     Partage.dessiner();
@@ -2012,9 +2012,9 @@ const Partage = (() => {
       l = l.filter((c) => !s.has(c.id));
       if (l.length !== n) memoire.ecrire("conversations", l);
     }
-    convs = l.map(nettoyerConv);
+    convs = nees.concat(l.map(nettoyerConv));
     if (!convs.some((c) => c.id === courante)) courante = null;
-    memoire.ecrire("courante", courante);
+    if (nees.length) garderConvs(); else memoire.ecrire("courante", courante);
     dessinerConvs(); dessinerFil();
     Imagier.passerLocal().catch(() => { /* its own gallery comes back at the tab's next showing */ });
     oublierMode();
