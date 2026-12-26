@@ -10,8 +10,9 @@ shown because their authors publish them for the same card, at the power limit w
 are written under each chart. Nothing hatched was run by us.
 
 **v0.11's comparisons, kept.** The charts against other engines, and those of v0.11's own changes, were measured with v0.11
-(December 3 and 4, 2026) and say so. v0.16 runs each of those models from 1% slower to 9% faster than v0.14, measured
-the same nights in alternation ([Against v0.14](#against-v014)).
+(December 3 and 4, 2026) and say so. With those models v0.16 writes an answer from 2% slower to 15% faster than v0.14, and
+reads a message from 2% slower to 2.3 times as fast, measured the same nights in alternation
+([Against v0.14](#against-v014)).
 
 **v0.17.** The charts and their tables are v0.16's. v0.17 against v0.16, measured the same nights in both orders, is in
 [Against v0.16](#against-v016): the README's tables, without a chart (they are not in `benchmarks.json`).
@@ -78,7 +79,7 @@ The GPTQ version writes and reads from 1% slower to 1% faster than the official 
 
 A mixture of experts of 35 billion parameters, 3 billion active, on one card, with the official Basalt pack (22.6 GB).
 
-*Measured with v0.11, on December 3 and 4, 2026; v0.16 runs this model 0 to 9% faster than v0.14 ([Against v0.14](#against-v014)).*
+*Measured with v0.11, on December 3 and 4, 2026; with this model v0.16 writes from 1% slower to 9% faster than v0.14, and reads 8 to 18% faster ([Against v0.14](#against-v014)).*
 
 <!-- sum-a3b -->
 Against llama.cpp on the same card, at 250 W: **x1.50 to x2.52** in writing over the eight prompts (x1.81, geometric mean), **x2.17 to x6.26** in reading. Against NInfer's published figures, at 200 W: **x1.29 to x1.56** over their seven prompts (x1.39), **x1.37 to x1.49** in reading.
@@ -148,7 +149,7 @@ Against llama.cpp on the same card, at 250 W: **x1.50 to x2.52** in writing over
 
 A dense model of 27 billion parameters, on one card, with the official Basalt pack (21.1 GB).
 
-*Measured with v0.11, on December 3 and 4, 2026; v0.16 runs this model 0 to 6% faster than v0.14 ([Against v0.14](#against-v014)).*
+*Measured with v0.11, on December 3 and 4, 2026; with this model v0.16 writes from 2% slower to 15% faster than v0.14, and reads 3 to 27% faster ([Against v0.14](#against-v014)).*
 
 <!-- sum-27b -->
 Against NInfer's published figures, at 200 W: **x1.22 to x1.28** in reading; in writing, ahead on 2 of their 7 prompts, behind on 5 (x0.79 to x1.20; x0.96, geometric mean).
@@ -222,7 +223,7 @@ are the same at every width, so the answer is the one without drafts, letter for
 A looped mixture of experts of 26 billion parameters: 48 layer visits for each token. One card, the official `DQ8` pack
 (19.7 GB) and, for the charts that say so, the DFlash 2 drafter added to it ([how](configuration/models.md#downloading-models-from-the-page)).
 
-*Measured with v0.11, on December 3 and 4, 2026; v0.16 runs this model from 1% slower to 1% faster than v0.14 ([Against v0.14](#against-v014)).*
+*Measured with v0.11, on December 3 and 4, 2026; with this model v0.16 writes up to 1% slower than v0.14, and reads up to 2% slower ([Against v0.14](#against-v014)).*
 
 <!-- sum-inkling -->
 Against NInfer's published figures on the same prompts, at 200 W: **x1.44 to x1.50** with the DFlash 2 drafter, **x1.54 to x1.75** with DSpark, **x1.06 to x1.31** in reading.
