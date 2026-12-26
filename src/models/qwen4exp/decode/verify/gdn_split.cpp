@@ -33,6 +33,9 @@ using namespace verify_detail;
 // split is not taken.  Units of key heads whose out-projection columns fill whole 256-value blocks; the peer's units
 // follow the two cards' memory bandwidth, taken only from a quarter of them.
 static bool g_gs_off = false;   // set by Verifier::gs_decide when the split does not pay
+// (Lapilli) the native types whose rows gs_init can split: 256-value blocks.  gs_decide reads the same predicate, so a pack
+// whose mixer gs_init would keep whole (Q8_0, type 8) takes no split reserve on either card.
+static bool gs_blocked_type(int t) { return t == 11 || t == 12 || t == 13 || t == 14 || t == 23; }
 
 // The peer's compute capability, read from the driver; false on a CUDA error, with *major/*minor zeroed.
 bool verify_detail::gdn_peer_supported(int dev, int* major, int* minor) {
@@ -91,6 +94,14 @@ bool Verifier::gs_decide(const WeightTable& wt, const ModelGeometry& g, int dev0
         const LayerView v(wt, l);
         const WeightRef *q = v.get("attn_qkv.weight"), *z = v.get("attn_gate.weight"), *o = v.get("ssm_out.weight");
         if (!q || !z || !o) return false;
+        if (!gs_blocked_type(q->native_type) || !gs_blocked_type(z->native_type) || !gs_blocked_type(o->native_type)) {
+            // (Lapilli) gs_init would keep the mixer whole for this layer ("a layer the split does not cover"): no split, so
+            // gs_cuda0_bytes and gs_peer_bytes reserve nothing on either card
+            g_gs_off = true;
+            basalt::log::info("basalt verify", "GDN mixer split: off (layer %lld: types %d / %d / %d, the split covers 256-value "
+                              "block types only)", (long long) l, q->native_type, z->native_type, o->native_type);
+            return false;
+        }
         bm += (double) basalt::kernels::native_mmvq_weight_bytes(q->native_type, (int) N, (int) C1) +
               (double) basalt::kernels::native_mmvq_weight_bytes(z->native_type, (int) N, (int) Z1) +
               (double) basalt::kernels::native_mmvq_weight_bytes(o->native_type, (int) Z1, (int) N);
@@ -170,7 +181,7 @@ void Verifier::gs_init() {
         return;
     }
     const GdnHeadSlice sl{HK, HV, S, nk0, HK - nk0};
-    auto blocked = [](int t) { return t == 11 || t == 12 || t == 13 || t == 14 || t == 23; };   // 256-value blocks
+    const auto blocked = gs_blocked_type;   // 256-value blocks (gs_decide reads the same predicate)
     // every GDN layer's tensors, as the verify window reads them
     struct Src {
         const WeightRef *qkv, *z, *out, *a, *b, *conv, *norm, *dt, *sa;

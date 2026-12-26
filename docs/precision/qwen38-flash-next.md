@@ -311,7 +311,8 @@ cuBLAS algorithms; `--diag-main-card-bits` gives them the main card's and the st
 
 ## GDN split across two cards
 
-With a peer card faster than the main card, each GDN mixer may be split by key head. The split changes reduction order, so output
+With a peer card faster than the main card, each GDN mixer may be split by key head, when its projections are in a 256-value block
+format (Q3_K to Q6_K, IQ4_XS; with Q8_0 projections the mixer stays whole). The split changes reduction order, so output
 changes in the last bits. Quality against the BF16 reference, swapped card order (peer at 400 W), NVFP4, 20 chunks, whole mixer against
 split: PPL 2.3129 / 2.2999, KLD 0.07294 / 0.07262, top-1 92.94% / 92.96%. The paired KLD difference is -0.00032 ± 0.0014. With a
 slower peer the split is not taken and output is bitwise the same as without it.
