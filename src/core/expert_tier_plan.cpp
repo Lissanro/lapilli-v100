@@ -888,6 +888,8 @@ bool ExpertTier::replan(int64_t mib, std::string& err) {
         if (!rebalance_weighted_base(free_b, room, err)) return false;
     }
     grow_start();
+    // (Lapilli) copies alone, with no slot beside the prompt workspaces: grow_start() opened nothing, and the base came back empty
+    if (homes_.main == 0 && per_layer_ > 0 && ext_per_layer_ == 0) restore_enqueue(/*ranked_too=*/true);
     if (!grow_finish()) { err = s_.name + ": failed to grow the VRAM expert tier"; return false; }
     open_fetch_scratch(/*after_reclaim=*/token_ > 0);
     return true;

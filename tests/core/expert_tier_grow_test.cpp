@@ -186,6 +186,31 @@ int main() {
         CHECK(lk.host[0] && lk.host[0] == lk.host[1] && std::memcmp(lk.host[0], data.data() + offset + good * blob, blob) == 0);
     }
 
+    // (Lapilli) Copies alone, with no slot beside the prompt workspaces: a new reserve (the VRAM command) takes every copy off the
+    // card and puts them back, as the start does. The slots used to come back empty, for the next reply to fill one by one.
+    {
+        auto spec = make_spec(0, false, "test-replan-refill");
+        spec.diag_tier_vram = -1;
+        uint64_t free_b = 0, total_b = 0;
+        CHECK(core::device_memory(-1, free_b, total_b, err));
+        core::ExpertTier::Reserve res;
+        res.copies = res.beside_homes = free_b - (12 * one_each + one_each / 2);
+        core::ExpertTier tier(spec);
+        core::LoadPlan plan;
+        core::Loader loader;
+        const bool open = tier.open(res, h_rows, plan, err) && loader.run(plan, err) && tier.attach(err);
+        CHECK(open);
+        if (!open) return 1;
+        int resident = 0;
+        CHECK(verify_all_resident(tier, 0, data, blob, resident) && resident > 0 && resident == tier.slots());
+        const int at_start = resident;
+        for (int again = 0; again < 2; ++again) {
+            CHECK(tier.replan(-1, err));
+            CHECK(verify_all_resident(tier, 0, data, blob, resident) && resident == tier.slots());
+            CHECK(resident >= at_start);
+        }
+    }
+
     auto open_with_ext = [&](core::ExpertTier& tier, int dev, bool keep_homes) -> bool {
         CHECK(cudaSetDevice(dev) == cudaSuccess);
         uint64_t free_b = 0, total_b = 0;
