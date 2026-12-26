@@ -32,6 +32,9 @@ two cases:
   nvcc -O3 -fmad=false -arch=sm_120 -I../../include --shared -o fp4q_cuda.dll fp4q_cuda.cu                      # Windows
   ```
 
+  (Lapilli) These commands build for Blackwell cards. On a V100 the library they make does not answer: the rows are rounded
+  on the CPU, to the same bytes.
+
 ## Building one
 
 1. Collect the statistics with `tools/convert/qwen4_expert_stats.py`.

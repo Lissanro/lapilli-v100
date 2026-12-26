@@ -3,6 +3,9 @@
 What the `qwen35moe` model computes in, where it rounds, and how far that is from the BF16 model. The method:
 [how quality is measured](quality-suite.md); the numbers are on the [model's page](qwen36-35b-a3b.md#quality-against-bf16).
 
+(Lapilli) This page describes Basalt's kernels for Blackwell cards. A V100 has no FP4 tensor cores and runs these steps on its
+own kernels ([V100](../v100.md)).
+
 ## Weights
 
 | Tensors | Stored as |
