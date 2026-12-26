@@ -3,6 +3,9 @@
 Runs with the same command as any model: `basalt serve PACK`. What it supports next to the others: [models](index.md). Rounding and
 quality: [precision](../precision/deepseek41.md).
 
+(Lapilli) The figures of this page are Basalt's, measured on Blackwell cards. The pack that two V100s run, how to build it and what
+it does there are in the [README](../../README.md#deepseek-v41-flash-coder-on-two-v100s).
+
 ## Pack
 
 The 1214 pack on [Hugging Face](https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1214-Basalt) is `DeepSeek-V4.1-Flash-1214-UD-IQ1_M`
@@ -45,6 +48,9 @@ BF16 embedding and head, and the release's drafter and vision tower ([how](../mo
 python3 tools/convert/convert.py --checkpoint DeepSeek-V4.1-Flash-1214 --stream-shards --out DeepSeek-V4.1-Flash-1214.basalt
 ```
 
+(Lapilli) A V100 refuses a native pack: it does not compute MXFP8, and the start stops at the first tensor of that type and names
+it. For a V100, convert from a GGUF set whose tensors are in GGUF types.
+
 ### Community STQ packs
 
 STQ-Trellis (`PAIR1`, `experts.layout` v8) packs use Hadamard-rotated trellis coding and per-expert mixed-bitrate allocation (1.50 to 4.00 bpw) to reduce loaded RAM + VRAM footprint while keeping KLD low (see measured WikiText-2 KLD and sizes in [precision](../precision/deepseek41.md#1214-stq-packs)).
@@ -57,6 +63,8 @@ STQ-Trellis (`PAIR1`, `experts.layout` v8) packs use Hadamard-rotated trellis co
 | `DeepSeek-V4.1-Flash-1214-STQ-2.750bpw.basalt` | 2.75 | 342.8 GiB | ~185 GiB | 192 to 256 GB |
 | `DeepSeek-V4.1-Flash-1214-STQ-2.250bpw.basalt` | 2.25 | 311.1 GiB | ~154 GiB | 192 GB |
 | `DeepSeek-V4.1-Flash-1214-STQ-1.750bpw.basalt` | 1.75 | 279.5 GiB | 122.1 GiB | 128 to 192 GB (Linux) |
+
+(Lapilli) A V100 refuses these four packs at start, for their MXFP8 trunk.
 
 **1017 checkpoint packs** — Q8_0 trunk, Q6_K output head, Q5_K Engram table (read from disk), Q8_0 DSpark drafter and vision projector. Published on [Hugging Face](https://huggingface.co/florian862-art/DeepSeek-V4.1-Flash-1017-STQ-Basalt) ([precision](../precision/deepseek41.md#against-the-bf16-reference)):
 
@@ -72,6 +80,9 @@ bin/basalt serve DeepSeek-V4.1-Flash-1214-STQ-2.250bpw.basalt --ple-io direct
 bin/basalt serve DeepSeek-V4.1-Flash-1214-STQ-2.250bpw.basalt --gpu 0,1 --gpu-mode split --ple-io direct
 bin/basalt serve DeepSeek-V4.1-Flash-1214-STQ-2.250bpw.basalt --gpu 0,1 --gpu-mode peer --ple-io direct
 ```
+
+(Lapilli) These three commands name a pack a V100 refuses. The 1017 packs have a Q8_0 trunk instead, but no STQ pack of DeepSeek
+has been tested on V100s.
 
 ## Memory
 
@@ -112,7 +123,7 @@ bin/basalt serve DeepSeek-V4.1-Flash-1214-STQ-2.250bpw.basalt --gpu 0,1 --gpu-mo
   `--vision dynamic` has no card memory at rest: a request's pictures borrow the encoder's weights and work buffers from the tier's copies
   beside the homes (all the copies when those do not hold them), and the tier takes them back and refills them when the pictures are read.
   The homes keep 1.5 GiB free beside them when the pack carries a projector, with vision on or off, so the plan is the same either way.
-  Packs with a `Q6_K` output head allocate an optional 2-bit verify-head proxy (`q6k_vhead`, about 197 MiB at `5120 x 129280`) only **after** the expert tier attaches and only on a card where every layer's experts are already GPU-resident with spare headroom above the reserve floor, remaining KV growth reserve, and kernel-module reserve (shared in place by DSpark on the head card, or packed on card 0 in `split` mode when card 0 also meets the headroom gate). Tight or partially GPU-resident cards pay 0 bytes and lose 0 expert slots, staying on full exact `native_mmvq`.
+  Packs with a `Q6_K` output head allocate an optional 2-bit verify-head proxy (`q6k_vhead`, about 197 MiB at `5120 x 129280`) only **after** the expert tier attaches and only on a card where every layer's experts are already GPU-resident with spare headroom above the reserve floor, remaining KV growth reserve, and kernel-module reserve (shared in place by DSpark on the head card, or packed on card 0 in `split` mode when card 0 also meets the headroom gate). Tight or partially GPU-resident cards pay 0 bytes and lose 0 expert slots, staying on full exact `native_mmvq`. (Lapilli) A V100 never allocates this proxy: the kernel that reads it needs more shared memory than the card has, so the exact head runs there.
 - **Cache precision:** `--kv fp8` (default) stores the caches as the model's reference rounds them, 920 bytes per position;
   `--kv fp16` keeps the unrounded values, 3,200 bytes per position (a 1M context about 3.2 GiB). [precision](../precision/deepseek41.md#where-each-stage-rounds)
 - **Refused flags:** `--rope-*`, `--yarn-*` (YaRN is part of the model).
@@ -121,7 +132,7 @@ bin/basalt serve DeepSeek-V4.1-Flash-1214-STQ-2.250bpw.basalt --gpu 0,1 --gpu-mo
 
 `gpu` names the cards and `gpu-mode` what they do ([GPUs](../configuration/gpus.md)); `"gpu": "0,1", "gpu-mode": "peer"`, or `"gpu":
 "all"`. The model runs `peer` on up to five cards (the main card and four peers) and `split` on two; `tensor` is refused with the
-modes it runs.
+modes it runs. (Lapilli) Every card must be a V100, and several cards named without `gpu-mode` run `peer`.
 
 - **Peer:** each card after the main one holds the second-card experts of one contiguous block of layers, the blocks sized to each
   card's free memory (or by `gpu-share`) so that every layer keeps the same number of peer slots. A peer that would hold nothing is
@@ -189,7 +200,8 @@ and conversation without changing the output distribution; seeded and greedy run
 window takes the drafts that pay: of the windows of 1 to 6 rows, the one with the most expected tokens per millisecond, from those
 chances (calibrated by how often drafts of that chance were accepted) and the round times this machine measured for each window
 size (`include/basalt/spec/draft_policy.hpp`). The block drafts at most one token more than the last window used, and at least 2.
-`--spec N` caps the window (default 6: the last accepted token plus the whole block; at most 8). `--spec 0` turns it off. Each
+`--spec N` caps the window (at most 8, the default while prompt lookup is on, as it is unless `--suffix-draft 0`: a copied draft may
+fill it, and the drafter's own windows stop at 6, the last accepted token plus the whole block). `--spec 0` turns it off. Each
 drafter stage keeps its 32 most routed experts (`--draft-experts`, default 32; 64, 96, 128 or 0 for all), ranked by
 `data/profiles/deepseek41-dspark-3x128.prof`, the same file for a pack with fewer routed experts of its own. The start line:
 
@@ -198,6 +210,8 @@ basalt deepseek41: drafter on GPU 0: 2.41 GiB, 32 of 128 experts per stage, wind
 ```
 
 ### What it costs
+
+(Lapilli) Basalt's measurements, on Blackwell; the `q6k_vhead` proxy is never on a V100.
 
 Measured on the UD-IQ1_M pack, 400 W + 180 W, 121 GiB of RAM, `--pool-workers 8`:
 
