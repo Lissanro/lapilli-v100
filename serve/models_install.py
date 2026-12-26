@@ -34,7 +34,7 @@ from glob import escape
 from pathlib import Path
 
 from serve import models_catalog as C
-from serve.images_install import Cancelled, Installer, InstallError, _gb
+from serve.images_install import Cancelled, Installer, InstallError, _gb, _place
 
 MARGIN = 8 << 30               # room kept free on the disk beyond the peak
 RAM_FLOOR = 4 << 30            # a build is stopped when the machine's available RAM drops under this
@@ -457,7 +457,7 @@ class PackInstaller(Installer):
         if not pack.is_file() or pack.stat().st_size != spec["pack"]["size"] or self._hash(pack, state="verifying") != spec["pack"]["sha256"]:
             self._drop(pack)
             raise InstallError(f"The pack built here is not the one measured (another converter?): it was removed; see {log}.")
-        os.replace(pack, self.pack_path(model))
+        _place(pack, self.pack_path(model))
         shutil.rmtree(work, ignore_errors=True)            # its sources, the log, what --undo-dir kept
 
     def _arg(self, a: str, model: str, work: Path, pack: Path, undo: Path) -> str:

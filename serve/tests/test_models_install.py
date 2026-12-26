@@ -27,6 +27,7 @@ from unittest import mock
 from serve import models_catalog as C
 from serve import models_install as M
 from serve.config import build_parser, catalog_settings, config_from_raw, server_words
+from serve.tests.test_images_install import placed
 
 Usage = namedtuple("Usage", "total used free")
 ROOT = Path(__file__).resolve().parents[2]
@@ -498,8 +499,7 @@ class InstallTest(unittest.TestCase):
         self.folder_obj.install("ready", True)
         j = self.wait()
         self.assertEqual((j["state"], j["error"], j["stages"]), ("done", None, ["download"]))
-        p = self.folder / "Ready.basalt"
-        self.assertEqual(hashlib.sha256(p.read_bytes()).hexdigest(), self.catalog["ready"]["pack"]["sha256"])
+        self.assertEqual(hashlib.sha256((self.folder / "Ready.basalt").read_bytes()).hexdigest(), self.catalog["ready"]["pack"]["sha256"])
         self.assertEqual(self.added, ["ready"])
         self.assertEqual(self.states_when_added, ["adding"])
         self.assertFalse((self.folder / ".install").exists())
@@ -527,12 +527,12 @@ class InstallTest(unittest.TestCase):
                          + self.catalog["built"]["pack"]["size"])
 
     def test_built_pack(self):
-        self.folder_obj.install("built", True)
-        j = self.wait()
-        self.assertEqual((j["state"], j["error"]), ("done", None), j)
-        self.assertEqual(j["stages"], ["download", "build", "check"])
-        p = self.folder / "Built.basalt"
-        self.assertEqual(hashlib.sha256(p.read_bytes()).hexdigest(), self.catalog["built"]["pack"]["sha256"])
+        with placed() as names:
+            self.folder_obj.install("built", True)
+            j = self.wait()
+        self.assertTrue(names["Built.basalt"])                      # its data was on the disk before it took its name
+        self.assertEqual((j["state"], j["error"], j["stages"]), ("done", None, ["download", "build", "check"]), j)
+        self.assertEqual(hashlib.sha256((self.folder / "Built.basalt").read_bytes()).hexdigest(), self.catalog["built"]["pack"]["sha256"])
         self.assertFalse((self.folder / ".install").exists())       # the sources, the log, the parts: gone
         self.assertEqual(self.added, ["built"])
 

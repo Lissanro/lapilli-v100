@@ -68,6 +68,13 @@ def _drop_lost_end(part: Path) -> None:
         f.truncate(end)
 
 
+def _place(made: Path, dest: Path) -> None:
+    """(v0.18) A finished file takes its name, its data on the disk first: a power cut left a model that read as installed, not whole."""
+    with open(made, "rb+") as f:
+        os.fsync(f.fileno())
+    os.replace(made, dest)
+
+
 def _gb(n: int) -> str:
     """Bytes as the page and Windows show them: binary GB (the page's free space reads as in the file explorer)."""
     return f"{n / 1073741824:.1f} GB"
@@ -281,7 +288,7 @@ class Installer:
             part.unlink(missing_ok=True)
             raise InstallError(f"{name} arrived damaged (its checksum differs): it was removed; Install downloads it again.")
         dest.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(part, dest)
+        _place(part, dest)
         self._set(done=base + e["size"])
 
     def _again(self, name: str, have: int, tries: int, err) -> int:
@@ -351,7 +358,7 @@ class Installer:
             raise InstallError(f"{name}: sd-cli made another file than the one measured, and it was removed. Another version of sd-cli does: "
                                "docs/images.md gives the commit of stable-diffusion.cpp to build.")
         dest.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(out, dest)
+        _place(out, dest)
         log.unlink(missing_ok=True)
 
     # --------------------------------------------------------------------------------------------------- ffmpeg
@@ -369,7 +376,7 @@ class Installer:
                     tmp = target.parent / (leaf + ".part")
                     with arc.open(m) as src, open(tmp, "wb") as dst:
                         shutil.copyfileobj(src, dst, CHUNK)
-                    os.replace(tmp, target.parent / leaf)
+                    _place(tmp, target.parent / leaf)
         z.unlink(missing_ok=True)
         if not target.is_file():
             raise InstallError("ffmpeg.exe was not in its archive.")

@@ -6,6 +6,7 @@ a range the server ignores, a damaged file removed, a refused file not tried aga
 converted by a stand-in sd-cli, ffmpeg taken out of its archive, and the model offered by the tab once its files are there."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import http.client
 import http.server
@@ -31,6 +32,22 @@ from serve import images_install as I
 from serve.images import Images, ImagesConfig
 
 Usage = namedtuple("Usage", "total used free")
+
+
+@contextlib.contextmanager
+def placed():
+    """{name: whether the file's data was on the disk when it took that name}, of the files that take one meanwhile."""
+    on_disk, names, fsync, replace = {}, {}, os.fsync, os.replace
+
+    def synced(fd):
+        fsync(fd)
+        on_disk[os.fstat(fd).st_ino] = os.fstat(fd).st_size
+
+    def move(a, b):
+        names[Path(b).name] = on_disk.get(os.stat(a).st_ino) == os.stat(a).st_size
+        replace(a, b)
+    with mock.patch("os.fsync", synced), mock.patch("os.replace", move):
+        yield names
 
 
 def blob(n: int, seed: int) -> bytes:
@@ -255,6 +272,17 @@ class InstallTest(unittest.TestCase):
                 self.assertEqual((v["state"], v["error"]), ("done", None))
                 self.assertEqual(self.there("a.gguf"), whole)
                 self.assertEqual([r for n, r in Files.seen if n == "a.gguf"], [f"bytes={good}-" if good else None])
+
+    def test_a_file_is_on_the_disk_before_it_takes_its_name(self):
+        """A power cut right after an install left a model of the right size, so said installed, whose last data had never been written."""
+        with placed() as names, mock.patch.object(I, "WINDOWS", True):
+            for model in ("conv", "vid"):
+                ins = self.installer()
+                ins.start(model, model, ins.plan(model, {}, [], model == "conv"), True)
+                v = self.wait(ins)
+                self.assertEqual((v["state"], v["error"]), ("done", None))
+        self.assertTrue({"enc.gguf", "t.gguf", "ffmpeg.exe"} <= set(names), names)      # downloaded, converted, out of an archive
+        self.assertEqual([n for n, on_disk in names.items() if not on_disk], [])
 
     def test_cut_connection_is_resumed(self):
         Files.cut["a.gguf"] = 100_000
