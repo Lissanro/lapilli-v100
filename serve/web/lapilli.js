@@ -3566,13 +3566,10 @@ function peindreBientot() {
 
 function activite() {
   if (!enCours) return;
-  const {el, m} = enCours;
-  const box = el.querySelector(".activite");
+  const {el, m} = enCours, box = el.querySelector(".activite");
   const live = (mesures && mesures.live) || {};
-  const maintenant = performance.now();
-  const dur = (maintenant - enCours.debut) / 1000;
-  const serveur = live.state === "generating" && live.generated ? live.generated : null;
-  const jetons = Math.max(serveur || 0, enCours.morceaux);
+  const maintenant = performance.now(), dur = (maintenant - enCours.debut) / 1000;
+  const jetons = Math.max((live.state === "generating" && live.generated) || 0, enCours.morceaux);
   const vitesse = live.state === "generating" && live.tok_s ? live.tok_s
     : enCours.premier && maintenant - enCours.premier > 800 ? enCours.morceaux / ((maintenant - enCours.premier) / 1000) : null;
   let phase = enCours.phase, txt = [], barreLue = null, bouton = "";
@@ -3605,9 +3602,12 @@ function activite() {
   box.dataset.phase = phase;
   const cle = JSON.stringify([phase, txt, barreLue == null ? null : Math.round(barreLue * 100), bouton ? 1 : 0]);
   if (box._cle === cle) return;
-  box._cle = cle;
-  box.innerHTML = `<span class="activite__texte"><span class="activite__point"></span>${morceaux(txt)}</span>` +
-    (barreLue != null ? `<span class="activite__barre"><i style="width:${(barreLue * 100).toFixed(1)}%"></i></span>` : "") + bouton;
+  const mots = `<span class="activite__texte"><span class="activite__point"></span>${morceaux(txt)}</span>` +
+    (barreLue != null ? `<span class="activite__barre"><i style="width:${(barreLue * 100).toFixed(1)}%"></i></span>` : "");
+  // the words change with every token, the button stays: a click needs the same one from the press to the release
+  const b = box._bouton === bouton && box.querySelector("[data-repondre-maintenant]");
+  if (b) { for (const x of [...box.childNodes]) if (x !== b) x.remove(); b.insertAdjacentHTML("beforebegin", mots); } else box.innerHTML = mots + bouton;
+  Object.assign(box, {_cle: cle, _bouton: bouton});
 }
 
 async function repondreMaintenant() {

@@ -25,9 +25,37 @@ ANSWER = r"""
   return {while_it_thinks: seen[1], then: box.open, text: run("convs[0].messages[1].texte")};
 """
 
+BUTTON = r"""
+  let button = null, made = 0, words = "";
+  const changes = [], line = {dataset: {}, childNodes: [], querySelector: () => button};     // the line under the answer, as a browser would
+  Object.defineProperty(line, "innerHTML", {set(html) {
+    button = /data-repondre-maintenant/.test(html) ? {insertAdjacentHTML(where, more) { words = more; }} : null;
+    if (button) made++;
+    words = html;
+  }});
+  const parts = {".activite": line}, bubble = {dataset: {}, classList: {toggle() {}}, querySelectorAll: () => [],
+    querySelector: (what) => (parts[what] ??= ctx.document.createElement("p"))};
+  ctx.elementMessage = () => bubble;
+  run("sante = {model: 'm', max_context: 8192}; santeLue = true;");
+  const piece = (delta, finish_reason = null) => new TextEncoder().encode(`data: ${JSON.stringify({choices: [{delta, finish_reason}]})}\n\n`);
+  const pieces = [...Array(6)].map(() => piece({reasoning_content: "Hm. "})).concat(piece({content: "4"}), piece({}, "stop")), seen = [];
+  await send("2 + 2?");
+  chats()[0].ok({ok: true, status: 200, body: {getReader: () => ({read: async () => {
+    await wait(100); seen.push(!!button);
+    if (!changes.includes(words)) changes.push(words);
+    return pieces.length ? {value: pieces.shift(), done: false} : {done: true};
+  }})}});
+  await wait(1500);
+  return {made, words_changed: changes.length > 4, while_it_thinks: seen.slice(1, 7), at_the_answer: seen[7]};
+"""
+
 
 @unittest.skipUnless(NODE, "node runs the page")
 class TheThinking(unittest.TestCase):
+    def test_the_button_that_ends_it_stays_while_its_count_grows(self):
+        """Drawn again with every token, it was another button at the release of a click than at its press: the click went nowhere."""
+        self.assertEqual(play(BUTTON), {"made": 1, "words_changed": True, "while_it_thinks": [True] * 6, "at_the_answer": False, "broken": []})
+
     def test_it_closes_when_the_answer_starts(self):
         """An answer that came and ended between two paintings of the page (one word: 40 ms) left it open."""
         for pause in (120, 0):
