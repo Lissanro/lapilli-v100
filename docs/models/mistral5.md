@@ -250,8 +250,11 @@ Prompt read with the default drafter, by the prompt's real length:
 
 The last one is the server's, with `--max-context 1048576`: 9 min 30 s, and an answer written at 82 tok/s. After 226,243 tokens it writes
 211 tok/s, on that prompt's text. With one slot every expert is on the cards, up to the longest context; the engine and its server took
-3.4 GB of RAM. On one V100 239 of the 512 experts of a layer live in RAM (21.6 GiB), and prompts are read 16 rows at a time: slower, and
-not measured.
+3.4 GB of RAM.
+
+One V100 (`--gpu 0 --max-context 34000`) keeps 239 of the 512 experts of a layer in RAM (21.6 GiB). It writes as fast as two: 133 tok/s on
+conversation, 547 on structured output and 125 on prose. It reads prompts 16 rows at a time: 347 tok/s at 494 tokens, 552 at 1,884 and 596 at
+7,444, about seven times slower than two.
 
 What follows is Basalt's, on Blackwell.
 
