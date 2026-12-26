@@ -14,7 +14,9 @@ from serve.engine.errors import GpuBusy
 def lent_at_once(router) -> bool:
     """(v0.18) Whether a job borrows its cards from the router at once, instead of taking the shown model's turn: several models may be
     loaded together; none is, and that turn would load the first one only to end it; or the model runs on several engines (a pool), of
-    which its turn holds one."""
+    which its turn holds one. ServerStarting before the start has checked a model (Router.front): the checks read the cards' free memory,
+    and the load that follows them takes no turn of the router."""
+    router.shown()
     if getattr(router, "max_loaded", 1) > 1:
         return True
     loaded = router.loaded_models()
@@ -62,8 +64,10 @@ def give_cards(router, s) -> None:
 
     def release() -> None:
         if images is not None:
-            if router.lent(s):
-                raise making()
+            while router.lent(s):
+                if not s.booting:
+                    raise making()
+                time.sleep(0.1)                         # the load of the start waits: refused, it would end the server (boot_error)
             if router.max_loaded == 1 or images.cfg.card in router.cards(s):
                 images.release_gpu()
         if voice is not None:
