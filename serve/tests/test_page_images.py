@@ -220,9 +220,23 @@ A_PACK_INSTALLS = r"""
   await wait();
   return {given, readings, same, then: names(), and_the_button_to_add: row.length === 2};
 """
+# two photos chosen, and "Generate" pressed twice before they are read
+GENERATE_AT_ONCE = r"""
+  run("Imagier.montrer()"); await wait();
+  for (const d of requests(/^api\/images$/)) d.ok(json({limits: {}, models: {turbo: {available: true, edit: true}}, jobs: []}));
+  await wait();
+  const made = () => requests(/^api\/images\/jobs$/).map((d) => (d.body.refs || []).length), press = () => ctx.heard.submit({preventDefault() {}});
+  elements["im-prompt"].value = "in blue";
+  elements["im-fichiers"].files = NAMES.map((name) => new File([name], name, {type: "image/png"}));
+  elements["im-fichiers"].onchange(); press(); press();
+  const meanwhile = made();
+  await wait(60);
+  return {meanwhile, made: made()};
+"""
 PICTURES = r"""
   const later = c.setTimeout; c.setTimeout = (f, ms) => later(f, ms === 1000 ? 20 : ms);
-  c.createImageBitmap = async () => ({width: 640, height: 480, close() {}});
+  c.heard = {}; document.getElementById("im-form").addEventListener = (k, f) => { c.heard[k] = f; };
+  c.createImageBitmap = async (f) => { if (/bad/.test(f.name)) throw new Error("unreadable"); return {width: 640, height: 480, close() {}}; };
   c.FileReader = function () { this.readAsDataURL = () => { this.result = "data:image/png;base64,AA=="; setTimeout(() => this.onload(), 0); }; };
 """
 
@@ -233,6 +247,13 @@ class TheReferenceImages(unittest.TestCase):
         """The row was made again every second: the click on "Add" or on a cross was lost if it came then, and the keyboard lost its place."""
         self.assertEqual(play(A_PACK_INSTALLS, {"images.reglages": {"modele": "turbo"}}, ("lapilli-images.js",), PICTURES),
                          {"given": ["a.png", "b.png"], "readings": 2, "same": True, "then": ["b.png"], "and_the_button_to_add": True, "broken": []})
+
+    def test_generate_waits_for_those_being_read(self):
+        """Pressed at once after a paste, it made an image without them; and it does not make one without an image that cannot be read."""
+        for names, made in ((["a.png", "b.png"], [2]), (["a.png", "bad.png"], [])):
+            with self.subTest(names):
+                got = play(GENERATE_AT_ONCE.replace("NAMES", json.dumps(names)), {"images.reglages": {"modele": "turbo"}}, ("lapilli-images.js",), PICTURES)
+                self.assertEqual(got, {"meanwhile": [], "made": made, "broken": []})
 
 
 if __name__ == "__main__":

@@ -2237,7 +2237,7 @@ function nouvelleConv() {
   if (enCours || compactage) { annonce("alerte", tr("Lapilli is still writing", "Lapilli écrit encore"), tr("Stop the response before starting a new conversation.", "Arrête la réponse avant de commencer une nouvelle conversation."), 4000); return; }
   courante = null;
   memoire.ecrire("courante", null);
-  pieces = []; dessinerPieces();
+  pieces = []; attente = undefined; dessinerPieces();
   dessinerConvs(); dessinerFil();
   if (etroit()) ouvrirConvs(false);
   $("saisie").focus();
@@ -3329,7 +3329,13 @@ document.addEventListener("keydown", (e) => {
 const EXT_TEXTE = /\.(txt|md|markdown|rst|tex|py|pyi|ipynb|js|mjs|cjs|ts|tsx|jsx|vue|svelte|json|jsonl|csv|tsv|log|ya?ml|toml|ini|cfg|conf|env|xml|html?|css|scss|less|c|cc|cpp|cxx|h|hh|hpp|cu|cuh|rs|go|java|kt|kts|swift|rb|php|pl|lua|r|jl|scala|sql|sh|bash|zsh|fish|ps1|psm1|bat|cmd|diff|patch|gradle|cmake|mk|dockerfile|gitignore|proto|graphql|ino|srt)$/i;
 const MAX_FICHIER = 512 * 1024;
 let pieces = [], choisis = 0;                   // {nom, texte}; an image: {nom, image, l, h}
-const attacher = (p, rang) => { pieces.push({...p, rang}); pieces.sort((a, b) => a.rang - b.rang); dessinerPieces(); };      // as chosen, not as read
+let lectures = 0, attente;                       // the files still being read; the conversation a message waits for them in (null: the new one)
+function attacher(p, rang) {                     // a file read, in its place as chosen; null: it could not be, and the message does not go without it
+  if (p) { pieces.push({...p, rang}); pieces.sort((a, b) => a.rang - b.rang); dessinerPieces(); } else attente = undefined;
+  if (--lectures) return;
+  const la = attente === courante; attente = undefined;
+  if (la) envoyer();
+}
 // an image is accepted only if the server reads images (/health "images"); scaled down to 1600 px on its longest
 // side, as JPEG (transparency becomes white): fewer tokens to read, less room in this browser. It is sent as bytes
 // ("data:"): the server never reads a file by its path.
@@ -3339,7 +3345,7 @@ function lireImage(f) {
   return new Promise((ok, ko) => {
     const url = URL.createObjectURL(f);
     const img = new Image();
-    img.onload = () => {
+    img.onload = () => { try {
       URL.revokeObjectURL(url);
       const nom = f.name || "screenshot.png", L = img.naturalWidth, H = img.naturalHeight, k = Math.min(1, IMAGE_COTE / Math.max(L, H, 1));
       const l = Math.max(1, Math.round(L * k)), h = Math.max(1, Math.round(H * k)), lecteur = new FileReader();
@@ -3349,7 +3355,7 @@ function lireImage(f) {
       cv.width = l; cv.height = h;
       cx.fillStyle = "#ffffff"; cx.fillRect(0, 0, l, h); cx.drawImage(img, 0, 0, l, h);
       ok({nom, image: cv.toDataURL("image/jpeg", 0.9), l, h});
-    };
+    } catch (e) { ko(e); } };
     img.onerror = () => { URL.revokeObjectURL(url); ko(new Error("unreadable")); };
     img.src = url;
   });
@@ -3361,29 +3367,27 @@ function ajouterFichiers(liste) {
     if (f.type.startsWith("image/")) {
       if (!sante.images) { annonce("alerte", tr("No images", "Pas d'images"), tr("This server reads text only (vision is off).", "Ce serveur ne lit que du texte (vision désactivée)."), 6000); continue; }
       if (f.size > MAX_IMAGE) { annonce("alerte", tr("Image too large", "Image trop volumineuse"), tr(`${f.name} is over 32 MB.`, `${f.name} dépasse 32\u00a0Mo.`), 6000); continue; }
-      lireImage(f).then((p) => attacher(p, rang))
-        .catch(() => annonce("erreur", tr("Unreadable image", "Image illisible"), tr(`${f.name}: this browser cannot read it.`, `${f.name}\u00a0: ce navigateur ne peut pas la lire.`), 6000));
+      lectures++; lireImage(f).then((p) => attacher(p, rang), () => { attacher(null);
+        annonce("erreur", tr("Unreadable image", "Image illisible"), tr(`${f.name}: this browser cannot read it.`, `${f.name}\u00a0: ce navigateur ne peut pas la lire.`), 6000); });
       continue;
     }
     if (!estTexte(f)) { annonce("alerte", tr("Not a text file", "Pas un fichier texte"), tr(`${f.name}: attach text (code, notes, logs, data).`, `${f.name}\u00a0: joins du texte (code, notes, journaux, données).`), 6000); continue; }
     if (f.size > MAX_FICHIER) { annonce("alerte", tr("File too large", "Fichier trop volumineux"), tr(`${f.name} is over 512 KB.`, `${f.name} dépasse 512\u00a0Ko.`), 6000); continue; }
     const r = new FileReader();
     r.onload = () => {
-      const texte = String(r.result);
-      if (texte.includes("\u0000")) { annonce("alerte", tr("Not a text file", "Pas un fichier texte"), tr(`${f.name} looks like a binary file.`, `${f.name} ressemble à un fichier binaire.`), 6000); return; }
-      attacher({nom: f.name, texte}, rang);
+      const texte = String(r.result), binaire = texte.includes("\u0000");
+      if (binaire) annonce("alerte", tr("Not a text file", "Pas un fichier texte"), tr(`${f.name} looks like a binary file.`, `${f.name} ressemble à un fichier binaire.`), 6000);
+      attacher(binaire ? null : {nom: f.name, texte}, rang);
     };
-    r.onerror = () => annonce("erreur", tr("Could not read the file", "Impossible de lire le fichier"), f.name, 6000);
-    r.readAsText(f);
+    r.onerror = () => { attacher(null); annonce("erreur", tr("Could not read the file", "Impossible de lire le fichier"), f.name, 6000); };
+    lectures++; r.readAsText(f);
   }
 }
 function dessinerPieces() {
   const box = $("pieces");
-  box.hidden = !pieces.length;
-  box.innerHTML = "";
+  box.hidden = !pieces.length; box.innerHTML = "";
   pieces.forEach((p, i) => {
-    const c = document.createElement("span");
-    c.className = "piece";
+    const c = document.createElement("span"); c.className = "piece";
     if (p.image) {                                 // its thumbnail
       c.classList.add("piece--image");
       const v = document.createElement("img");
@@ -3393,20 +3397,16 @@ function dessinerPieces() {
     const n = document.createElement("span"); n.className = "piece__nom"; n.textContent = p.nom; n.title = p.nom; c.appendChild(n);
     const x = document.createElement("button");
     x.type = "button"; x.className = "btn btn--icone"; x.title = tr("Remove", "Retirer"); x.setAttribute("aria-label", tr(`Remove ${p.nom}`, `Retirer ${p.nom}`));
-    x.innerHTML = ic("croix");
-    x.onclick = () => { pieces.splice(i, 1); dessinerPieces(); };
-    c.appendChild(x);
-    box.appendChild(c);
+    x.innerHTML = ic("croix"); x.onclick = () => { pieces.splice(i, 1); dessinerPieces(); };
+    c.appendChild(x); box.appendChild(c);
   });
 }
 // an image at full size, over the page; a click or Escape closes it
 function voirImage(i) {
-  const v = document.createElement("div");
-  v.className = "visionneuse";
+  const v = document.createElement("div"); v.className = "visionneuse";
   v.setAttribute("role", "dialog"); v.setAttribute("aria-modal", "true"); v.setAttribute("aria-label", i.nom);
   v.innerHTML = `<img alt=""><button type="button" class="btn btn--icone visionneuse__fermer" aria-label="${tr("Close", "Fermer")}" title="${tr("Close", "Fermer")}">${ic("croix")}</button>`;
-  v.querySelector("img").src = i.image;
-  v.querySelector("img").alt = i.nom;
+  v.querySelector("img").src = i.image; v.querySelector("img").alt = i.nom;
   v.onclick = () => v.remove();
   document.body.appendChild(v);
   v.querySelector("button").focus();
@@ -3494,12 +3494,12 @@ function messagesDe(liste, sansReflexion = false) {
 }
 async function envoyer(dit = null) {                 // dit: {texte, coupe}, what was said in a voice conversation; else the input's text
   const texte = dit ? dit.texte : $("saisie").value.trim();
-  if ((!texte && !pieces.length) || enCours || compactage) return;
+  if ((!texte && !pieces.length && (dit || !lectures)) || enCours || compactage) return;
+  if (lectures && !dit) { attente = courante; return; }       // it goes once its files are read, with all of them
   let c = convCourante();
   if (!c) {
     c = {id: nouvelId(), titre: titreDe(texte, pieces), cree: Date.now(), modifie: Date.now(), messages: []};
-    convs.unshift(c);
-    courante = c.id;
+    convs.unshift(c); courante = c.id;
   }
   const message = {role: "user", texte, fichiers: pieces.filter((p) => !p.image).map((p) => ({nom: p.nom, texte: p.texte})),
                    images: pieces.filter((p) => p.image).map((p) => ({nom: p.nom, image: p.image, l: p.l, h: p.h})),

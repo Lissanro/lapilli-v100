@@ -417,7 +417,7 @@ const Imagier = (() => {
   async function ajouterRefs(fichiers, quoi = "") {
     const L = lim();
     if (!modele(reglages.modele).edit) { annonce("alerte", tr("Editing is off", "Modification impossible"), tr("The server has no vision projector (mmproj).", "Le serveur n'a pas de projecteur de vision (mmproj)."), 6000); return false; }
-    let ajoutees = 0;
+    let ajoutees = 0; lectures++;
     const plafond = maxRefs();
     for (const f of fichiers) {
       if (refs.length >= plafond) {
@@ -427,20 +427,22 @@ const Imagier = (() => {
       }
       if (!/^image\//.test(f.type || "")) { annonce("alerte", tr("Not an image", "Ce n'est pas une image"), tr(`${f.name || "This file"}: PNG, JPEG or WebP.`, `${f.name || "Ce fichier"}\u00a0: PNG, JPEG ou WebP.`), 6000); continue; }
       try {
-        refs.push(await preparerRef(f, f.name || quoi));
-        ajoutees++;
+        refs.push(await preparerRef(f, f.name || quoi)); ajoutees++;
       } catch (e) {
         annonce("erreur", tr("This image could not be read", "Impossible de lire cette image"), tr(`${f.name || quoi || "image"}: ${e.message || e}`, `${f.name || quoi || "image"}\u00a0: ${e.message || e}`), 8000);
       }
     }
-    dessinerForm();                                   // the "Same shape as the reference" tile follows the first one
+    lectures--; dessinerForm();                       // the "Same shape as the reference" tile follows the first one
+    if (ajoutees < fichiers.length) attend = false;   // one is missing: not made without it
+    if (attend && !lectures) { attend = false; generer(); }
     return ajoutees > 0;
   }
 
   // ------------------------------------------------------------------ a job: sent, followed, kept
-  let enVoi = false;
+  let enVoi = false, lectures = 0, attend = false;     // the reference images being read; "Generate" waits for them
   async function generer() {
     if (actif() || enVoi) return;
+    if (lectures) { attend = true; return; }
     const prompt = $("im-prompt").value.trim();
     if (!prompt) {
       $("im-prompt").focus();
@@ -448,9 +450,7 @@ const Imagier = (() => {
       annonce("alerte", tr(`Describe the ${q} first`, `Décris d'abord ${q === "video" ? "la vidéo" : "l'image"}`), tr(`The prompt says what the ${q} shows.`, `La description dit ce que montre ${q === "video" ? "la vidéo" : "l'image"}.`), 4000);
       return;
     }
-    const m = modele(reglages.modele);
-    const [l, h] = taille();
-    const video = m.kind === "video";
+    const m = modele(reglages.modele), [l, h] = taille(), video = m.kind === "video";
     const non = !m.available ? (planDe(m) ? tr(`${m.label} is not installed yet: install it above.`, `${m.label} n'est pas encore installé\u00a0: installe-le plus haut.`) : tr(`${m.label}: its files are not on the server.`, `${m.label}\u00a0: ses fichiers ne sont pas sur le serveur.`))
       : m.refs === "required" && !refs.length
       ? tr(`The ${m.label} model edits images: add the image to edit.`, `Le modèle ${m.label} modifie des images\u00a0: ajoute l'image à modifier.`) : refs.length > maxRefs(m)
