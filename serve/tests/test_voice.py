@@ -56,6 +56,25 @@ class Settings(Case):
         v.change({"voice": {"en": "pocket:estelle"}})
         self.assertEqual(v.settings["voice"], {"fr": "pocket:lola", "en": "pocket:estelle"})
 
+    def test_two_changes_at_the_same_moment_are_both_kept(self):
+        """(v0.18) A tap on a switch while a text is being typed sends both within a few ms: each read what was kept, and the last to write
+        undid the other."""
+        v = self.voice()
+        writes, write = threading.Event(), V._write
+        other = threading.Thread(target=lambda: (writes.wait(5), v.change({"thinking": True})))
+
+        def while_the_other_comes(path, body):
+            if not writes.is_set():
+                writes.set()
+                other.join(0.5)                                              # it ends here, or waits for this change
+            write(path, body)
+        other.start()
+        with mock.patch.object(V, "_write", while_the_other_comes):
+            v.change({"style": "in one sentence"})
+            other.join(5)
+        for s in (v.settings, Voice(v.cfg, v.router, v.keep).settings):
+            self.assertEqual((s["style"], s["thinking"]), ("in one sentence", True))
+
     def test_what_is_refused_changes_nothing(self):
         v = self.voice()
         for bad in ({}, {"on": 1}, {"language": "xx"}, {"voice": "pocket:lola"}, {"voice": {"fr": "pocket:nobody"}}, {"voice": {}},

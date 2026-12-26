@@ -172,6 +172,7 @@ class Voice:
         self.people = People(self.folder / "people")         # the voices recorded here
         self.rev = int(time.time() * 1000)                   # moves with every change: the open pages read the state again
         self.kept = self._load()
+        self._changing = threading.Lock()
         # one lock a companion: starting the ear does not hold the voice back
         self._locks = {"listen": threading.RLock(), "ear": threading.Lock(), "mouth": threading.Lock()}
         self.detectors: Detectors | None = None
@@ -222,6 +223,18 @@ class Voice:
         """Change settings from the page: all of them or none, kept on disk, applied at the next sentence."""
         if not want:
             raise VoiceError("no setting given")
+        with self._changing:                                 # (v0.18) one at a time: the next one starts from what this one kept
+            self._keep(want)
+        self.touch()
+        if "who" in want:
+            self._anew()
+        if not self.on:
+            for s in list(self.sessions):
+                s.end("off")
+            self.stop()
+        return self.state()
+
+    def _keep(self, want: dict) -> None:
         new, cards = dict(self.kept), {c.index for c in self.cards()}
         for k, v in want.items():
             v = check(k, v, cards)
@@ -241,14 +254,6 @@ class Voice:
         self.keep.parent.mkdir(parents=True, exist_ok=True)
         _write(self.keep, (json.dumps(new, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
         self.kept = new
-        self.touch()
-        if "who" in want:
-            self._anew()
-        if not self.on:
-            for s in list(self.sessions):
-                s.end("off")
-            self.stop()
-        return self.state()
 
     def _https(self, on: bool) -> None:
         door = getattr(self.router, "door", None)
