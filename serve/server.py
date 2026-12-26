@@ -1265,7 +1265,7 @@ def main() -> int:
         # A fast engine can finish while the registration thread prepares the tokenizer.
         if a.open:
             open_when_ready(router.front, page, now=bool(a.mock_engine or a.lazy))
-        if not a.mock_engine and not a.lazy and first is not None:
+        if not a.mock_engine and not a.lazy and first is not None and not router.paused:   # paused meanwhile: a request loads it
             if multi or first in router.pools:
                 router.preload(first)                   # the first entry; a failed load leaves the others servable
             else:

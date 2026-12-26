@@ -98,6 +98,26 @@ class Startup(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(events, ["load", "open", "return"])
 
+    def test_a_pause_that_comes_during_the_checks_loads_nothing(self):
+        """(Lapilli, v0.18) POST /pause {"unload": true} said "not loaded" to a program that takes the cards. With several models, the
+        load of the first one was refused, and that ended the server; one alone loaded on the cards all the same."""
+        for names in (["a.basalt"], ["a.basalt", "b.basalt"]):
+            with self.subTest(models=len(names)):
+                routers, said, loads = [], [], []
+
+                def listen(router, *a, **k):
+                    routers.append(router)
+                    return mock.MagicMock()
+
+                def plan(*a):
+                    said.append(routers[0].pause(unload=True))
+                    return {"devices": "0", "cards": [{"smi": 0}]}
+                loaded = (lambda svc: loads.append(svc.model))
+                with mock.patch.object(Service, "start_load", loaded), mock.patch.object(Service, "load", loaded):
+                    code, err, _, reg = self.run_main({"models": [{"model": n} for n in names]}, plan, listen=listen, lazy=False)
+                self.assertEqual((code, reg.fatal, set(said), loads), (0, None, {"not loaded"}, []), err)
+                self.assertTrue(routers[0].paused)
+
     def test_every_entry_is_checked_with_its_own_words(self):
         code, _, calls, _ = self.run_main({"engine": {"pool-workers": 8},
                                         "models": [{"model": "a.basalt", "gpu": "all", "gpu-mode": "peer", "kv": "int8", "max-context": 262144},
