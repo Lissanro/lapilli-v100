@@ -1,10 +1,14 @@
 // src/models/mistral5/vision_parity.cpp - the image encoder's rows for picture files, with the planar input they came from,
 // as .npy files for tools/mistral5_vision_parity.py to hold against the torch reference: vision_parity PACK OUT_DIR IMAGE...
+// (Lapilli) `--exp NAME=V` before the pack: the engine's switch.  Each picture's time is printed; the first one's includes the start of the card.
+#include "basalt/core/diag.hpp"
 #include "basalt/platform/file.hpp"
 #include "models/mistral5/pack.hpp"
 #include "models/mistral5/vision.hpp"
 
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -33,6 +37,12 @@ std::vector<uint8_t> slurp(const std::string& p) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc > 2 && std::string(argv[1]) == "--exp") {
+        const std::string e = argv[2];
+        const size_t eq = e.find('=');
+        basalt::core::diagnostics().exp[e.substr(0, eq)] = eq == std::string::npos ? 1.0 : std::atof(e.c_str() + eq + 1);
+        argc -= 2, argv += 2;
+    }
     if (argc < 4) {
         std::fprintf(stderr, "usage: vision_parity PACK OUT_DIR IMAGE...\n");
         return 2;
@@ -51,11 +61,13 @@ int main(int argc, char** argv) {
         const ImagePlan p = plan_image(img.w, img.h, pack.geo.v_image);
         std::vector<float> planar, rows;
         preprocess(img, p, planar);
+        const auto t0 = std::chrono::steady_clock::now();
         if (!enc.run(planar, p, rows, e)) return std::fprintf(stderr, "run: %s\n", e.c_str()), 1;
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         const std::string base = std::string(argv[2]) + "/img" + std::to_string(i - 3);
         save_npy(base + ".planar.npy", planar, {3, (size_t) p.h(), (size_t) p.w()});
         save_npy(base + ".rows.npy", rows, {(size_t) p.rows * p.cols, rows.size() / ((size_t) p.rows * p.cols)});
-        std::printf("%s: %dx%d cells %dx%d\n", argv[i], img.w, img.h, p.cols, p.rows);
+        std::printf("%s: %dx%d cells %dx%d, %.0f ms\n", argv[i], img.w, img.h, p.cols, p.rows, ms);
     }
     return 0;
 }

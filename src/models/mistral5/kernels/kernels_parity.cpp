@@ -20,6 +20,7 @@
 #include "scan_parity.hpp"
 #include "moe_ring_parity.hpp"
 #include "prompt_prefill_bench.hpp"
+#include "basalt/kernels/f16_bits.hpp"
 
 #include <cuda_runtime.h>
 
@@ -645,14 +646,16 @@ void test_topk_split() {
 }
 
 // ---- 4. the vision glue ---------------------------------------------------------------------------------------------
-void test_vision() {
+void test_vision(bool f16) {   // (Lapilli) with `f16`, a V100's rows
+    const auto val = [f16](uint16_t h) { return f16 ? basalt::kernels::f32_from_f16(h) : bf16(h); };
+    const auto name = [f16](const char* what) { return std::string(what) + (f16 ? ", fp16" : ""); };
     const int gx = 6, gy = 4, rows = gx * gy, heads = 2, hd = 64;
     const float theta = 10000.f;
     auto qkv = rnd((size_t) rows * 3 * heads * hd, -2, 2, 61);
     float* d_qkv = dev(qkv);
     uint16_t *d_q = zeros<uint16_t>((size_t) rows * heads * hd), *d_k = zeros<uint16_t>((size_t) rows * heads * hd),
              *d_v = zeros<uint16_t>((size_t) rows * heads * hd);
-    v_qkv_rope(d_qkv, rows, gx, heads, hd, theta, d_q, d_k, d_v, nullptr);
+    v_qkv_rope(d_qkv, rows, gx, heads, hd, theta, d_q, d_k, d_v, nullptr, f16);
     const auto q = host(d_q, (size_t) rows * heads * hd), v = host(d_v, (size_t) rows * heads * hd);
     // pair i of a head: (2i, 2i + 1); the first half of the pairs turn by the row, the second by the column, frequency
     // theta^(-2m / hd) with m = 2i (first half) or 2(i - half) + 1 (second half)
@@ -666,24 +669,25 @@ void test_vision() {
                 const double x0 = qkv[(size_t) r * 3 * heads * hd + h * hd + 2 * i], x1 = qkv[(size_t) r * 3 * heads * hd + h * hd + 2 * i + 1];
                 const double y0 = x0 * std::cos(a) - x1 * std::sin(a), y1 = x0 * std::sin(a) + x1 * std::cos(a);
                 const size_t at = ((size_t) r * heads + h) * hd + 2 * i;
-                qerr = std::max({qerr, std::fabs(bf16(q[at]) - y0), std::fabs(bf16(q[at + 1]) - y1)});
-                verr = std::max(verr, (double) std::fabs(bf16(v[at]) - qkv[(size_t) r * 3 * heads * hd + 2 * heads * hd + h * hd + 2 * i]));
+                qerr = std::max({qerr, std::fabs(val(q[at]) - y0), std::fabs(val(q[at + 1]) - y1)});
+                verr = std::max(verr, (double) std::fabs(val(v[at]) - qkv[(size_t) r * 3 * heads * hd + 2 * heads * hd + h * hd + 2 * i]));
             }
-    expect(qerr < 0.02 && verr < 0.01, "v_qkv_rope");
+    expect(qerr < 0.02 && verr < 0.01, name("v_qkv_rope").c_str());
 
     auto s = rnd(5 * 77, -8, 8, 62);
     float* d_s = dev(s);
     uint16_t* d_p = zeros<uint16_t>(s.size());
-    v_softmax_bf16(d_s, 5, 77, d_p, nullptr);
+    v_softmax_bf16(d_s, 5, 77, d_p, nullptr, f16);
+    const double times = f16 ? kImageProbTimes : 1.0;
     const auto p = host(d_p, s.size());
     double perr = 0;
     for (int r = 0; r < 5; ++r) {
         double mx = -1e300, sum = 0;
         for (int i = 0; i < 77; ++i) mx = std::max(mx, (double) s[r * 77 + i]);
         for (int i = 0; i < 77; ++i) sum += std::exp(s[r * 77 + i] - mx);
-        for (int i = 0; i < 77; ++i) perr = std::max(perr, std::fabs(bf16(p[r * 77 + i]) - std::exp(s[r * 77 + i] - mx) / sum));
+        for (int i = 0; i < 77; ++i) perr = std::max(perr, std::fabs(val(p[r * 77 + i]) / times - std::exp(s[r * 77 + i] - mx) / sum));
     }
-    expect(perr < 4e-3, "v_softmax_bf16");
+    expect(perr < 4e-3, name("v_softmax_bf16").c_str());
 
     // unfold: merged row (y, x) holds, for each channel c, the patches (2y + dy, 2x + dx) at c * 4 + dy * 2 + dx
     const int w = 8;
@@ -704,17 +708,30 @@ void test_vision() {
     expect(ok, "v_unfold2");
 
     auto gu = rnd(3 * 2 * 40, -4, 4, 63);
+    gu[0] = 900.f, gu[40] = 100.f;   // their product lies past fp16's largest number
     float* d_gu = dev(gu);
     uint16_t* d_h = zeros<uint16_t>(3 * 40);
-    v_swiglu(d_gu, 3, 40, d_h, nullptr);
+    const float gate = f16 ? 1.f / 16.f : 1.f;
+    v_swiglu(d_gu, 3, 40, d_h, nullptr, f16, gate);
     const auto hh = host(d_h, 3 * 40);
     double herr = 0;
     for (int r = 0; r < 3; ++r)
         for (int i = 0; i < 40; ++i) {
             const double g = gu[r * 80 + i], ref = g * sig(g) * gu[r * 80 + 40 + i];
-            herr = std::max(herr, std::fabs(bf16(hh[r * 40 + i]) - ref) / (std::fabs(ref) + 1e-2));
+            herr = std::max(herr, std::fabs(val(hh[r * 40 + i]) / gate - ref) / (std::fabs(ref) + 1e-2));
         }
-    expect(herr < 8e-3, "v_swiglu");
+    expect(herr < 8e-3, name("v_swiglu").c_str());
+    if (f16) {
+        std::vector<uint16_t> all(65536);
+        std::iota(all.begin(), all.end(), (uint16_t) 0);
+        uint16_t* d_w = dev(all);
+        v_weights_f16(d_w, 65536, nullptr);
+        const auto got = host(d_w, 65536);
+        int64_t wrong = 0;
+        for (size_t i = 0; i < all.size(); ++i) wrong += std::isnan(bf16(all[i])) ? !std::isnan(val(got[i])) : got[i] != basalt::kernels::f16_from_bf16(all[i]);
+        expect(wrong == 0, "v_weights_f16, every BF16 value");
+        cudaFree(d_w);
+    }
     for (void* x : {(void*) d_qkv, (void*) d_q, (void*) d_k, (void*) d_v, (void*) d_s, (void*) d_p, (void*) d_x, (void*) d_u,
                     (void*) d_gu, (void*) d_h})
         cudaFree(x);
@@ -840,7 +857,8 @@ int main(int argc, char** argv) {
         test_sdsa(KvFmt::Fp8);
         test_sdsa(KvFmt::Int8);
         test_topk_split();
-        test_vision();
+        test_vision(false);
+        test_vision(true);
         test_head_screen();
         if (do_bench) {
             decode_bench_detail::run_decode_grouped_bench();

@@ -1,5 +1,6 @@
 // src/models/mistral5/kernels/vision.cu - the image encoder's glue between its cuBLAS products
 // (basalt/models/mistral5/kernels.hpp). A block per row where a row reduces, its sums in a fixed order.
+#include "basalt/kernels/f16_bits.hpp"
 #include "basalt/models/mistral5/kernels.hpp"
 
 #include <cuda_bf16.h>
@@ -22,6 +23,13 @@ void check(const char* what) {
 __device__ __forceinline__ uint16_t to_bf16(float v) {
     const __nv_bfloat16 b = __float2bfloat16_rn(v);
     return *reinterpret_cast<const uint16_t*>(&b);
+}
+
+// (Lapilli) a value of the rows: BF16, or fp16 for a V100's tensor cores
+template <bool F16>
+__device__ __forceinline__ uint16_t to_row(float v) {
+    if constexpr (F16) return basalt::kernels::f16_row(v);
+    else return to_bf16(v);
 }
 
 // A block's sum, the warps' partial sums added in warp order.
@@ -58,23 +66,25 @@ __global__ void patches_kernel(const float* planar, int gx, int gy, int patch, f
     }
 }
 
+template <bool F16>
 __global__ void rms_bf16_kernel(const float* x, const float* w, int n, float eps, uint16_t* out) {
     __shared__ float red[32];
     const float* xr = x + (size_t) blockIdx.x * n;
     float ss = 0.f;
     for (int i = threadIdx.x; i < n; i += blockDim.x) ss += xr[i] * xr[i];
     const float inv = rsqrtf(block_sum(ss, red) / (float) n + eps);
-    for (int i = threadIdx.x; i < n; i += blockDim.x) out[(size_t) blockIdx.x * n + i] = to_bf16(xr[i] * inv * w[i]);
+    for (int i = threadIdx.x; i < n; i += blockDim.x) out[(size_t) blockIdx.x * n + i] = to_row<F16>(xr[i] * inv * w[i]);
 }
 
 // grid (rows, 3): y 0 q, 1 k, 2 v
+template <bool F16>
 __global__ void qkv_rope_kernel(const float* qkv, int gx, int heads, int hd, float theta, uint16_t* q, uint16_t* k,
                                 uint16_t* v) {
     const int r = blockIdx.x, part = blockIdx.y, W = heads * hd;
     const float* src = qkv + (size_t) r * 3 * W + (size_t) part * W;
     uint16_t* dst = (part == 0 ? q : part == 1 ? k : v) + (size_t) r * W;
     if (part == 2) {
-        for (int i = threadIdx.x; i < W; i += blockDim.x) dst[i] = to_bf16(src[i]);
+        for (int i = threadIdx.x; i < W; i += blockDim.x) dst[i] = to_row<F16>(src[i]);
         return;
     }
     const float y = (float) (r / gx), x = (float) (r % gx);
@@ -88,11 +98,12 @@ __global__ void qkv_rope_kernel(const float* qkv, int gx, int heads, int hd, flo
         float sn, cs;
         sincosf(ang, &sn, &cs);
         const float a = src[2 * j], b = src[2 * j + 1];
-        dst[2 * j] = to_bf16(a * cs - b * sn);
-        dst[2 * j + 1] = to_bf16(a * sn + b * cs);
+        dst[2 * j] = to_row<F16>(a * cs - b * sn);
+        dst[2 * j + 1] = to_row<F16>(a * sn + b * cs);
     }
 }
 
+template <bool F16>
 __global__ void softmax_kernel(const float* s, int n, uint16_t* p) {
     __shared__ float red[32];
     const float* row = s + (size_t) blockIdx.x * n;
@@ -102,14 +113,19 @@ __global__ void softmax_kernel(const float* s, int n, uint16_t* p) {
     float sum = 0.f;
     for (int i = threadIdx.x; i < n; i += blockDim.x) sum += __expf(row[i] - m);
     const float inv = 1.f / block_sum(sum, red);
-    for (int i = threadIdx.x; i < n; i += blockDim.x) p[(size_t) blockIdx.x * n + i] = to_bf16(__expf(row[i] - m) * inv);
+    for (int i = threadIdx.x; i < n; i += blockDim.x) {
+        const float v = __expf(row[i] - m) * inv;
+        p[(size_t) blockIdx.x * n + i] = to_row<F16>(F16 ? v * kImageProbTimes : v);
+    }
 }
 
-__global__ void swiglu_kernel(const float* gu, int f, uint16_t* out) {
+template <bool F16>
+__global__ void swiglu_kernel(const float* gu, int f, uint16_t* out, float times) {
     const float* row = gu + (size_t) blockIdx.x * 2 * f;
     for (int i = threadIdx.x; i < f; i += blockDim.x) {
         const float g = row[i];
-        out[(size_t) blockIdx.x * f + i] = to_bf16(g / (1.f + __expf(-g)) * row[f + i]);
+        const float v = g / (1.f + __expf(-g)) * row[f + i];
+        out[(size_t) blockIdx.x * f + i] = to_row<F16>(F16 ? v * times : v);
     }
 }
 
@@ -121,13 +137,22 @@ __global__ void unfold2_kernel(const uint16_t* x, int gx, int w, uint16_t* out) 
     }
 }
 
+template <bool F16>
 __global__ void gelu_kernel(const float* x, int64_t count, uint16_t* out) {
     for (int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x; i < count; i += (int64_t) gridDim.x * blockDim.x) {
         const float v = x[i];
         const float t = tanhf(0.7978845608028654f * (v + 0.044715f * v * v * v));
-        out[i] = to_bf16(0.5f * v * (1.f + t));
+        out[i] = to_row<F16>(0.5f * v * (1.f + t));
     }
 }
+
+// two weights a thread and step
+__global__ void weights_f16_kernel(uint32_t* w, int64_t pairs) {
+    for (int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x; i < pairs; i += (int64_t) gridDim.x * blockDim.x)
+        w[i] = basalt::kernels::f16_from_bf16_two(w[i]);
+}
+
+unsigned grid(int64_t n) { return (unsigned) std::min<int64_t>((n + kThreads - 1) / kThreads, 4096); }
 
 }  // namespace
 
@@ -136,24 +161,28 @@ void v_patches(const float* planar, int gx, int gy, int patch, float* out, void*
     check("v_patches");
 }
 
-void v_rms_bf16(const float* x, const float* w, int rows, int n, float eps, uint16_t* out, void* stream) {
-    rms_bf16_kernel<<<rows, kThreads, 0, (cudaStream_t) stream>>>(x, w, n, eps, out);
+void v_rms_bf16(const float* x, const float* w, int rows, int n, float eps, uint16_t* out, void* stream, bool f16) {
+    const auto kernel = f16 ? rms_bf16_kernel<true> : rms_bf16_kernel<false>;
+    kernel<<<rows, kThreads, 0, (cudaStream_t) stream>>>(x, w, n, eps, out);
     check("v_rms_bf16");
 }
 
 void v_qkv_rope(const float* qkv, int rows, int gx, int heads, int hd, float theta, uint16_t* q, uint16_t* k, uint16_t* v,
-                void* stream) {
-    qkv_rope_kernel<<<dim3(rows, 3), kThreads, 0, (cudaStream_t) stream>>>(qkv, gx, heads, hd, theta, q, k, v);
+                void* stream, bool f16) {
+    const auto kernel = f16 ? qkv_rope_kernel<true> : qkv_rope_kernel<false>;
+    kernel<<<dim3(rows, 3), kThreads, 0, (cudaStream_t) stream>>>(qkv, gx, heads, hd, theta, q, k, v);
     check("v_qkv_rope");
 }
 
-void v_softmax_bf16(const float* s, int64_t rows, int n, uint16_t* p, void* stream) {
-    softmax_kernel<<<(unsigned) rows, kThreads, 0, (cudaStream_t) stream>>>(s, n, p);
+void v_softmax_bf16(const float* s, int64_t rows, int n, uint16_t* p, void* stream, bool f16) {
+    const auto kernel = f16 ? softmax_kernel<true> : softmax_kernel<false>;
+    kernel<<<(unsigned) rows, kThreads, 0, (cudaStream_t) stream>>>(s, n, p);
     check("v_softmax_bf16");
 }
 
-void v_swiglu(const float* gu, int rows, int f, uint16_t* out, void* stream) {
-    swiglu_kernel<<<rows, kThreads, 0, (cudaStream_t) stream>>>(gu, f, out);
+void v_swiglu(const float* gu, int rows, int f, uint16_t* out, void* stream, bool f16, float times) {
+    const auto kernel = f16 ? swiglu_kernel<true> : swiglu_kernel<false>;
+    kernel<<<rows, kThreads, 0, (cudaStream_t) stream>>>(gu, f, out, times);
     check("v_swiglu");
 }
 
@@ -162,10 +191,17 @@ void v_unfold2(const uint16_t* x, int gx, int gy, int w, uint16_t* out, void* st
     check("v_unfold2");
 }
 
-void v_gelu_bf16(const float* x, int64_t count, uint16_t* out, void* stream) {
-    gelu_kernel<<<(unsigned) std::min<int64_t>((count + kThreads - 1) / kThreads, 4096), kThreads, 0, (cudaStream_t) stream>>>(
-        x, count, out);
+void v_gelu_bf16(const float* x, int64_t count, uint16_t* out, void* stream, bool f16) {
+    const auto kernel = f16 ? gelu_kernel<true> : gelu_kernel<false>;
+    kernel<<<grid(count), kThreads, 0, (cudaStream_t) stream>>>(x, count, out);
     check("v_gelu_bf16");
+}
+
+void v_weights_f16(uint16_t* w, int64_t n, void* stream) {
+    if (n <= 0) return;
+    if (n % 2 != 0 || reinterpret_cast<uintptr_t>(w) % 4 != 0) throw std::runtime_error("mistral5 v_weights_f16: pairs of weights only");
+    weights_f16_kernel<<<grid(n / 2), kThreads, 0, (cudaStream_t) stream>>>(reinterpret_cast<uint32_t*>(w), n / 2);
+    check("v_weights_f16");
 }
 
 }  // namespace basalt::models::mistral5
