@@ -373,8 +373,16 @@ bool Session::borrow_room(int tokens) {
     if (void* holder = m_.short_prompt_holder()) static_cast<Session*>(holder)->release_short_prompt();
     constexpr uint64_t kSlack = 16ull << 20;   // the buffers' alignment
     const uint64_t need = prefillp::chunk_bytes(m_.prompt_dims(), prefillp::widest_chunk(tokens), tokens) + kSlack;
+    const uint64_t beside = std::max(prefillp::kMargin, t->free_floor());
     core::OnDevice here(cs_[0].dev);
-    if (!t->lend_block(need, std::max(prefillp::kMargin, t->free_floor()), [this] { return give_back_room(); })) return false;
+    if (!t->lend_block(need, beside, [this] { return give_back_room(); })) {
+        uint64_t free_b = 0, total_b = 0;
+        (void) core::device_memory(-1, free_b, total_b, e);
+        basalt::log::info("basalt deepseek41", "the expert arena cannot lend its last %llu MiB (%llu MiB free beside it, %llu wanted): this "
+                          "prompt takes the place of the whole arena", (unsigned long long) (need >> 20), (unsigned long long) (free_b >> 20),
+                          (unsigned long long) (beside >> 20));
+        return false;
+    }
     room_ = {t->lent_data(), t->lent_bytes(), 0};
     op_[0]->lent_room = &room_;
     if (core::exp_flag("ds_arena_loan", 0) == 2) {   // diagnostic: no buffer may count on what an allocation holds
