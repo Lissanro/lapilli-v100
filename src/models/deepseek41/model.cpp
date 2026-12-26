@@ -21,6 +21,7 @@
 #include "basalt/kernels/exl3_kernels.hpp"
 #include "basalt/kernels/iq_kernels.hpp"
 #include "basalt/kernels/q6k_vhead.hpp"
+#include "basalt/kernels/volta_card.hpp"
 #include "basalt/platform/file.hpp"
 #include "basalt/platform/memory.hpp"
 #include "models/deepseek41/attn_batch.hpp"
@@ -322,8 +323,8 @@ core::ExpertTierSpec DsModel::tier_spec(int card) const {
         s.ring_pieces = prefillp::file_pieces(s.share_stride, platform::DirectFile::alignment());
     s.share_max_tokens = prefillp::kMaxChunk;
     // (Lapilli) the second card's rows of a prompt cross back summed per token, as FP16 rows, not one a (token, expert) pair: on two V100s
-    // the rows are most of what its x4 link carries (docs/configuration/diagnostics.md)
-    s.share_combine = s.share_sums16 = s.share_sums_plan = core::exp_flag("ds_peer_sums", 0) != 0;
+    // the rows were most of what its x4 link carries, and a prompt reads 8% to 24% faster (docs/configuration/diagnostics.md)
+    s.share_combine = s.share_sums16 = s.share_sums_plan = core::exp_flag("ds_peer_sums", volta::card() ? 1 : 0) != 0;
     // EXL3/STQ packs skip MMQ PeerShare and instead run parallel STQ peer prefill when a peer card has headroom.
     bool has_stq_layer = false;
     uint64_t max_stq_blob = 0;
