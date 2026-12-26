@@ -65,16 +65,15 @@ bool Session::launch_window(const int32_t* tokens, int rows, int64_t pos0, int h
     const uint64_t key = ((uint64_t) keys << 16) | ((uint64_t) head << 8) | (uint64_t) rows | ((uint64_t) lora_mask_ << 56);
     auto it = graphs_.find(key);
     if (it != graphs_.end()) return it->second.launch(stream_, err) && check(err);
-    if (direct_.insert(key).second) {   // a shape's first window runs direct
+    if (direct_.insert(key).second || graph_pause_.take()) {   // a shape's first window runs direct
         body(rows, head, keys, logits_, tap_);
         return check(err);
     }
     core::CapturedGraph gr;
-    if (!gr.begin(stream_, err)) return false;
-    body(rows, head, keys, logits_, tap_);
-    if (!gr.end(stream_, err)) return false;
-    if (!gr.launch(stream_, err)) return false;
-    graphs_.emplace(key, std::move(gr));
+    const core::CaptureRun ran = core::capture_or_direct(gr, stream_, [&] { body(rows, head, keys, logits_, tap_); },
+                                                         [&](std::string& e) { return graph_short(keys, e); }, err);
+    if (ran == core::CaptureRun::Failed) return false;
+    if (ran == core::CaptureRun::Captured) graphs_.emplace(key, std::move(gr));
     return check(err);
 }
 

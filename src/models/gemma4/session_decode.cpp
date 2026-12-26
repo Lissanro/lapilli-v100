@@ -195,14 +195,15 @@ model::Result Session::draft_begin(int32_t anchor, int64_t pos, int n) {
         auto it = ds_.graphs.find(n);
         if (it != ds_.graphs.end()) {
             if (!it->second.launch(stream_, err)) return {model::Status::Error, "gemma4: the drafter: " + err};
-        } else if (ds_.direct.insert(n).second) {
+        } else if (ds_.direct.insert(n).second || graph_pause_.take()) {
             draft_chain(n);
         } else {
             core::CapturedGraph gr;
-            if (!gr.begin(stream_, err)) return {model::Status::Error, "gemma4: the drafter: " + err};
-            draft_chain(n);
-            if (!gr.end(stream_, err) || !gr.launch(stream_, err)) return {model::Status::Error, "gemma4: the drafter: " + err};
-            ds_.graphs.emplace(n, std::move(gr));
+            const int64_t keys = full_keys_of(win_pos_ + win_rows_ - 1);
+            const core::CaptureRun ran = core::capture_or_direct(gr, stream_, [&] { draft_chain(n); },
+                                                                 [&](std::string& e) { return graph_short(keys, e); }, err);
+            if (ran == core::CaptureRun::Failed) return {model::Status::Error, "gemma4: the drafter: " + err};
+            if (ran == core::CaptureRun::Captured) ds_.graphs.emplace(n, std::move(gr));
         }
     } catch (const std::exception& e) {
         return {model::Status::Error, std::string("gemma4: the drafter: ") + e.what()};

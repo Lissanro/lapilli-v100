@@ -150,6 +150,7 @@ void Session::kv_trim(int64_t positions) {
         graphs_mask_ = 0;
         ds_.graphs.clear();
         ds_.direct.clear();
+        graph_pause_.reset();
     }
     pooled_.trim(positions, m_.kv_pool());
 }

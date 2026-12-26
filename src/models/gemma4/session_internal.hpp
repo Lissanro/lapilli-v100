@@ -8,6 +8,7 @@
 // segment's attention reading and writing its own session's caches.
 #pragma once
 
+#include "basalt/core/capture_or_direct.hpp"   // (Lapilli) a window whose graph finds no memory
 #include "basalt/core/conversation_cache.hpp"
 #include "basalt/core/device_copy.hpp"
 #include "basalt/core/expert_map.hpp"
@@ -278,11 +279,27 @@ private:
         }
         return x_->lora.ready(x_->R, m_.lora().hr(), err);
     }
+    core::GraphPause graph_pause_{256};                // (Lapilli) windows (and drafts) that run without a try at a graph
+    // (Lapilli) The card has no memory for a graph: what it was made for runs without one. The graphs of the launch bounds the
+    // conversation is past go back first (a set for each power of two of positions, kept for good: 8 MiB a graph on a V100), and
+    // the next window tries again; with none to give back, the next 256 go without a try.
+    bool graph_short(int64_t keys, std::string& err) {
+        (void) cudaGetLastError();
+        if (cudaStreamSynchronize(stream_) != cudaSuccess) {
+            err = "the session stream failed";
+            return false;
+        }
+        const size_t past = std::erase_if(graphs_, [&](const auto& g) { return ((g.first << 8) >> 24) != (uint64_t) keys; });
+        if (past == 0 && graph_pause_.start())
+            basalt::log::warn("basalt gemma4", "no device memory for a window's graph: its kernels are launched one by one");
+        return true;
+    }
     // (Lapilli) the window graphs made with adapters, and the shapes they ran direct (destroying a graph waits for a launch of it)
     void drop_lora_graphs() {
         for (auto it = graphs_.begin(); it != graphs_.end();) it = (it->first >> 56) != 0 ? graphs_.erase(it) : std::next(it);
         for (auto it = direct_.begin(); it != direct_.end();) it = (*it >> 56) != 0 ? direct_.erase(it) : std::next(it);
         graphs_mask_ = 0;
+        graph_pause_.reset();
     }
     const model::BatchView* view_ = nullptr;
     float* logits_ = nullptr;
