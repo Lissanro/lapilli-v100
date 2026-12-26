@@ -5,6 +5,7 @@
 #include "models/deepseek41/context_policy.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -35,6 +36,13 @@ constexpr int kShortChunk = 1024;                  // ... in chunks of this many
 constexpr double kPreRouteCycles = 4.3e6;           // main card SM-cycles a token takes in a layer before its routing (MMQ dense)
 constexpr double kPreRouteCyclesMxfp8 = 1.5e6;      // main card SM-cycles a token takes before routing (MXFP8 dense, measured)
 constexpr int64_t kAheadPairs = 50000;              // (token, slot) pairs from which a chunk stages its groups ahead: past a short chunk
+
+/// (Lapilli) The most tokens of a chunk whose experts' down weights are copied behind their rows' indices (--exp ds_down_last=V): none with 0,
+/// every chunk with 1, chunks of at most V tokens with more.
+inline int down_last_rows(double v) {
+    if (v == 1 || v >= INT_MAX) return INT_MAX;
+    return v > 0 ? (int) v : 0;
+}
 
 /// The first position that stops a read's rows short of the last layers. Each layer past `skip_layer` looks one window further
 /// back through its own window rows, and every row reaches the compressed rows of `skip_layer` anyway.

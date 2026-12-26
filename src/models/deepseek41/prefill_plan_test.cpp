@@ -41,6 +41,13 @@ static void prompt_room() {
     CHECK(r.take(3840) == bytes && r.used == 3840 && r.take(256) == bytes + 3840 && r.left() == 0);
 }
 
+// (Lapilli) --exp ds_down_last=V: never, in every chunk, in chunks of at most V tokens
+static void down_last() {
+    CHECK(down_last_rows(0) == 0 && down_last_rows(-3) == 0);
+    CHECK(down_last_rows(1) == INT_MAX && down_last_rows(1e12) == INT_MAX);
+    CHECK(down_last_rows(kGridChunk) == kGridChunk && down_last_rows(6000) == 6000);
+}
+
 static void early_experts() {
     using Plan = EarlyExperts;
     constexpr int n = Plan::kSlots;
@@ -114,6 +121,7 @@ static void early_experts() {
 
 int main() {
     prompt_room();
+    down_last();
     early_experts();
     constexpr uint64_t GiB = 1ull << 30;
     // Unaligned mixed-size experts must neither read outside the pack section nor
