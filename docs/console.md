@@ -164,6 +164,8 @@ Share in the top bar draws a share card, a PNG to post, of two kinds:
   build. It needs a loaded model with a measured speed.
 - **Bench:** the Benchmark's results, with Run again.
 
+(Lapilli) The card says Lapilli, based on Basalt, with both version numbers: the speeds are this fork's.
+
 Switch style flips a card to Salty's look, a trading card in one of his poses. Copy image needs HTTPS or `localhost`;
 Download works anywhere. The card is always in English, whatever the console's language.
 

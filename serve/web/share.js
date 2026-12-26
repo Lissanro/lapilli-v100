@@ -4,6 +4,10 @@
    clean. The card is always English: it is an image to post, and the canvas fonts are Geist's Latin subset.
    BTShare.open({ model, dec, pre, gpu, cpu, build }) draws the best card from topbar.js; with bench (bench.js's result) it draws the Bench card, and again adds a Run again button.
    Both cards have a second look, Salty's (drawSalty); Switch style flips between the two. */
+/* (Lapilli) the card signs the speeds of this fork: its name, its mark and its address, and the engine it is based on. */
+const BRAND = "Lapilli", BASED = "based on Basalt", SITE = "github.com/chris83-dev/lapilli-v100";
+const wordmark = (x, L) => { x.font = "700 66px Geist"; x.fillStyle = "#E9ECEE"; x.fillText(BRAND, L + 92, 118); const w = x.measureText(BRAND).width;
+ x.font = "500 22px Geist"; x.fillStyle = "#A7B0B8"; x.fillText(BASED, L + 92 + w + 18, 118); };
 function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function makeNoise(seed){const r=mulberry(seed),P=[];for(let i=0;i<256*256;i++)P.push(r());
  const g=(x,y)=>P[((y&255)<<8)|(x&255)],sm=t=>t*t*(3-2*t);
@@ -66,7 +70,7 @@ function drawBench(c,d){
  const L=72;
  if(d.markImg)x.drawImage(d.markImg,L,63,65,62);
  x.fillStyle="#E9ECEE";x.textBaseline="alphabetic";
- x.font='700 66px Geist';x.fillText("Basalt",L+92,118);
+ wordmark(x,L);
  x.font='500 36px Geist';x.fillStyle="#E9ECEE";x.fillText(d.model,L,196);
  x.font='500 22px Geist';x.fillStyle="#A7B0B8";if(d.gpu)x.fillText(d.gpu,L,232);
  const n=(v,dp)=>v==null?"-":v.toLocaleString("en-US",{minimumFractionDigits:dp,maximumFractionDigits:dp});
@@ -79,7 +83,7 @@ function drawBench(c,d){
   x.font='400 24px "Geist Mono"';x.fillStyle="#7E8993";x.fillText("tok/s",L+404,y);});
  x.fillStyle="rgba(46,56,66,.9)";x.fillRect(L,560,W-2*L,1);
  x.font='400 16px "Geist Mono"';x.fillStyle="#7E8993";x.fillText(d.build?`${d.date}  \u00b7  ${d.build}`:d.date,L,592);
- x.textAlign="right";x.fillText("basaltllm.com",W-L,592);x.textAlign="left";
+ x.textAlign="right";x.fillText(SITE,W-L,592);x.textAlign="left";
 }
 
 function drawBest(c,d){
@@ -89,7 +93,7 @@ function drawBest(c,d){
  const L=72;
  if(d.markImg)x.drawImage(d.markImg,L,63,65,62);
  x.fillStyle="#E9ECEE";x.textBaseline="alphabetic";
- x.font='700 66px Geist';x.fillText("Basalt",L+92,118);x.fillStyle="#E9ECEE";
+ wordmark(x,L);
  x.font='500 40px Geist';x.fillStyle="#E9ECEE";x.fillText(d.model,L,214);
  const stat=(sx,label,val)=>{x.font='500 13px "Geist Mono"';x.fillStyle="#7E8993";x.fillText(label.toUpperCase().split("").join(String.fromCharCode(8202)),sx,318);
   x.font='500 84px "Geist Mono"';x.fillStyle="#E9ECEE";x.fillText(val,sx,398);
@@ -100,7 +104,7 @@ function drawBest(c,d){
  x.font='400 18px "Geist Mono"';x.fillStyle="#7E8993";if(d.cpu)x.fillText(d.cpu,L,522);
  x.fillStyle="rgba(46,56,66,.9)";x.fillRect(L,560,W-2*L,1);
  x.font='400 16px "Geist Mono"';x.fillStyle="#7E8993";x.fillText(d.build?`${d.date}  \u00b7  ${d.build}`:d.date,L,592);
- x.textAlign="right";x.fillText("basaltllm.com",W-L,592);x.textAlign="left";
+ x.textAlign="right";x.fillText(SITE,W-L,592);x.textAlign="left";
 }
 
 /* The playful Bench card, the Switch style button's other look: Salty on a trading card, one of six poses at random. Basalt colours
@@ -183,12 +187,12 @@ function drawSalty(c, d) {
  }
  x.font = 'italic 400 16px Geist'; x.fillStyle = "#A7B0B8"; x.fillText(`“${p.flavor}”`, L, 534, R - L);
  if (d.markImg) x.drawImage(d.markImg, L, 560, 32, 31);
- x.font = '700 30px Geist'; x.fillStyle = "#E9ECEE"; x.fillText("Basalt", L + 44, 587);
+ x.font = '700 30px Geist'; x.fillStyle = "#E9ECEE"; x.fillText(BRAND, L + 44, 587);
  // the build beside the wordmark, small and dim, on its baseline
- if (d.build) { const vx = L + 44 + x.measureText("Basalt").width + 14; x.font = '400 13px "Geist Mono"'; x.fillStyle = "#6B7682"; x.fillText(d.build, vx, 587); }
+ if (d.build) { const vx = L + 44 + x.measureText(BRAND).width + 14; x.font = '400 13px "Geist Mono"'; x.fillStyle = "#6B7682"; x.fillText(d.build, vx, 587); }
  // the site in the bottom-right corner, over the glow
  x.save(); x.textAlign = "right"; x.shadowColor = "rgba(0,0,0,.85)"; x.shadowBlur = 6; x.font = '400 15px "Geist Mono"'; x.fillStyle = "#E9ECEE";
- x.fillText("basaltllm.com", W - 40, 587); x.restore();
+ x.fillText(SITE, W - 40, 587); x.restore();
 }
 
 const drawCard=(c,d)=>d.pose?drawSalty(c,d):d.bench?drawBench(c,d):drawBest(c,d);
@@ -208,8 +212,8 @@ const BTShare = (function () {
 
   // the mark without its tile, cropped to the columns
   async function markImage() {
-    const svg = (await (await fetch("web/mark.svg")).text()).replace(/<rect[^>]*rx="14"[^>]*\/>/, "")
-      .replace('viewBox="0 0 64 64" width="64" height="64"', 'viewBox="9.4 10.4 45.2 43.2" width="452" height="432"');
+    const svg = (await (await fetch("web/lapilli-logo.svg")).text())
+      .replace('viewBox="0 0 32 32"', 'viewBox="4 3.7 25.4 24.2" width="452" height="431"');
     const img = new Image();
     img.src = "data:image/svg+xml;base64," + btoa(svg);
     await img.decode();
@@ -251,7 +255,7 @@ const BTShare = (function () {
     host.innerHTML = `<div class="shr" role="dialog" aria-modal="true" data-i18n-aria-label="${d.bench ? "topbar.bench" : "topbar.bestSession"}"><div class="cv"><canvas id="sh-card" width="1200" height="630"></canvas><div class="sc1"></div>`
       + `<button type="button" class="xb" id="sh-close" data-i18n-aria-label="topbar.close">${ICON.close}</button>`
       + `<div class="bs">${d.again?`<button type="button" class="btn q" id="sh-again" data-i18n="bench.again"></button>`:""}<button type="button" class="btn q" id="sh-style">${ICON.swap}<span data-i18n="topbar.switchStyle"></span></button><button type="button" class="btn" id="sh-copy">${ICON.copy}<span data-i18n="topbar.copyImage"></span></button>`
-      + `<a class="btn q" id="sh-dl" download="basalt-card.png" href="#">${ICON.down}<span data-i18n="topbar.download"></span></a></div></div><p class="note" id="sh-note" role="status"></p></div>`;
+      + `<a class="btn q" id="sh-dl" download="lapilli-card.png" href="#">${ICON.down}<span data-i18n="topbar.download"></span></a></div></div><p class="note" id="sh-note" role="status"></p></div>`;
     BTI18N.apply(host);
     document.body.append(host);
     host.addEventListener("mousedown", e => { if (e.target === host) close(); });
@@ -267,7 +271,7 @@ const BTShare = (function () {
     if (host !== mine) return;
     const canvas = host.querySelector("#sh-card");
     const card = { bench: d.bench, dec: d.dec, pre: d.pre, model: d.model, gpu: d.gpu, cpu: d.cpu, build: d.build, date: new Date((d.bench && d.bench.at) || Date.now()).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }), markImg };
-    const name = "basalt-" + (d.model || "card").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const name = "lapilli-" + (d.model || "card").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     const draw = () => {
       drawCard(canvas, card);
       blob = null;

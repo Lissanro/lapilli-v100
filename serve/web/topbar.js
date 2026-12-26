@@ -190,7 +190,8 @@ const BTBar = (function () {
   /* what the Bench panel and card show: the loaded model, the cards, the host and the engine build */
   // the build, as the tag copies it: v0.10.0 (2b6848c5cb); for the card: v0.10.0 · 2b6848c5cb (the commit when the binary names one)
   const buildText = b => `v${b.version}${b.commit ? ` (${b.commit})` : ""}`;
-  const buildOf = b => b && b.version ? [`v${b.version}`, b.commit || ""].filter(Boolean).join(" \u00b7 ") : "";
+  // (Lapilli) the card signs this fork: its own number first, then Basalt's (v0.18.0 · Basalt 0.11.0 · 2b6848c5cb)
+  const buildOf = (b, own) => b && b.version ? [...(own ? [`v${own}`, `Basalt ${b.version}`] : [`v${b.version}`]), b.commit || ""].filter(Boolean).join(" \u00b7 ") : "";
   // the Share card's figures: the state's best decode and best prefill since the server started
   function shareData() {
     if (!M || !M.live) return null;
@@ -208,7 +209,7 @@ const BTBar = (function () {
     const cpu = [shortCpu(st.cpu_name), ram].filter(Boolean).join("  /  ");
     const m = M && (M.models || []).find(x => x.status.value === "loaded" && !x.asleep);
     const busy = live.state === "reading" || live.state === "generating" || live.state === "loading" || live.queued > 0 || (((live.slots || {}).active) || 0) > 0;
-    return { model: m ? m.id : "", ready: !!m && live.state !== "asleep", busy, gpu, cpu, build: buildOf(M && M.build) };
+    return { model: m ? m.id : "", ready: !!m && live.state !== "asleep", busy, gpu, cpu, build: buildOf(M && M.build, ((M && M.engine) || {}).lapilli) };
   }
 
   /* ---- markup ---- */
