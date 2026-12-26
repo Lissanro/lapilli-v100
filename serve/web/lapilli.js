@@ -2250,7 +2250,7 @@ function supprimerConv(id) {
   const [retiree] = convs.splice(i, 1);
   const etaitCourante = courante === id;
   if (etaitCourante) courante = null;
-  garderConvs(); dessinerConvs();
+  garderConvs(); dessinerConvs(); memoire.ecrire("supprimee", {id, t: Date.now()});      // the browser's other tabs remove it too
   if (etaitCourante) dessinerFil();
   annonce("info", tr("Conversation deleted", "Conversation supprimée"), retiree.titre, 7000, {libelle: tr("Undo", "Annuler"), faire: () => {
     convs.push(retiree);

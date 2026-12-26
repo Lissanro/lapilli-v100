@@ -26,3 +26,38 @@ const memoire = {
       "Jusqu'à la fermeture de la page seulement\u00a0: ce navigateur bloque le stockage.") : phrase;
   },
 };
+
+/** What another tab of this browser wrote joins this page's conversations. Each tab writes its whole list: the last one to write dropped
+ *  what the others had begun. One this page is writing stays as it is here, and one missing there stays too: that tab may not know it (a
+ *  deletion is told apart, below). */
+function joindreConvs(autres) {
+  if (Partage.actif() || Partage.attente() || !Array.isArray(autres)) return;                // the server keeps them
+  const ici = new Map(convs.map((c) => [c.id, c])), ecrite = (enCours || compactage || {}).c;
+  let change = false, ouverte = false;
+  for (const a of autres) {
+    const c = ici.get(a.id);
+    if (c && (c === ecrite || !(a.modifie > c.modifie))) continue;
+    nettoyerConv(a);
+    if (c) Object.assign(c, a); else convs.push(a);
+    change = true;
+    if (a.id === courante) ouverte = true;
+  }
+  if (!change) return;
+  convs.sort((a, b) => b.modifie - a.modifie);
+  dessinerConvs();
+  if (ouverte) dessinerFil();
+}
+addEventListener("storage", (e) => {
+  if (typeof convs === "undefined") return;          // lapilli.js, still on its way, reads them all as it starts
+  if (e.key === "lapilli.conversations") joindreConvs(memoire.lire("conversations", []));
+  if (e.key !== "lapilli.supprimee" || !e.newValue || Partage.actif() || Partage.attente()) return;
+  const {id} = JSON.parse(e.newValue), i = convs.findIndex((c) => c.id === id);
+  if (i < 0 || convs[i] === (enCours || compactage || {}).c) return;
+  convs.splice(i, 1);
+  if (courante === id) {
+    courante = null; dessinerFil();
+    annonce("info", tr("Conversation deleted in another tab", "Conversation supprimée dans un autre onglet"), "", 5000);
+  }
+  dessinerConvs();
+});
+addEventListener("pageshow", (e) => { if (e.persisted) joindreConvs(memoire.lire("conversations", [])); });    // left, then come back to: it heard nothing
