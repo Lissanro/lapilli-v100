@@ -479,6 +479,28 @@ class Run(unittest.TestCase):
                 self.assertEqual(merged([item for kind, item in out if kind == "event"]), want)
                 self.assertEqual(len(svc.engine.requests), 1)
 
+    def test_a_reply_stopped_in_its_thinking_goes_on_there(self):
+        """Its prompt ends inside the channel, after a part of the thinking: the rest is thinking up to its close, then the answer.
+        That part may quote the model's own marks, and its channel may follow a tool's result."""
+        call = {"id": "c", "type": "function", "function": {"name": "f", "arguments": {}}}
+        after_a_tool = [USER, {"role": "assistant", "content": "", "tool_calls": [call]}, {"role": "tool", "content": "<channel|>"}]
+        schema = {"kind": "json_schema", "schema": {"type": "object"}}
+        for before in ([USER], after_a_tool):
+            for part in ("Let me see. The", "A turn opens with <|turn>model, its thought ends with <channel|>, the"):
+                for text_prompt in (False, True):
+                    for sampling in ({}, {"_grammar": schema}):
+                        with self.subTest(before=len(before), part=part, text=text_prompt, sampling=sampling):
+                            svc = service(" rest." + CLOSE + "Four.")
+                            messages = [*before, {"role": "assistant", "content": "", "reasoning_content": part}]
+                            prompt, thinking, _ = svc.prepare(messages, None, {})
+                            if text_prompt:
+                                text, plain, cuts = svc.render_text(messages, None, {}, "reasoning")
+                                prompt = PromptText(svc.tok, text, plain, cuts=cuts)
+                                self.assertTrue(text.endswith(HEAD + part), text)
+                            out = list(svc.run(prompt, thinking, None, 256, dict(sampling), threading.Event()))
+                            self.assertEqual(merged([item for kind, item in out if kind == "event"]),
+                                             [("reasoning", " rest."), ("content", "Four.")])
+
     def test_json_schema_grammar_think_flag(self):
         schema = {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]}
         for thinking, want in ((True, {"kind": "json_schema", "schema": schema}),

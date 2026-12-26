@@ -33,10 +33,11 @@ QUOTE = '<|"|>'                         # wraps a string value
 END_TURN = "<turn|>"
 EOS = "<eos>"
 RESPONSE = "<|tool_response>"
+TURN = "<|turn>"
 IMAGE = "<|image>"
 IMAGE_PAD = "<|image|>"
 IMAGE_END = "<image|>"
-OWN_TOKENS = (BOS, EOS, "<pad>", "<|turn>", END_TURN, "<|think|>", CHANNEL, CLOSE, "<|tool>", "<tool|>", CALL, CALL_END,
+OWN_TOKENS = (BOS, EOS, "<pad>", TURN, END_TURN, "<|think|>", CHANNEL, CLOSE, "<|tool>", "<tool|>", CALL, CALL_END,
               RESPONSE, "<tool_response|>", QUOTE, IMAGE, IMAGE_PAD, IMAGE_END, "<|audio>", "<|audio|>", "<audio|>", "<|video|>")
 MARK0 = 0xF2500                         # the marks of the dialect's own tokens while a message is rendered
 _NUMBER = re.compile(r"-?\d+(\.\d+)?([eE][+-]?\d+)?")
@@ -134,6 +135,26 @@ def _value(s: str, i: int):
     if _NUMBER.fullmatch(raw):
         return (float(raw) if any(c in raw for c in ".eE") else int(raw)), min(ends)
     raise ValueError(f"{raw!r} is no value")
+
+
+def _in_thought(prompt, tokenizer) -> bool:
+    """(Lapilli) Whether a prompt, as text or as tokens, ends inside a thought channel: the last mark that opens a turn, or
+    opens or closes a channel, is the one that opens a channel. A mark that a message only quotes is plain text."""
+    marks = (TURN, CLOSE, CHANNEL)
+    if not isinstance(prompt, PromptText):
+        ids = [tokenizer.encode(mark, parse_special=True) for mark in marks]
+        return next(([t] == ids[2] for t in reversed(prompt) if [t] in ids), False)
+    text, plain, end = prompt.text, list(prompt.plain), len(prompt.text)
+    while end > 0:
+        at = -1
+        for mark in marks:                  # each looked for after the last one found: a new turn ends a few characters on
+            at = max(at, text.rfind(mark, max(at, 0), end))
+        while plain and plain[-1][0] > at:
+            plain.pop()
+        if not plain or plain[-1][1] <= at:
+            return at >= 0 and text.startswith(CHANNEL, at)
+        end = at
+    return False
 
 
 class Gemma4Parser:
@@ -504,14 +525,10 @@ class Gemma4(Dialect):
     def parser_for_prompt(self, prompt, tokenizer, thinking, tools, stream_tools=True, grammar=None):
         if thinking:
             # In a fresh turn the model may open a thought channel, answer or call directly. After a tool result the
-            # template has already written HEAD, so even a JSON-looking first token is reasoning until CLOSE.
-            if isinstance(prompt, PromptText):
-                prefilled = prompt.text.endswith(HEAD)
-            else:
-                opening = tokenizer.encode(HEAD, parse_special=True)
-                prefilled = list(prompt[-len(opening):]) == opening
+            # template has already written HEAD, so even a JSON-looking first token is reasoning until CLOSE. (Lapilli) So
+            # is what follows a reply stopped in its thinking, which goes on there (Service.continuation).
             return Gemma4Parser(thinking=thinking, tools=tools, stream_tools=stream_tools,
-                                reply_opens_think=not prefilled)
+                                reply_opens_think=not _in_thought(prompt, tokenizer))
         return self.parser(thinking, tools, stream_tools=stream_tools)
 
     def literal_tags(self, controls):
