@@ -32,6 +32,21 @@ class TheMonitorSaysWhatIsThere(unittest.TestCase):
                                 "{titles: [title('carte0'), title('carte1')]}")
                 self.assertEqual(got["titles"][:len(cards)], names)
 
+    def test_a_response_set_aside_waits(self):
+        """Several long responses at once: the engine sets one aside until the cards have room (state "preempted" in /slots). Its slot
+        said "Idle" over that response's own figures."""
+        row = {"id": 1, "is_processing": True, "n_ctx": 8192, "ctx_used": 4100, "generated": 100, "prompt_tokens": 4000,
+               "path": "/v1/chat/completions", "api": "openai", "tok_s": 0.0}
+        for state, live, badge, figure in (("preempted", "generating", "Waiting for room", "Waiting"), ("decoding", "generating", "Writing", "0.0"),
+                                           ("preempted", "idle", "Idle", "Idle")):
+            with self.subTest(state=state, live=live):
+                active = int(live != "idle")
+                got = self.draw({"live": {"state": live, "slots": {"total": 2, "active": active}}},
+                                "{badge: elements['cr-etat-1'].textContent, figure: elements['cr-v-1'].textContent}",
+                                f"""run('Moniteur.montrerSousVue("creneaux")'); run('Moniteur.dessiner({{live: {{}}}})'); await wait();
+                                requests(/slots/)[0].ok(json({json.dumps([{"id": 0}, {**row, "state": state}])})); await wait();""")
+                self.assertEqual(got, {"badge": badge, "figure": figure})
+
 
 if __name__ == "__main__":
     unittest.main()

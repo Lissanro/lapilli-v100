@@ -598,21 +598,21 @@ const Moniteur = (() => {
     // /slots and /metrics are read one after the other: at the end of a response the slots may still say "decoding" while
     // /metrics, which the header's pill shows, says nothing runs; then the slots show their last figures, idle - never a
     // "Writing" slot beside an "Idle" pill (whichever of the two readings is newer)
-    const live = (m && m.live) || {};
-    const fini = live.state === "idle" && !((live.slots || {}).active > 0);
+    const live = (m && m.live) || {}, fini = live.state === "idle" && !((live.slots || {}).active > 0);
     creneaux.rangs.forEach((s0, i) => {
       const s = fini && (s0.is_processing || s0.state === "decoding" || s0.state === "prefill") ? {...s0, state: "idle", is_processing: false} : s0;
-      const etat = s.state === "decoding" ? ["badge--ecriture allume", tr("Writing", "Écriture")] : s.state === "prefill" ? ["badge--lecture allume", tr("Reading", "Lecture")] : ["", tr("Idle", "Au repos")];
+      const etat = s.state === "decoding" ? ["badge--ecriture allume", tr("Writing", "Écriture")]
+        : s.state === "prefill" ? ["badge--lecture allume", tr("Reading", "Lecture")]
+        : s.state === "preempted" ? ["badge--attente allume", tr("Waiting for room", "En attente de place")] : ["", tr("Idle", "Au repos")];
       const be = $(`cr-etat-${i}`);
-      be.className = `badge ${etat[0]}`;
-      be.textContent = etat[1];
+      be.className = `badge ${etat[0]}`; be.textContent = etat[1];
       if (s.state === "decoding") { chiffre(`cr-v-${i}`, `cr-u-${i}`, nf(s.tok_s, 1)); }
       else if (s.state === "prefill") {
         const p = s.prompt_tokens ? (s.prefill_done || 0) / s.prompt_tokens : null;
         $(`cr-v-${i}`).textContent = p == null ? tr("Reading", "Lecture") : tr(`${nf(p * 100)}%`, `${nf(p * 100)}\u00a0%`);
         $(`cr-u-${i}`).hidden = false;
         $(`cr-u-${i}`).textContent = tr("read", "lus");
-      } else { $(`cr-v-${i}`).textContent = tr("Idle", "Au repos"); $(`cr-u-${i}`).hidden = true; }
+      } else { $(`cr-v-${i}`).textContent = s.state === "preempted" ? tr("Waiting", "En attente") : tr("Idle", "Au repos"); $(`cr-u-${i}`).hidden = true; }
       if (s.state === "decoding") $(`cr-u-${i}`).textContent = tr("tokens/s", "jetons/s");
       $(`cr-s-${i}`).innerHTML = morceaux(s.is_processing ? [pointDe(s.path), s.api === "anthropic" ? tr("Anthropic API", "API Anthropic") : s.api ? tr("OpenAI API", "API OpenAI") : null,
         s.started ? tr(`started ${quand(s.started * 1000, true)}`, `début ${quand(s.started * 1000, true)}`) : null] : [tr("figures of its last request", "chiffres de sa dernière requête")]);
