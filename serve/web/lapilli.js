@@ -3464,7 +3464,7 @@ $("btn-arreter").onclick = () => { if (compactage) compactage.controleur.abort()
 
 function messagesApi(c, sauf) { return messagesDe(vueModele(c.messages.filter((m) => m !== sauf))); }
 function messagesDe(liste, sansReflexion = false) {
-  const out = [];
+  const out = [], aveugle = santeLue && !sante.images && sante.model === modeleServi();   // (an image would be refused, with the message)
   for (const m of liste) {
     if (estNoeud(m)) { out.push({role: "user", content: COMPACTION.GABARIT + m.texte}); continue; }   // the summary, framed
     if (m.role === "user") {
@@ -3475,8 +3475,8 @@ function messagesDe(liste, sansReflexion = false) {
       // to the model instead of vanishing
       const imgs = m.images || [];
       out.push({role: "user", content: !imgs.length ? texteMsg : [...(texteMsg ? [{type: "text", text: texteMsg}] : []),
-        ...imgs.map((i) => (i.image ? {type: "image_url", image_url: {url: i.image}}
-                                    : {type: "text", text: `[image "${i.nom}": no longer kept by this browser]`}))]});
+        ...imgs.map((i) => (i.image && !aveugle ? {type: "image_url", image_url: {url: i.image}}
+          : {type: "text", text: `[image "${i.nom}": ${i.image ? "this model reads text only" : "no longer kept by this browser"}]`}))]});
     } else {
       // a turn without text (only thinking, a stop, an error) stays a Lapilli turn: the history alternates.
       // The thinking goes back with its answer: Flash-Next's chat template keeps it by default, and the server then
