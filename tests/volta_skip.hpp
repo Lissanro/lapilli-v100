@@ -22,6 +22,7 @@ inline bool frozen_bits_ok(unsigned long long got, unsigned long long upstream, 
     std::printf("%s: a V100's recorded bits %016llx: %s\n", what, v100, ok ? "the same" : "DIFFERENT");
     return ok;
 #else
+    (void) v100;
     std::printf("%s: no bits recorded for a V100 with this standard library: not judged\n", what);
     return true;
 #endif
