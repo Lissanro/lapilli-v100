@@ -4,6 +4,9 @@ Baidu's **ERNIE-5.5-Flash-Preview** ([Hugging Face](https://huggingface.co/baidu
 weights). Runs with the same command as any model: `basalt serve PACK`. What it supports next to the others:
 [models](index.md). Rounding and quality: [precision](../precision/ernie55.md).
 
+(Lapilli) This page is Basalt's, for Blackwell cards: this model does not compile for a V100, and Lapilli's release does not
+carry it.
+
 The preview release is text-only (no vision encoder).
 
 ## Pack

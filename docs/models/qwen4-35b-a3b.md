@@ -88,7 +88,8 @@ For a separate reasoning channel, try `"low"` and validate the answer before par
 
 ## Images and video
 
-Images need `--vision dynamic` (`basalt serve` starts with vision off). Each image takes 64 to 16,384 merged tokens
+Images need `--vision dynamic`, which (Lapilli) `basalt serve` picks by itself for a pack with the image encoder
+(`--vision off` turns it off). Each image takes 64 to 16,384 merged tokens
 (the processor's `longest_edge` is 16,777,216 pixels). The encoder releases its workspace between requests.
 
 - In [tensor mode](../configuration/gpus.md#tensor-mode) both cards keep their expert weights. The encoder allocates

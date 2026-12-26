@@ -3,6 +3,9 @@
 Tencent's Hy4-flash (`tencent/Hy4-flash`). Runs with the same command as any model: `basalt serve PACK`. What it supports next
 to the others: [models](index.md). Rounding and quality: [precision](../precision/hy4-flash.md).
 
+(Lapilli) The figures of this page are Basalt's, measured on Blackwell cards. What two V100s do with this model is in the
+[README](../../README.md#hy4-flash-on-two-v100s).
+
 ## Pack
 
 The pack is `Hy4-flash-NVFP4.basalt` (158.7 GB), built from Tencent's BF16 checkpoint (Tencent Hy License 1.0) with the vision
@@ -94,7 +97,7 @@ The `hy4flash` architecture (code in `src/models/hy4flash`): 42 layers over four
 
 `gpu` names the cards and `gpu-mode` what they do ([GPUs](../configuration/gpus.md)): `"gpu": "all", "gpu-mode": "peer"` on a
 machine with several. The model runs `peer` on up to four cards (the main card and three peers) and `split` on two; `tensor` is
-refused with the modes it runs.
+refused with the modes it runs. (Lapilli) Every card must be a V100, and several cards named without `gpu-mode` run `peer`.
 
 - **Peer:** the shared expert tier as DeepSeek's: each peer holds the experts of one block of layers, sized to its free memory (or by
   `gpu-share`), computes them in every decode window and takes its share of each prompt chunk. A peer that would hold nothing is
@@ -104,7 +107,7 @@ refused with the modes it runs.
   with the output head, sampling, and the DFly2 drafter; each card runs its own expert tier over one shared CPU expert pool and
   its own KV pool, and the slots work across both cards. The automatic cut weights each routed layer by its share of both cards' leftover
   expert VRAM so both cards balance expert hit rates; a cut past layer 25 is refused while drafting (the drafter reads target layers
-  25..41 on the second card). Best for two symmetric smaller Blackwell cards (such as two 16 GB cards), where splitting dense weights,
+  25..41 on the second card). Best for two symmetric smaller cards (such as two 16 GB cards), where splitting dense weights,
   caches, and expert slots raises per-layer VRAM residency over `peer`; on a single 32 GB card or strongly asymmetric dual-GPU setups,
   single-GPU or `peer` remains faster.
 

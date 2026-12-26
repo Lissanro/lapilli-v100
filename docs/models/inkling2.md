@@ -3,6 +3,10 @@
 Thinking Machines Lab's Inkling 2 Mini (Apache-2.0). Runs with the same command as any model: `basalt serve PACK`. What it
 supports next to the others: [models](index.md). Rounding and quality: [precision](../precision/inkling2.md).
 
+(Lapilli) The figures of this page are Basalt's, measured on Blackwell cards. On a V100, take the pack
+`Inkling-2-Mini-NVFP4-DQ8.basalt` at the revision the [README](../../README.md#inkling-2-mini-on-one-v100) gives: it is the one
+measured there, and the `MX8` pack below has not been tested on a V100.
+
 ## Pack
 
 The default download is `Inkling-2-Mini-NVFP4-MX8.basalt` (19.6 GB, SHA-256
@@ -223,11 +227,11 @@ about 14,100, 13,300, 12,200 and 8,900 tok/s.
 On when the pack has the DSpark drafter. One block pass drafts up to seven tokens: three dense layers over the anchor and seven
 mask rows, reading keys and values made from the target's visits 5, 23 and 41 and its final state, then a recurrent Markov
 head over the target's head (screened through 2-bit copies of its rows). The draft policy picks each window by expected
-tokens per millisecond (`include/basalt/spec/draft_policy.hpp`). `--spec N` caps the window (default 8: the last accepted token
-plus the block); `--spec 1` turns it off. The target checks every draft: output is plain decoding's.
+tokens per millisecond (`include/basalt/spec/draft_policy.hpp`). `--spec N` caps the window (default 16 while prompt lookup is on,
+8 with `--suffix-draft 0`: the last accepted token plus the block); `--spec 1` turns it off. The target checks every draft: output is plain decoding's.
 A window also takes a draft copied from an earlier repeat of at least 3 tokens of the context when the policy expects
-more from it than from the block: a 2,405-token copy prompt decodes 13 % faster. The model takes no `--suffix-draft` flag, so the
-threshold stays 3.
+more from it than from the block: a 2,405-token copy prompt decodes 13 % faster. `--suffix-draft N` sets another threshold, and
+`0` leaves the drafter alone.
 
 ## Parallel slots
 

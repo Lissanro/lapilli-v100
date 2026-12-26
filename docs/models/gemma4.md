@@ -4,6 +4,9 @@ Google's Gemma 4 (Apache-2.0) instruction models: the 26B A4B (routed experts), 
 runs every size; each runs with the same command as any model: `basalt serve PACK`. What it supports next to the others:
 [models](index.md).
 
+(Lapilli) The figures of this page are Basalt's, measured on Blackwell cards. The 26B A4B's on a V100 are in the
+[README](../../README.md#gemma-4-26b-a4b-on-one-v100); the 31B and the 12B have not been measured there.
+
 ## Pack
 
 Built from Google's BF16 checkpoint and, for drafting, its assistant drafter by
@@ -56,6 +59,8 @@ The `gemma4` architecture (code in `src/models/gemma4`):
 
 ## Prompt and decode
 
+(Lapilli) Basalt's description, on Blackwell: a V100 has no FP8, FP4 or int8 tensor cores and runs these products on its own kernels.
+
 - **Prompt:** a read longer than a decode window runs in chunks of up to 2,048 rows: the projections and the MLP as W8A8
   products on the FP8 tensor cores (activations rounded per row; an NVFP4 MLP W4A4 on the FP4 tensor cores), the router
   over the chunk in fp32, the experts on the FP4 tensor cores (two FP4 terms per activation, about 8 bits), an MXFP8
@@ -86,7 +91,9 @@ Served on one card, every pack backs its slots' caches from the KV pool ([contin
 the pool keeps room for one conversation of the whole context, the 26B A4B's expert tier takes what that leaves, and its
 batch windows hold 16 rows a slot up to 64 while every expert is on the card (16 when some are in RAM, whose prompt chunks read
 between the windows). One request runs at a time unless `--max-running N` asks for up to 64. With
-`--kv-pool full` (or N tokens) the pool's pages are held from start (running.md). What fits beside the weights
+`--kv-pool full` (or N tokens) the pool's pages are held from start (running.md). (Lapilli) Without the driver's virtual memory
+(a V100 under Windows) each slot holds its whole context from the start, and the 26B A4B's batch windows hold 16 rows
+in all (`BASALT_GEMMA4_WIDE_WINDOWS=1` gives Basalt's widths back). What fits beside the weights, on Basalt's Blackwell cards
 (one slot, the drafter loaded, vision on for the 26B A4B and the 31B, as the engine plans it at start):
 
 | Model | Card | Weights on the card | fp16 caches | `--kv fp8` |
@@ -120,6 +127,8 @@ holds them), and the buffers come back when the pictures are read. On an RTX 509
 its first token in 70 to 120 ms (the region's copy, the encoder and the prompt).
 
 ## Speed
+
+(Lapilli) Basalt's measurements, on Blackwell.
 
 An RTX 5090 at 400 W, `--kv fp8`, drafting on, one slot, vision on for the 26B A4B and the 31B, the second of two runs of
 three chat requests (thinking off: an explanation at temperature 0.6, a JSON list at 0 and an essay at 0.6) and a 16K-token

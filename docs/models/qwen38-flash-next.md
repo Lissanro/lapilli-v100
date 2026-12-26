@@ -81,6 +81,7 @@ tiers need earlier traffic to warm up. A request that starts with cold tiers kee
 Once warm, they can serve the first complete proposal from a request that has run alone. After a shared
 round, the remaining request has to sustain high acceptance on its own.
 The engine captures the wider graph on demand, and the neural draft window stays at eight rows.
+(Lapilli) On a V100 this is off by default, until its wider windows are measured there; `--exp series=1` turns it on.
 
 ## Parallel slots
 

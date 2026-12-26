@@ -5,6 +5,11 @@ under the Mistral 5 Ecosystem Open-Weight License, a modified MIT: see the check
 terms): 95B parameters, about 7B active a token, text and images. Runs with the same command as any model:
 `basalt serve PACK`. What it supports next to the others: [models](index.md).
 
+(Lapilli) This page describes Blackwell cards, and its figures are Basalt's. A V100 runs this model on its own kernels: it reads a
+prompt in decode windows of 16 rows unless `--exp prompt_chunks_v70=N` is given
+([diagnostics](../configuration/diagnostics.md)), it starts without the drafter (`--spec 4` turns it on), and it refuses
+`--gpu-mode tensor`. No speed or quality has been measured on V100s yet.
+
 ## Pack
 
 The pack is [jesdga/Mistral-5-Nano-Basalt](https://huggingface.co/jesdga/Mistral-5-Nano-Basalt) on Hugging Face:
@@ -201,8 +206,8 @@ lookups itself. That takes more RAM (the start line "RAM expert tier" gives it);
 ## Flags
 
 - `--max-context N`: default 32,768, 1,024 up to 1,048,576 (the model's training length; there is no scaling to go past it).
-- `--spec N`: the verify window with the MTP drafter (default 4: the anchor and three drafts); below 2 the drafter is off
-  and not loaded. With one slot and three drafts, greedy lookup can use a longer window when the KV pages are
+- `--spec N`: the verify window with the MTP drafter (default 4: the anchor and three drafts; (Lapilli) 0 on a V100); below 2
+  the drafter is off and not loaded. With one slot and three drafts, greedy lookup can use a longer window when the KV pages are
   already mapped. On one card it can propose up to 31 tokens from a matching suffix or a repeating sequence in
   the reply, including cycles and numbers that advance by a constant step. The model verifies every token and
   keeps only the matching prefix. Sampling and grammars keep the ordinary window.
@@ -211,6 +216,8 @@ lookups itself. That takes more RAM (the start line "RAM expert tier" gives it);
   have peer access, else host memory).
 
 ## Speed
+
+(Lapilli) Basalt's measurements, on Blackwell.
 
 `basalt-bench`, `--kv int8`, `--seed 1`, the default `--max-context`, one request at a time, each row a cold engine (the mean of
 two runs). RTX 5090 at 400 W alone, and with an RTX 5060 Ti at 180 W as a peer (`--gpu 0,1 --gpu-mode peer`).

@@ -4,6 +4,8 @@ Meta's Muse Glimmer 1.5 30B (Apache-2.0): text, images and video, with Meta's DF
 as any model: `basalt serve PACK`. What it supports next to the others: [models](index.md). Rounding and quality:
 [precision](../precision/museglimmer.md).
 
+(Lapilli) This page is Basalt's, for Blackwell cards: Lapilli has no V100 kernels for this model, and its release does not carry it.
+
 ## Pack
 
 `Muse-Glimmer-1.5-30B-NVFP4.basalt` ([Hugging Face](https://huggingface.co/jesdga/Muse-Glimmer-1.5-Basalt), 17.98 GiB),

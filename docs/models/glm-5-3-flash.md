@@ -5,6 +5,9 @@ next-n drafter as the last one, KDA (linear attention) blocks with sparse-MLA bl
 experts a layer with one shared expert, and mHC hyper-connections over four streams. What it supports next to
 the others: [models](index.md).
 
+(Lapilli) This page is Basalt's, for Blackwell cards: this model has never been tested on a V100, and Lapilli's release does not
+carry it.
+
 ## Pack
 
 No published pack. Packs are converted from Unsloth's GGUFs with

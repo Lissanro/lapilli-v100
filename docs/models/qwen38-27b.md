@@ -2,6 +2,9 @@
 
 A dense model. Runs with the same command as any model: `basalt serve PACK`. What it supports next to the others: [models](index.md). Rounding and quality: [precision](../precision/qwen38-27b.md).
 
+(Lapilli) The figures of this page are Basalt's, measured on Blackwell cards; a V100's are in the
+[README](../../README.md#measured-details).
+
 ## Pack
 
 One file from QUASAR's quantization-aware NVFP4 checkpoint
@@ -70,7 +73,7 @@ width from the pack; the GDN and attention kernels are shared with Flash-Next.
 - **Slots:** one request runs at a time unless `--max-running N` asks for up to 64; served on one card or with a peer, a slot's
   cells and recurrent state come from the KV pool while it holds a conversation, beside one conversation of the whole context,
   and the window scratch is sized for N slots ([running](../running.md#concurrent-requests)). With `split` each slot holds the whole context's cells on every card: `--max-running N` sets the slots.
-- **Cards:** one card by default; a second Blackwell card is `gpu-mode peer` (it reads long prompts) or `split` (it holds the
+- **Cards:** one card by default; a second card ((Lapilli) a second V100 here) is `gpu-mode peer` (it reads long prompts) or `split` (it holds the
   later layers). `split` also runs on three to eight cards ([cards](#cards)).
 
 ## Drafting
@@ -87,7 +90,8 @@ model's distribution exactly, and more drafts are kept than the drafter's best g
 
 The optional [UBTree drafter](https://huggingface.co/inclusionAI/Qwen3.8-27B-UBTree) converts with the same `--drafter`
 option ([conversion](../model-file/qwen38-27b.md#ubtree-drafter)). Its trained block has 16 positions and 64 candidates
-per depth. The selector builds a tree of 16 verification nodes by default; `--spec` caps that budget, up to 32.
+per depth. The selector builds a tree of 16 verification nodes by default; `--spec` caps that budget, up to 32
+((Lapilli) up to 16 on a V100, where this drafter has not been tested).
 A tree consisting of one chain uses the ordinary causal verifier; branches use ancestor-masked attention and recurrent
 state updates. Sampled requests use causal chains; narrow lists without a seed use rejection sampling.
 The draft backbone batches across slots; pending trees verify individually. Tree arithmetic can change rounding and
