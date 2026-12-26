@@ -9,6 +9,32 @@ LONG_WORDS = r"""
   const texts = ["https://a.example/one?two=3&four=five;six", "::::::::::::::::::::::::://x", "a".repeat(30) + "/", "short/one two.three"];
   return {cut: texts.map((t) => run(`coupable(${JSON.stringify(t)})`))};
 """
+# Enter in the message box: what the page's own listener does of it
+KEYS = r"""
+  const typed = async (e) => {
+    const n = chats().length;
+    let mine = true;
+    elements.saisie.value = "ohayou";
+    heard.keydown({key: "Enter", shiftKey: false, isComposing: false, keyCode: 13, preventDefault() { mine = false; }, ...e});
+    await wait();
+    if (chats().length > n) chats().at(-1).ok(answer("Yes."));
+    await wait();
+    return chats().length > n ? "sent" : mine ? "left to the browser" : "lost";
+  };
+  run("sante = {model: 'm', max_context: 8192}; santeLue = true;");
+  return {enter: await typed({}), new_line: await typed({shiftKey: true}), word: await typed({isComposing: true, keyCode: 229}),
+    word_in_safari: await typed({keyCode: 229})};
+"""
+
+
+@unittest.skipUnless(NODE, "node runs the page")
+class AWordBeingComposed(unittest.TestCase):
+    def test_the_enter_that_ends_it_sends_nothing(self):
+        """Japanese, Chinese or Korean typed through an input method: in Safari the word is over, for the page, before that key comes."""
+        got = play("const heard = ctx.heard;" + KEYS,
+                   before="c.heard = {}; document.getElementById('saisie').addEventListener = (k, f) => { c.heard[k] = f; };")
+        left = "left to the browser"
+        self.assertEqual(got, {"enter": "sent", "new_line": left, "word": left, "word_in_safari": left, "broken": []})
 
 
 class AnOlderSafari(unittest.TestCase):

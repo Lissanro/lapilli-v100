@@ -3454,7 +3454,7 @@ function ajusterSaisie() {
 }
 $("saisie").addEventListener("input", ajusterSaisie);
 $("saisie").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); envoyer(); }
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); envoyer(); }      // 229: Safari, a word being composed
 });
 $("saisie-form").onsubmit = (e) => { e.preventDefault(); envoyer(); };
 $("btn-arreter").onclick = () => { if (compactage) compactage.controleur.abort(); else if (enCours) enCours.controleur.abort(); };
