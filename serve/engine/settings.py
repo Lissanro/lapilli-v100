@@ -170,8 +170,11 @@ def save(path, data: dict) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")
     with LOCK:
-        tmp.write_text(json.dumps({k: data[k] for k in ("max_context", "vision", "drafts", *CHOICES, "defaults", "lora", "lora_places")
-                                   if data.get(k) not in (None, {})}, indent=1) + "\n", encoding="utf-8")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(json.dumps({k: data[k] for k in ("max_context", "vision", "drafts", *CHOICES, "defaults", "lora", "lora_places")
+                                if data.get(k) not in (None, {})}, indent=1) + "\n")
+            f.flush()
+            os.fsync(f.fileno())                             # (v0.18) on the disk first: a power cut leaves the old file or the new one
         os.replace(tmp, p)
 
 

@@ -1,6 +1,7 @@
 """(Lapilli) serve/page_conversations.py: the page's conversations kept by the server (About > Page settings, "Keep
 conversations on the server"), and their routes through the server (serve.handler)."""
 import json
+import os
 import shutil
 import tempfile
 import unittest
@@ -9,7 +10,8 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from serve import page_conversations as P
+from serve import page_conversations as P, page_gallery
+from serve.engine import settings
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -42,6 +44,25 @@ class StoreTest(unittest.TestCase):
         self.refused(409, self.s.put, conv("a1", 1000))
         self.refused(409, self.s.delete, "a1")
         self.assertFalse(self.root.exists())
+
+    def test_a_file_is_on_the_disk_before_it_takes_the_old_ones_place(self):
+        """The page sends a conversation every 5 s while an answer is written. After a power cut, a file whose name is on the disk and whose
+        data is not yet reads as zeros: the whole conversation was gone, the old file with it."""
+        on_disk, moved, fsync, replace = {}, [], os.fsync, os.replace
+
+        def synced(fd):
+            fsync(fd)
+            on_disk[os.fstat(fd).st_ino] = os.fstat(fd).st_size
+
+        def move(a, b):
+            moved.append((Path(b).name, on_disk.get(os.stat(a).st_ino) == os.stat(a).st_size))
+            replace(a, b)
+        with mock.patch("os.fsync", synced), mock.patch("os.replace", move):
+            self.s.share(True)
+            self.s.put(conv("a1", 1000))
+            settings.save(self.tmp / settings.FILE, {"max_context": 4096})
+            page_gallery._write(self.tmp / "galerie.json", b"{}")
+        self.assertEqual(moved, [("state.json", True), ("a1.json", True), (settings.FILE, True), ("galerie.json", True)])
 
     def test_switch_is_kept_and_each_turning_on_is_a_new_period(self):
         rev = self.s.rev

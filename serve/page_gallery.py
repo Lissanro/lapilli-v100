@@ -18,12 +18,11 @@ import io
 import json
 import os
 import re
-import tempfile
 import threading
 import time
 from pathlib import Path
 
-from serve.page_conversations import ConversationError
+from serve.page_conversations import ConversationError, _write
 
 ID_RE = re.compile(r"[a-z0-9-]{1,96}")
 KINDS = {"image": (".png", "image/png"), "video": (".mp4", "video/mp4"), "affiche": (".jpg", "image/jpeg"),
@@ -37,20 +36,6 @@ TEXT_MAX = 4000                # a prompt, as serve/images.py takes it
 META = {"travail": str, "index": int, "nombre": int, "cree": (int, float), "prompt": str, "negatif": str, "modele": str,
         "largeur": int, "hauteur": int, "etapes": (int, float), "guidage": (int, float), "graine": int, "refs": int,
         "duree": (int, float), "images": int, "fps": (int, float), "son": bool, "video": bool}
-
-
-def _write(path: Path, body: bytes) -> None:
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(body)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
 
 
 def thumbnail(data: bytes) -> bytes | None:

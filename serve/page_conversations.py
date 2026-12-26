@@ -43,11 +43,14 @@ class ConversationError(ValueError):
 
 
 def _write(path: Path, body: bytes) -> None:
-    """`body` into `path` at once: a temporary file beside it, then a rename over it."""
+    """`body` into `path` at once: a temporary file beside it, on the disk before it is renamed over the old one, so that a power cut leaves
+    one of the two (the system may write a file's name seconds before its data)."""
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(body)
+            f.flush()
+            os.fsync(fd)
         os.replace(tmp, path)
     except BaseException:
         try:

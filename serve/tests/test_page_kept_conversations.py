@@ -49,6 +49,45 @@ GESTURES = r"""
           browser: texts(of(own)), old: texts(server.x1).length};
 """
 
+NOT_THERE = r"""
+  const sent = [], said = [], annonce = ctx.annonce;
+  let there = true;                                                         // the server has it
+  const serve = async () => {
+    for (let k = 0; k < 8; k++) {
+      for (const d of asked.splice(0)) {
+        const route = (/api\/conversations\/(\w+)/.exec(d.url) || [])[1];
+        if (route === "list") d.ok(json({shared: true, period: "p1", rev: there ? 11 : 21, deleted: there ? [] : DELETED,
+          conversations: there ? [{id: "x1", titre: "OLD", modifie: 5, empreinte: "e"}] : []}));
+        else if (route === "get") d.ok(json({conversations: [OLD], empreintes: {x1: "e"}, rev: 11}));
+        else if (route === "put") { sent.push(d.body.conversation); d.ok(json({kept: "page", rev: 22, empreinte: "e"})); }
+      }
+      await wait(5);
+    }
+  };
+  ctx.annonce = (...x) => { said.push(x[1]); return annonce(...x); };
+  const reading = async (rev) => { run(`Partage.mesures({shared: true, period: "p1", rev: ${rev}})`); await serve(); return run("convs.map((c) => c.messages.length)"); };
+  const before = await reading(10);
+  there = false; said.length = 0;
+  return {before, after: await reading(20), sent: sent.map((c) => c.messages.length), said};
+"""
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class OpenHereAndNoLongerThere(unittest.TestCase):
+    def go(self, deleted: list) -> tuple:
+        got = play(NOT_THERE.replace("DELETED", json.dumps(deleted)).replace("OLD]", json.dumps(OLD) + "]"),
+                   {"partage-actif": True, "partage-periode": "p1", "courante": "x1"})
+        self.assertEqual((got["broken"], got["before"]), ([], [2]))
+        return got["after"], got["sent"], got["said"]
+
+    def test_deleted_on_another_device_it_goes(self):
+        self.assertEqual(self.go(["x1"]), ([], [], ["Conversation deleted on another device"]))
+
+    def test_lost_by_the_server_it_goes_back_there(self):
+        """A server that starts again after a power cut may not read the file it was writing: the page had the only copy left, and threw it
+        away as "deleted on another device"."""
+        self.assertEqual(self.go([]), ([2], [2], []))
+
 
 @unittest.skipUnless(NODE, "node is not installed")
 class SentBeforeTheListIsThere(unittest.TestCase):

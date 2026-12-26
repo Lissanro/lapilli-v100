@@ -1894,7 +1894,7 @@ const Partage = (() => {
   // (v0.17) the open conversation another device deleted, and the toast that said so: when it comes back (that device's "Undo"),
   // the toast goes and the page says it is back (a toast says the state of now: seen on the real test, "deleted" under a list
   // that had it again)
-  let supprimeeAilleurs = null;  // {id, annonce}
+  let supprimeeAilleurs = null, perdue = false;                    // {id, annonce}; (v0.18) the server lost one that this page holds whole
   const tenus = new Map();       // id -> {modifie, empreinte}: the copy the server holds, as this page last sent or read it
   const envois = new Map();      // id -> {encore}: a send in flight; a change made meanwhile goes after it
   const derniers = new Map();    // id -> when its last send ended (performance.now()): a list asked before does not undo it
@@ -1936,7 +1936,7 @@ const Partage = (() => {
       if (serveur.has(c.id)) continue;
       // here, not there: new here and not sent yet, sent after this list was asked, or being written; else deleted elsewhere
       if (!tenus.has(c.id) || envois.has(c.id) || (derniers.get(c.id) || 0) > t0 || c === ecr) neuve.push(c);
-      else tenus.delete(c.id);
+      else { tenus.delete(c.id); if (!c.partielle && !(liste.deleted || []).includes(c.id)) { neuve.push(c); perdue = true; } }   // or lost there: sent again
     }
     convs = neuve;
     trier();
@@ -2037,7 +2037,7 @@ const Partage = (() => {
       supprimeeAilleurs = null;
     }
     if (aLire.length && (await charger(aLire)) && aLire.includes(courante)) dessinerFil();
-    dessinerConvs();
+    if (perdue) { perdue = false; garderConvs(); } dessinerConvs();
   }
   async function suivre(f) {
     occupe = true;
