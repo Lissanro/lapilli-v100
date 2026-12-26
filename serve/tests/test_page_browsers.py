@@ -8,7 +8,7 @@ from serve.tests.page_in_node import NODE, WEB, play
 
 LONG_WORDS = r"""
   const texts = ["https://a.example/one?two=3&four=five;six", "::::::::::::::::::::::::://x", "a".repeat(30) + "/", "short/one two.three"];
-  return {cut: texts.map((t) => run(`coupable(${JSON.stringify(t)})`))};
+  return {cut: texts.map((t) => run(`coupable(${JSON.stringify(t)})`).replace(/<\/?span>/g, ""))};
 """
 # Enter in the message box: what the page's own listener does of it
 KEYS = r"""

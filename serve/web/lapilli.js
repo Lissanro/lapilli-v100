@@ -2904,9 +2904,11 @@ function elementMessage(m, i) {
 }
 
 // a long run without spaces (a URL, a path) may wrap after "/ . - _ @ ? & = : , ;", never in the middle
-// of a word (otherwise a narrow screen splits a word inside a URL). No lookbehind: a Safari older than 16.4 would read nothing of this file
+// of a word (otherwise a narrow screen splits a word inside a URL). No lookbehind: a Safari older than 16.4 would read nothing of this file.
+// One element a line: ecrireBlocs keeps those already written
 function coupable(texte) {
-  return String(texte).split(/(\S{24,})/).map((x, i) => (i % 2 ? x.replace(/[\/.\-_@?&=:,;](?=\S)/g, "$&\n").split("\n").map(esc).join("<wbr>") : esc(x))).join("");
+  const longs = (x, i) => (i % 2 ? x.replace(/[\/.\-_@?&=:,;](?=\S)/g, "$&\n").split("\n").map(esc).join("<wbr>") : esc(x));
+  return (String(texte).match(/[^\n]*\n|[^\n]+/g) || []).map((l) => `<span>${l.split(/(\S{24,})/).map(longs).join("")}</span>`).join("");
 }
 function majReflexion(el, m, vivant) {
   const det = el.querySelector("details.reflexion");
@@ -2920,11 +2922,9 @@ function majReflexion(el, m, vivant) {
   const corps = el.querySelector(".reflexion__corps");
   if (det.open) {
     const enBas = corps.scrollHeight - corps.scrollTop - corps.clientHeight < 40;
-    if (corps.textContent.length !== m.reflexion.length) corps.innerHTML = coupable(m.reflexion);
+    if (corps.textContent.length !== m.reflexion.length) ecrireBlocs(corps, coupable(m.reflexion));
     if (enBas) corps.scrollTop = corps.scrollHeight;
-  } else {
-    corps.dataset.attente = "1";
-  }
+  } else corps.dataset.attente = "1";
   // open while it is being written (if wanted), closed when the answer starts; unless the user toggled it
   if (enTrain && reglages.montrer && !det.dataset.touchee && !det.open) { det._auto = true; det.open = true; corps.innerHTML = coupable(m.reflexion); }
   if (!enTrain && enCours && enCours.m === m && enCours.finRefl && !enCours.refermee) {
@@ -3165,7 +3165,7 @@ function peindreCorpsOutil(det, o, vivant) {
   const cle = `${String(o.args || "").length}|${vivant ? 1 : 0}`;
   if (corps._cle === cle) return;
   corps._cle = cle;
-  corps.innerHTML = corpsOutil(o, vivant);
+  ecrireBlocs(corps, corpsOutil(o, vivant));
 }
 function majOutils(el, m, vivant) {
   const box = el.querySelector(".outils");
