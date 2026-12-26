@@ -1,0 +1,77 @@
+"""(Lapilli) The page's own scripts in node over a stub DOM: a test plays a person's gestures and answers the page's requests."""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+WEB = Path(__file__).resolve().parents[1] / "web"
+NODE = shutil.which("node")
+HARNESS = r"""
+const fs = require("fs"), path = require("path"), vm = require("vm");
+const [web, kept] = process.argv.slice(-2), stock = JSON.parse(kept);
+function stub() {
+  return new Proxy(function () { return stub(); }, {
+    get(t, k) {
+      if (k === Symbol.toPrimitive) return () => "";
+      if (k === "then") return undefined;
+      if (k === Symbol.iterator) return function* () {};
+      if (k === "length") return 0;
+      if (!(k in t)) t[k] = stub();
+      return t[k];
+    },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+}
+const elements = {}, document = stub(), asked = [], broken = [], observer = function () { return {observe() {}, disconnect() {}}; };
+document.getElementById = (id) => elements[id] || (elements[id] = stub());
+document.documentElement = {lang: "en", dataset: {}, classList: {toggle() {}}};
+const base = {document, console, navigator: {language: "en-US"}, location: {search: "", hash: "", pathname: "/", origin: "http://x"},
+  localStorage: {getItem: (k) => stock[k] ?? null, setItem(k, v) { stock[k] = v; }}, matchMedia: () => ({matches: false, addEventListener() {}}),
+  fetch: (url, o = {}) => new Promise((ok) => { asked.push({url, body: o.body ? JSON.parse(o.body) : null, ok}); }),   // the test answers
+  setTimeout: (f, ms) => (ms > 1000 ? 0 : setTimeout(f, ms)), clearTimeout, setInterval: () => 0, clearInterval() {},
+  requestAnimationFrame: (f) => setTimeout(f, 0), addEventListener() {}, ResizeObserver: observer, MutationObserver: observer,
+  getComputedStyle: () => stub(), performance, HTMLElement: function () {}, AbortController, TextDecoder, history: {replaceState() {}},
+  innerHeight: 800};
+const src = ["lapilli-langue.js", "lapilli-refus.js", "lapilli.js"].map((f) => fs.readFileSync(path.join(web, f), "utf8")).join("\n;\n");
+let ctx = null;
+for (const others = []; !ctx && others.length < 40;) {                      // the page's other scripts' globals, as stubs
+  const c = vm.createContext({...base, ...Object.fromEntries(others.map((m) => [m, stub()]))});
+  c.window = c;
+  try { vm.runInContext(src, c); ctx = c; }
+  catch (e) { const m = /^(\w+) is not defined/.exec(e.message); if (!m) throw e; others.push(m[1]); }
+}
+process.on("unhandledRejection", (e) => broken.push(String(e)));
+const run = (s) => vm.runInContext(s, ctx), wait = (ms = 40) => new Promise((r) => setTimeout(r, ms));
+const requests = (what) => asked.filter((d) => what.test(d.url)), chats = () => requests(/chat\/completions/);
+const send = (text) => { elements.saisie.value = text; run("envoyer()"); return wait(); };
+const stream = (...events) => {
+  const parts = events.map((e) => ({value: new TextEncoder().encode(`data: ${JSON.stringify(e)}\n\n`), done: false}));
+  return {ok: true, status: 200, body: {getReader: () => ({read: async () => parts.shift() || {done: true}})}};
+};
+const answer = (text) => stream({choices: [{delta: {content: text}}]},
+  {choices: [{delta: {}, finish_reason: "stop"}], usage: {completion_tokens: 3, prompt_tokens: 9}});
+const json = (o) => ({ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(o))});
+(async () => {
+  await wait();
+  asked.length = 0;                                                         // what the page asks as it opens
+  const out = await (async () => {
+/*GESTURES*/
+  })();
+  console.log(JSON.stringify({...out, broken}));
+  process.exit(0);
+})().catch((e) => { console.error(e, broken); process.exit(1); });
+"""
+
+
+def play(gestures: str, stock: dict | None = None) -> dict:
+    """What `gestures` returns, the body of an async function, with `broken`: the errors nobody caught. It has run(js) in the page,
+    elements[id], send(text), asked (each request: url, body, ok(answer)), requests(/url/), chats(), answer(text), json(o), wait(ms).
+    `stock`: what this browser keeps, by the page's own keys."""
+    kept = {f"lapilli.{k}": json.dumps(v) for k, v in (stock or {}).items()}
+    r = subprocess.run([NODE, "-e", HARNESS.replace("/*GESTURES*/", gestures), "--", str(WEB), json.dumps(kept)],
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode:
+        raise AssertionError(r.stderr[-3000:])
+    return json.loads(r.stdout.strip().splitlines()[-1])
