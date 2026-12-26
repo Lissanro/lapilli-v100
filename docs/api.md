@@ -35,9 +35,10 @@ check that both pages still render.
   a stable session identifier such as `x-opencode-session-id`. This also applies to raw completions and Kobold
   generation. Give independent workers distinct identifiers to let them run concurrently.
 - Streaming is described per route: `stream: true` answers `text/event-stream`, each API in its own event shape.
-- A streamed tool call that never gets its end keeps its arguments as far as they came, so they do not parse as JSON.
-  When `max_tokens` cut it off, the reply ends with `length` (`max_tokens` on `/v1/messages`, `incomplete` on
-  `/v1/responses`). Without streaming such a call is left out of the reply.
+- When `max_tokens` cuts off a tool call, the server leaves partial streamed arguments open. Check the finish reason
+  before running a tool. The arguments may already be valid JSON when the stream ends before the call's closing marker.
+  A truncated reply ends with `length` (`max_tokens` on `/v1/messages`, `incomplete` on `/v1/responses`).
+  A non-streaming reply omits the unfinished call.
 - Authentication follows the server's `--api-key`: `Authorization: Bearer KEY` or `x-api-key`. The document and
   the two pages need no key; they carry none of the server's state.
 - Basalt's fields beyond OpenAI's (the reasoning effort tiers, `thinking`, `repetition_penalty`,
