@@ -540,9 +540,13 @@ bool PrefillFfnImpl::routed_ahead(int il, int T, const float* x, const float* w,
     const std::vector<int> peer = peer_order(il - tier_lo_);
     int64_t end = 0;
     const float* peer_acc = nullptr;
-    if (!peer.empty() &&
-        !start_peer(il, T, x, w, by, peer, (int64_t) tok_n, end, map_h, out, peer_acc, st, err, input_ready))
-        return false;
+    Share second;   // (Lapilli) an early return below waits for the second card, as a short chunk's does: its rows land in the workspaces
+    if (!peer.empty()) {
+        if (!start_peer(il, T, x, w, by, peer, (int64_t) tok_n, end, map_h, out, peer_acc, st, err, input_ready)) return false;
+        second.peer = true;
+        second.peer_share = active_share(il - tier_lo_);
+        second.peer_stream = st;
+    }
     if (il + 1 - tier_lo_ < run_layers_) prepare_peer(il + 1);
 
     // Precompute every group's sub-range bounds and upload tok_all_, map_ and bnd_all_ together before the loop so the
@@ -641,7 +645,10 @@ bool PrefillFfnImpl::routed_ahead(int il, int T, const float* x, const float* w,
         while (issued_ < std::min<int64_t>(consumed_ + prefillp::kAheadSlots, (int64_t) run_layers_ * G))
             if (!issue_next(err)) return false;
     }
-    if (!peer.empty() && !active_share(il - tier_lo_)->join(st, err)) return false;
+    if (second.peer) {
+        second.peer = false;
+        if (!second.peer_share->join(st, err)) return false;
+    }
     weighted_sum_tokens(rows_, map_, w, T, K, g_.n_embd, out, st, peer_acc);
     if (m_.cards() > 1 && il == tier_lo_ + run_layers_ - 1) {   // the pinned ring is shared: this card leaves no
         stop_prefetch();                                       // read of it queued for the other card's turn
