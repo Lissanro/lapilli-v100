@@ -7,6 +7,7 @@
 #include "basalt/kernels/dense_ops.hpp"
 #include "basalt/kernels/mhc.hpp"
 #include "basalt/kernels/router.hpp"
+#include "basalt/kernels/volta_card.hpp"
 #include "basalt/kernels/native_mmvq.hpp"
 #include "basalt/models/hy4flash/kernels.hpp"
 
@@ -551,7 +552,9 @@ int main() {
     int n = 0;
     if (cudaGetDeviceCount(&n) != cudaSuccess || n == 0) return 77;
     cudaDeviceProp prop{};
-    if (cudaGetDeviceProperties(&prop, 0) == cudaSuccess && prop.major < 12) {
+    // (Lapilli) a V100 runs the whole model, not a peer's share: every check but the two-term FP4 products, a newer card's tensor cores
+    const bool v100 = basalt::volta::card();
+    if (cudaGetDeviceProperties(&prop, 0) == cudaSuccess && prop.major < 12 && !v100) {
         // an older peer card (a -DPEER_ADA=ON build) runs only the expert tier: its MMQ products and the prompt chain
         std::printf("compute capability %d.%d: the expert-tier kernels only\n", prop.major, prop.minor);
         peer_only = true;
@@ -579,7 +582,7 @@ int main() {
     test_mmq_expert(12, "mmq experts Q4_K");
     test_mmq_expert(14, "mmq experts Q6_K");
     test_prompt_vs_decode_nvfp4();
-    test_fp4_batch_nvfp4();
+    if (!v100) test_fp4_batch_nvfp4();
     test_fused_q8_planes();
     test_read_ahead();
     test_mla_v70();
