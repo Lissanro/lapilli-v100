@@ -266,7 +266,8 @@ def _schemas() -> dict:
             "status": {"type": "string"}, "model": {"type": "string"}, "max_context": {"type": "integer"},
             "images": {"type": "boolean"}, "api_key": {"type": "boolean"}, "loaded": {"type": "boolean"},
             "loading": {"type": "boolean"}, "percent": {"type": ["number", "null"]},
-            "progress": {"type": ["number", "null"]}, "message": {"type": ["string", "null"]}}},
+            "progress": {"type": ["number", "null"]}, "message": {"type": ["string", "null"]},
+            "always_thinks": {"type": "boolean", "description": "(Lapilli) thinking off only turns this model's thinking down: it still opens a short block"}}},
         # (Lapilli) the voice's OpenAI routes (serve/voice_api.py)
         "TranscriptionRequest": {"type": "object", "properties": {
             "file": {"type": "string", "format": "binary"}, "model": {"type": "string"}, "language": {"type": "string"},

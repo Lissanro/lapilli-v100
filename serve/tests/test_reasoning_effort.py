@@ -211,6 +211,22 @@ class EffortTiers(unittest.TestCase):
         for name, svc in dialect_services():
             self.assertEqual("minimal" in svc.supported_efforts(), svc.dialect.minimal_effort, name)
 
+    def test_the_page_is_told_which_model_always_thinks(self):
+        """(Lapilli) /health `always_thinks`: at "Off" the page says such a model thinks a little, not that it answers right away."""
+        told = {}
+        for name, svc in dialect_services():
+            httpd = serve(svc, port=0)
+            try:
+                c = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=30)
+                c.request("GET", "/health")
+                told[name] = json.loads(c.getresponse().read())["always_thinks"]
+                c.close()
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+        self.assertEqual({name for name, always in told.items() if always}, {"mistral5", "inkling2", "museglimmer"})
+        self.assertEqual({type(always) for always in told.values()}, {bool})
+
     def test_gemma4_takes_no_levels_only_the_switch(self):
         svc = tier_service(Gemma4(), fixture("gemma4_chat_template.jinja"))
         self.assertEqual(svc.supported_efforts(), ["none"])

@@ -872,7 +872,7 @@ const DEFAUTS_REPONSES = [
    note: ["At most this many tokens of thinking (0: no limit).", "Au plus ce nombre de jetons de réflexion (0 : sans limite)."]},
 ];
 // (French: "effort" is masculine, the adjectives agree with it)
-const EFFORTS = {none: ["none (no thinking)", "aucun (pas de réflexion)"], low: ["low", "faible"], medium: ["medium", "moyen"],
+const EFFORTS = {get none() { return sante.always_thinks ? ["none (this model still thinks a little)", "aucun (ce modèle réfléchit quand même un peu)"] : ["none (no thinking)", "aucun (pas de réflexion)"]; }, low: ["low", "faible"], medium: ["medium", "moyen"],
                  high: ["high", "élevé"], xhigh: ["very high", "très élevé"], max: ["maximum", "maximal"]};
 let choixDefauts = {}, etatDefauts = "", genreDefauts = "", envoiDefauts = false;
 const SOURCES = {launch: ["command line", "ligne de commande"], page: ["set here", "réglé ici"],
@@ -3208,8 +3208,8 @@ const DEFAUTS = {reflexion: "medium", longueur: 8192, montrer: true, temperature
                  // conversation is summarized only when its text no longer fits)
                  compactionAuto: true, suiteAuto: true, compactionSeuil: 80, compactionPlace: "texte", compactionEtapes: 10, compactionConsigne: ""};
 let reglages = {...DEFAUTS, ...memoire.lire("reglages", {})};
-const NOMS_REFLEXION = {none: tr("No thinking", "Aucune réflexion"), low: tr("Short thinking", "Réflexion courte"), medium: tr("Medium thinking", "Réflexion moyenne"), high: tr("Long thinking", "Réflexion longue")};
-const AIDE_REFLEXION = {none: tr("answers right away", "répond tout de suite"), low: tr("thinks a little", "réfléchit un peu"), medium: tr("thinks, then answers", "réfléchit, puis répond"), high: tr("thinks it through", "réfléchit à fond")};
+const NOMS_REFLEXION = {get none() { return sante.always_thinks ? tr("Least thinking", "Réflexion minimale") : tr("No thinking", "Aucune réflexion"); }, low: tr("Short thinking", "Réflexion courte"), medium: tr("Medium thinking", "Réflexion moyenne"), high: tr("Long thinking", "Réflexion longue")};
+const AIDE_REFLEXION = {get none() { return sante.always_thinks ? tr("this model always thinks a little", "ce modèle réfléchit toujours un peu") : tr("answers right away", "répond tout de suite"); }, low: tr("thinks a little", "réfléchit un peu"), medium: tr("thinks, then answers", "réfléchit, puis répond"), high: tr("thinks it through", "réfléchit à fond")};
 function resumeReglages() {
   const l = reglages.longueur > 0 ? tr(`${nf(reglages.longueur)} tokens max`, `${nf(reglages.longueur)}\u00a0jetons max`) : tr("no limit", "sans limite");
   $("reglage-resume").textContent = `${NOMS_REFLEXION[reglages.reflexion] || tr("Medium thinking", "Réflexion moyenne")} · ${l}`;

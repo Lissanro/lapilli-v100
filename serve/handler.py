@@ -781,7 +781,7 @@ def make_handler(target: Service | Router, surface=None, web_port=None, api_scri
                 shown = router.shown()
                 load = shown.load_progress()
                 body = {"status": "ok", "max_context": shown.engine.max_context, "model": shown.model,
-                        "images": shown.vision is not None, "api_key": bool(shared.api_key),
+                        "images": shown.vision is not None, "api_key": bool(shared.api_key), "always_thinks": shown.dialect.none_effort,
                         "loaded": shown.loaded(), "loading": shown.loading, "service": "basalt",
                         "percent": load.get("percent") if load else None, "swap": router.swap_status(),
                         **router.extra_fields()}
