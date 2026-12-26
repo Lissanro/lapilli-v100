@@ -117,9 +117,9 @@ TierFit plan_tier(const TierAsk& a) {
     if (h.main == 0 && f.base < a.top_k) return f;   // the tier refuses: not enough device memory
     // plan_ext: the slots beside the base arena and a short prompt's reserve, while experts are left to cache
     const uint64_t taken = (uint64_t) f.base * f.one_each;
-    // (Lapilli, V100) a tier told to keep its homes counts what plan_ext opens: extra slots beside homes copy the RAM tier's experts,
-    // so with none there (every other expert homed on a second card) it opens none, unless an exact count asks for them
-    const bool ext_source = h.main == 0 || (a.keep_homes ? h.ram > 0 || a.cap > 0 : h.peer + h.ram + h.file > 0);
+    // (Lapilli) extra slots beside homes copy the RAM tier's experts, so with none there (every other expert homed on a second card)
+    // plan_ext opens none, unless an exact count asks for them. Unified memory alone fills them from the file, which no V100 has
+    const bool ext_source = h.main == 0 || h.ram > 0 || a.cap > 0 || (h.file > 0 && !a.v100 && !a.keep_homes);
     const int64_t ext = f.base < a.n_expert && ext_source
                             ? core::policy::grow_slots(a.free > taken ? a.free - taken : 0, a.beside_homes - idle + a.modules, a.vram_floor,
                                                        f.one_each, f.base, a.n_expert, a.cap)

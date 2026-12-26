@@ -751,6 +751,12 @@ int main() {
             const MemoryPlan q = plan(need, 31.2, false);
             CHECK(q.why.empty() && q.cards[0].experts > 28 * 166 && q.host.expert_bytes > 0);
         }
+        // with virtual memory (Linux) and 16 GiB of RAM free, too little for the 166 experts a layer the second card leaves: the main card homes
+        // them, the RAM holds none, and no slot more opens there either
+        t.host_available = 16 * kGiB;
+        const MemoryPlan l = plan(675, 31.2, false);
+        CHECK(l.why.empty() && l.cards[0].experts == 28 * 166 && l.cards[1].experts == 28 * 346 && l.host.expert_bytes == 0 && l.verdict == "fits");
+        t.host_available = 60 * kGiB;
         // two 16 GiB cards: 116 homes and 166, the 230 others in RAM, and no room for a slot more; 82 beside a chunk's buffers
         const MemoryPlan p = plan(675, 15.5, true), b = plan(675, 15.5, true, 0), v = plan(675, 15.5, true, 3016 - 1130);
         CHECK(p.why.empty() && p.cards[1].experts == 28 * 166 && p.cards[0].experts == 28 * 116 && p.verdict == "ram");
