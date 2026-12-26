@@ -3,6 +3,7 @@
 // many as the rest of it holds and the others in RAM.
 #include "models/gemma4/model.hpp"
 
+#include "models/gemma4/card_bytes.hpp"   // (Lapilli)
 #include "models/gemma4/experts.hpp"
 #include "models/gemma4/prompt.hpp"
 
@@ -42,7 +43,6 @@ constexpr int kTypeF32 = 0;
 constexpr int kTypeBF16 = 30;
 constexpr int kTypeNvfp4 = 40;
 constexpr int kTypeMxfp8 = 46;
-constexpr int kTypeF8 = 44;
 constexpr int kTypeNvfp4Planes = 45;
 // what each session needs beside its caches (its graphs and staging), and what the card keeps free for the kernels'
 // modules and the driver
@@ -351,7 +351,7 @@ bool Gemma4Model::mat(const std::string& name, int64_t rows, int64_t K, core::Lo
               " (Q8 on this card)";
         return false;
     }
-    const uint64_t region = q8 ? ((uint64_t) wg::q8_cols_bytes(rows, K) + 255) & ~(uint64_t) 255 : t->bytes;
+    const uint64_t region = card_bytes(*t, q8);
     void* p = device_buf(region);
     if (!p) {
         err = "out of device memory loading " + name;
@@ -511,8 +511,8 @@ model::Result Gemma4Model::plan(const model::LoadRequest& req, core::LoadPlan& r
             !mat("assistant.head", V, DE, reads, file, d->head, err, true) ||
             !(d->out_norm = small("assistant.output_norm.weight", (uint64_t) DE, reads, file, err)))
             return fail(err);
-        if (d->head.fmt == basalt::kernels::wgemm::Format::Q8Cols && draft_index_on() && basalt::kernels::head_index_fits(V, DE))
-            d->index_mem = device_buf(basalt::kernels::head_index_bytes(V, DE));   // (Lapilli, V100) null: no index
+        const uint64_t index = draft_index_bytes(g, d->head.fmt == basalt::kernels::wgemm::Format::Q8Cols);
+        if (draft_index_on() && index != 0) d->index_mem = device_buf(index);   // (Lapilli, V100) null: no index
         int last_swa = -1, last_full = -1;
         for (int l = 0; l < g.n_layers; ++l) (g.swa[(size_t) l] ? last_swa : last_full) = l;
         for (int l = 0; l < dg.n_layers; ++l) {
@@ -855,15 +855,14 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
     c.free = ask.cards[0].free;
     c.total = ask.cards[0].total;
     // every tensor of the text stack goes to the card one allocation each; the embedding to mapped host memory, the
-    // assistant drafter's only when it drafts
+    // assistant drafter's only when it drafts ((Lapilli) in the form this card reads them, as mat() asks for it, and with the
+    // index of the drafter's head)
+    const bool q8 = !fp8_cores();
     for (const auto& [name, t] : pack.tensors) {
-        if (name == "token_embd.weight") {
-            p.host.pinned += t.bytes;
-            continue;
-        }
-        if (name.starts_with("assistant.") && !drafter) continue;
-        c.weights += core::cuda_malloc_bytes(t.bytes);
+        if (name == "token_embd.weight") p.host.pinned += t.bytes;
+        c.weights += table_bytes(name, t, drafter, q8);
     }
+    if (drafter && draft_index_on()) c.weights += core::cuda_malloc_bytes(draft_index_bytes(g, q8));
     c.weights += core::cuda_malloc_bytes((uint64_t) g.n_embd * 4);   // the router input's norm of ones
     for (int kind = 0; kind < 2; ++kind) {   // the rotary tables of the two layer kinds
         const int l = (int) (std::find(g.swa.begin(), g.swa.end(), kind == 0) - g.swa.begin()) % g.n_layers;
@@ -880,7 +879,7 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
     bool mxfp8 = false;
     for (const ExpertLayer& el : pack.experts) mxfp8 = mxfp8 || el.gu_type == kTypeMxfp8;
     const program::VramReserve reserve = program::resolve_vram_reserve(req.vram_reserve_given, req.vram_reserve_mib, models::kGemma4Reserve.mib, 0);
-    c.reserve = (uint64_t) reserve.mib * kMiB;
+    c.reserve = ((uint64_t) reserve.mib + (uint64_t) req.lora_vram_mib) * kMiB;   // (Lapilli) the adapters' tables beside it
     const uint64_t n_sess = (uint64_t) std::max(req.sessions, 1);
     const uint64_t shared = shared_bytes(g, n_ff_pad, mlp_nvfp4, want, kv, mxfp8, (int) n_sess);
     const uint64_t conv = kSessionOwn + (session_bytes(g, want, kv) - kSessionFixed);
