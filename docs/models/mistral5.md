@@ -56,7 +56,8 @@ The `mistral5` architecture (code in `src/models/mistral5`):
   at most 64 tokens, or a `min_p` of 0.001 or more with no `top_k` and no `top_p`, scores every row from a 2-bit copy (240 MiB
   on the card), then exactly the rows that can be picked, with a margin ([precision](../precision/mistral5.md)).
   Other requests, batch windows, log probabilities and grammar redraws read the whole head. The start skips the copy where
-  the experts, or a given `--expert-cache`, would not fit beside it.
+  the experts, or a given `--expert-cache`, would not fit beside it. (Lapilli) A V100 reads the whole head for every row; its drafter
+  does pick from the 33,280 rows of its own head through a 2-bit copy (30 MiB).
 - **Drafter:** the release's MTP block: the anchor's embedding beside the model's last state, one attention and expert
   layer of its own, the same head; it chains up to three drafts.
 - **Vision:** Pixtral: 30 layers of 2,048 wide on 14 x 14 patches with 2D rotary positions; each 2 x 2 block of patches
@@ -120,6 +121,7 @@ If the startup log shows expert homes on the main card and long prompts fall bac
 - **Context:** the cache is small: the DeltaProduct state does not grow, and each attention layer (the MTP block's too) keeps
   one FP8 row of 528 bytes and one indexer row of 132 bytes a position. The pool's cells take about 6.4 KB a position:
   16,384 positions 106 MiB, 262,144 positions 1.6 GiB, 1,048,576 positions 6.4 GiB, besides 201 MiB of state a slot.
+  (Lapilli) Without the driver's virtual memory management (a V100 under Windows) each slot holds its whole context's cells from the start.
   `--kv int8` stores the attention rows as int8 with the same scales and bytes instead of FP8. With one slot on one card
   or in tensor mode, automatic expert copies can use the space for cells beyond the default context until the conversation
   needs it. The engine checks that the full context fits at startup. Fixed placements and expert homes still reserve the
