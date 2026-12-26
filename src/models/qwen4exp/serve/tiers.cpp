@@ -199,8 +199,8 @@ SwapRankInput Engine::rank_input() {
     const std::span<const int32_t> peers = peer.valid() ? std::span<const int32_t>(peer.residency()) : std::span<const int32_t>{};
     std::span<const uint8_t> held = loan_return_.reserved();
     // (Lapilli) An expert on its way to a peer is in no card's table until it has landed, so a round takes it for the CPU's. Swapped
-    // in here too, it then sits on both cards, and without its RAM copy, which it gives up on the peer.
-    static const bool skip = basalt::core::exp_flag("skip_incoming", 0) != 0;
+    // in here too, it then sits on both cards, and without its RAM copy, which it gives up on the peer. A V100's round leaves it alone.
+    static const bool skip = basalt::core::exp_flag("skip_incoming", basalt::volta::card() ? 1 : 0) != 0;
     if (skip && peer.valid()) {
         incoming_.assign(host_res.size(), 0);
         std::copy(held.begin(), held.end(), incoming_.begin());

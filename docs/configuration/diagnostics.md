@@ -222,8 +222,8 @@ the replies are of the same quality with any of them.
 - `--exp prefill_q8_direct=0`: every Q8_0 matrix is turned into fp16 before its product, also for a few hundred tokens.
 - `--exp prefill_narrow=0`: the products by matrices of few rows run on cuBLAS at every width; `=2`: on the V100's own kernel at every width
   instead of up to 1,024 rows, so that a token's bits never follow its chunk's width.
-- `--exp skip_incoming=1`: on two cards, a round of a Qwen4's adaptive tier leaves alone an expert that is on its way to the second card,
-  instead of taking it to the main card as well.
+- `--exp skip_incoming=0`: on two cards, a round of a Qwen4's adaptive tier may take to the main card an expert that is still on its way to
+  the second one, instead of leaving it alone. A prompt read after a conversation is then about 1.4 % slower.
 - `BASALT_DRAFT_V70=0`: with an INT8 K/V cache, the MTP drafter's attention goes back to the kernel without tensor cores. With FP16 K/V
   it changes nothing: that kernel serves INT8 rows only.
 
