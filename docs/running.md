@@ -380,6 +380,8 @@ continues to wake on the next request. An external GPU owner must wait for sleep
 release the cards before waking. `/wake` restores the model, its expert cache and its sidecar before replying
 `200 {"status": "awake"}`. It can reload if the process ended; a failed wake retains the external ownership hold.
 (Lapilli) The image server and the voice leave the cards with the model, and the voice works on the processor until `/wake`.
+After an image on a server with one model, that model is not loaded: `/sleep` replies `503 not loaded` and the image server keeps
+its card. `POST /pause` with `{"unload": true}` frees it.
 With several configured models the hold covers the router, and wake returns to the model that was explicitly slept. With
 [several models loaded](configuration/models.md#several-models-loaded-at-once), `/sleep` and `/wake` cover every loaded model.
 
