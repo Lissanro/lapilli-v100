@@ -1,21 +1,31 @@
 # Building and testing
 
-`cmake --workflow --preset release` configures `build/` and builds every model into `bin/` and the server's Python
-environment into `.venv` (the [README](../README.md)'s quick start). The rest of this page is for builds of your own:
-some models, the tests, another generator. Windows: [platforms](platforms.md).
+(Lapilli) For a V100, build as the [README](../README.md#build) does: with Ninja, naming the seven model families Lapilli is
+built for. The release preset takes the same list:
+
+```sh
+cmake --preset release "-DBASALT_MODELS=qwen4exp;deepseek41;qwen35;qwen35moe;hy4flash;inkling2;gemma4"
+cmake --build --preset release
+```
+
+It configures `build/`, and builds the engine into `bin/` and the server's Python environment into `.venv`. Basalt's one
+command, `cmake --workflow --preset release`, builds `all`, which stops on ERNIE-5.5-Flash on a V100
+([below](#building-only-some-models)). The rest of this page is for builds of your own: some models, the tests, another
+generator. Windows: [platforms](platforms.md).
 
 ## What a build needs
 
 The configure checks these before anything compiles, and stops with one line naming what is missing, what it found and
 where to get it:
 
-- nvcc of the CUDA version the release archives are built with (`CUDA_VERSION` in `.github/workflows/release.yml`, as
-  major.minor) or newer. It is the one in `-DCMAKE_CUDA_COMPILER`, `CUDACXX`, `PATH`, `CUDA_PATH` or `/usr/local/cuda/bin`,
-  in that order; with a Visual Studio generator, the toolkit of the toolset's `cuda=` or of `CUDA_PATH`, which needs its
-  Visual Studio integration.
+- nvcc of CUDA 12.6 to 12.9 ((Lapilli) CUDA 13 dropped the V100 and is refused). It is the one in `-DCMAKE_CUDA_COMPILER`,
+  `CUDACXX`, `PATH`, `CUDA_PATH` or `/usr/local/cuda/bin`, in that order; with a Visual Studio generator, the toolkit of the
+  toolset's `cuda=` or of `CUDA_PATH`, which needs its Visual Studio integration.
 - A generator Basalt builds with: Ninja (with `ninja` on `PATH`; on Windows, inside the Visual Studio environment), Unix
-  Makefiles, or Visual Studio 2022 or newer.
-- GCC 13 or newer on Linux, MSVC 19.44 or newer on Windows. Clang is accepted as it is, untested.
+  Makefiles, or Visual Studio 2022.
+- GCC 13 on Linux, MSVC 19.44 (Visual Studio 2022) on Windows. (Lapilli) The check takes newer ones, but nvcc has its own
+  limit: no Visual Studio past 2022, and no GCC past 13 with CUDA 12.6 (CUDA 12.8 and 12.9 take GCC 14). Clang is
+  accepted as it is, untested.
 
 `CMakePresets.json` needs CMake 3.30 or newer (it picks the host's preset file under `cmake/presets/`); a configure by hand
 needs 3.24.
@@ -35,9 +45,9 @@ environment to you (`uv sync` by hand, as for a release archive). `uv sync --gro
 
 The CUDA runtime is linked into every program. cuBLAS and cuBLASLt are loaded on first use, through one table of the
 functions Basalt calls (`cmake/cublas.cmake`, `src/platform/cublas_library.cpp`): Linux asks the system loader for
-`libcublas.so.13` (`LD_LIBRARY_PATH`, then the toolkit's library folder, which a source build writes into each program
+`libcublas.so.12` (`LD_LIBRARY_PATH`, then the toolkit's library folder, which a source build writes into each program
 as its RUNPATH, then the loader's cache), Windows looks beside `basalt.exe` and in each `PATH` directory for
-`cublas64_13.dll`. `-DBASALT_CUDA_RUNPATH=OFF` leaves the RUNPATH out, as the release archives do. A program therefore starts without them; `basalt doctor` reports whether they load, and a run that
+`cublas64_12.dll`. `-DBASALT_CUDA_RUNPATH=OFF` leaves the RUNPATH out, as the release archives do. A program therefore starts without them; `basalt doctor` reports whether they load, and a run that
 needs them without them stops with one line saying how to install them. A call to a cuBLAS function the table does not
 hold fails to link: add it to the list in `src/platform/cublas_library.cpp`.
 
@@ -95,7 +105,7 @@ Use a separate worktree for each build that needs its own `bin/`. Replace `PACK`
   paths and other options fixed between stages. Use a fresh build folder when any of them change.
 
 ```sh
-cmake -S . -B build-pgo -G Ninja -DBASALT_MODELS=mistral5 -DBASALT_PGO=GENERATE
+cmake -S . -B build-pgo -G Ninja -DBASALT_MODELS=qwen4exp -DBASALT_PGO=GENERATE
 cmake --build build-pgo --target basalt-bench
 bin/basalt-bench --model PACK -t conv,struct,prose
 cmake -S . -B build-pgo -DBASALT_PGO=USE
@@ -107,7 +117,7 @@ cmake --build build-pgo --target basalt-bench
   optimize the same binary before rebuilding. The optimized copy leaves `bin/basalt` in place.
 
 ```sh
-cmake -S . -B build-bolt -G Ninja -DBASALT_MODELS=mistral5 -DBASALT_BOLT=ON
+cmake -S . -B build-bolt -G Ninja -DBASALT_MODELS=qwen4exp -DBASALT_BOLT=ON
 cmake --build build-bolt --target basalt-bench bolt-instrument
 bin/basalt-bench --engine bin/basalt-instrument --model PACK -t conv,struct,prose
 cmake --build build-bolt --target bolt-optimize
@@ -119,8 +129,13 @@ run the BOLT steps starting with the `bolt-instrument` build, replacing `build-b
 
 ## Building only some models
 
-`-DBASALT_MODELS=<ids>` is a semicolon list of architecture ids, or `all`, the default, which builds every model, including any added later. A model left out is not compiled at
+`-DBASALT_MODELS=<ids>` is a semicolon list of architecture ids, or `all`, the default. A model left out is not compiled at
 all: its C++ and CUDA sources, its kernels and its tests are skipped, which is most of the build time for DeepSeek.
+
+(Lapilli) Do not take `all` on a V100. It leaves out Mistral 5 Nano (`mistral5`) and Muse Glimmer 1.5 (`museglimmer`), and
+it stops on ERNIE-5.5-Flash (`ernie55`), which does not compile for a V100
+([issue 47](https://github.com/chris83-dev/lapilli-v100/issues/47)). GLM-5.3-Flash (`glm5next`) was never tested there.
+Lapilli is built with the seven others.
 
 | Model | Id |
 | --- | --- |
@@ -140,7 +155,7 @@ cmake -S . -B build -DBASALT_MODELS=deepseek41                # DeepSeek only
 cmake -S . -B build -DBASALT_MODELS=qwen35                    # the 27B only
 cmake -S . -B build -DBASALT_MODELS=hy4flash                  # Hy4-flash only
 cmake -S . -B build -DBASALT_MODELS=inkling2                  # Inkling 2 Mini only
-cmake -S . -B build -DBASALT_MODELS=ernie55                   # ERNIE-5.5-Flash only
+cmake -S . -B build -DBASALT_MODELS=gemma4                    # Gemma 4 only
 cmake -S . -B build "-DBASALT_MODELS=qwen4exp;deepseek41"     # a list; quote the semicolon
 ```
 

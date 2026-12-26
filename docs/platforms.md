@@ -112,8 +112,9 @@ frames decode on the CPU.
 
 ## WSL2
 
-The Linux archive runs under WSL2 on the Windows driver's CUDA libraries (`/usr/lib/wsl/lib`, which forwards to the driver store
-under `/usr/lib/wsl/drivers/`).
+(Lapilli) There is no Linux archive: under WSL2, as under Linux, build from source or use the container image. The engine runs
+there on the Windows driver's CUDA libraries (`/usr/lib/wsl/lib`, which forwards to the driver store under
+`/usr/lib/wsl/drivers/`).
 
 - A Linux NVIDIA driver package inside the distribution (Ubuntu's `libnvidia-compute-*`, which a CUDA meta-package or unattended
   upgrades can pull in) puts its own `libnvidia-ptxjitcompiler.so.1` in `/usr/lib/x86_64-linux-gnu`. `/usr/lib/wsl/lib` has none,
@@ -165,8 +166,8 @@ export LD_LIBRARY_PATH="$(dirname "$(ls /usr/lib/wsl/drivers/nv_dispi.inf_amd64_
 
 ## Building on Windows
 
-From any shell, with Visual Studio 2022 or newer (its "Desktop development with C++" workload) and the CUDA toolkit
-installed after it:
+From an *x64 Native Tools Command Prompt for VS 2022* (Ninja needs its environment), with Visual Studio 2022's "Desktop
+development with C++" workload and the CUDA Toolkit 12.6 to 12.9 installed after it:
 
 ```bat
 cmake -S . -B build70 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=70 -DBUILD_TESTING=ON ^
@@ -179,8 +180,8 @@ Run configure and build with the same console code page and compiler language. I
 `/showIncludes` lines and `ninja -C build -t deps` shows zero dependencies for C++ objects, reconfigure and run
 `cmake --build build --clean-first` once to replace those objects and their missing header records.
 
-On Arm64 the CUDA architecture defaults to 121 and CUDA 13.4 or newer is needed, the first with Windows-on-Arm support
-([arm64](arm64.md)). An x64 prompt on an Arm64 machine builds an x86-64 binary, which then refuses that GPU at start.
+Lapilli is built on x86-64 only. An Arm64 machine takes [Basalt](https://github.com/jesdga95/basalt), whose build there
+defaults to compute capability 12.1 and needs CUDA 13.4 or newer ([arm64](arm64.md)).
 
 The executables land in `bin/` whatever the generator is (a Visual Studio generator would otherwise put them in `bin/Release`, away from `data/`).
 
