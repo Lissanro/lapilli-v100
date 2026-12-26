@@ -4,6 +4,7 @@
 
 #include "basalt/core/alloc_granule.hpp"
 #include "basalt/core/device_take.hpp"
+#include "basalt/core/diag.hpp"
 #include "basalt/core/window_sync.hpp"
 #include "basalt/kernels/mx_screen.hpp"
 #include "basalt/kernels/expert_plan.hpp"
@@ -374,7 +375,8 @@ bool Mistral5Model::shared_init(std::string& err) {
     cudaDeviceGetStreamPriorityRange(&prio_least, &prio_greatest);
     // On one card let the mixer's short kernels run between waves of the routed products.
     // A peer tier keeps the side stream at high priority for its handoffs.
-    const bool peer = experts_->peer();
+    // (Lapilli) `--exp m5_mixer_first=1`: the mixer goes first there too, as Basalt has it since 0.11.0 (c9b9c220e); to measure on V100s.
+    const bool peer = experts_->peer() && core::exp_flag("m5_mixer_first", 0) == 0;
     if (cudaStreamCreateWithPriority(&stream_[0], cudaStreamNonBlocking, peer ? 0 : prio_greatest) != cudaSuccess ||
         cudaStreamCreateWithPriority(&side_[0], cudaStreamNonBlocking, peer ? prio_greatest : 0) != cudaSuccess) {
         err = "cannot create a stream";
