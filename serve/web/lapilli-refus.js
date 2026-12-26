@@ -59,7 +59,7 @@ async function refus(r) {
 // (v0.16) a refusal's sentence as refus() made it, with the server's own words in the page's language (SERVEUR_FR) when the
 // sentence is theirs: the reason is translated, not the sentence around it. The English page keeps the sentence as it was
 function refusLu(e) {
-  if (!e || LANGUE !== "fr" || !e.generique || !e.detail) return String((e && e.message) || e);
+  if (!e || LANGUE !== "fr" || !e.generique || !e.detail) return trServeur(String((e && e.message) || e));   // no answer: the browser's words
   return `Le serveur a répondu ${e.statut}\u00a0: ${sansPoint(trServeur(sansPoint(e.detail)))}.`;
 }
 

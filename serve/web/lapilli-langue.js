@@ -63,6 +63,9 @@ function traduirePage(racine = document) {
 /** Texts the SERVER writes in English (its images catalog, its install checks, its errors), said in the page's language
  *  where they are shown: each known form (its numbers kept), anything else as it is. */
 const SERVEUR_FR = [
+  // not the server's: the browser's own words (Chromium, Firefox, Safari), when nothing answered and when the link was cut
+  [/^(?:Failed to fetch|NetworkError when attempting to fetch resource\.?|Load failed)$/, () => "Le serveur ne répond pas."],
+  [/^(?:network error|Error in input stream)$/, () => "La liaison avec le serveur a été coupée."],
   [/^Fast\. Makes images, and edits them from reference images\.$/, () => "Rapide. Crée des images, et les modifie à partir d'images de référence."],
   [/^Slower and finer, with guidance and a negative prompt\.$/, () => "Plus lent et plus fin, avec le guidage et ce qu'il faut éviter."],
   [/^Edits your images in (\d+) steps, about four times faster\.$/, (n) => `Modifie tes images en ${n}\u00a0étapes, environ quatre fois plus vite.`],

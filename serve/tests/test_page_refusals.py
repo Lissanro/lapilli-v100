@@ -36,7 +36,7 @@ vm.runInContext(fs.readFileSync(path.join(web, "lapilli-refus.js"), "utf8"), c);
   for (const [statut, message] of JSON.parse(texte)) {
     const r = {status: statut, json: async () => { if (message === null) throw new Error("not JSON"); return {error: {type: "server_error", message}}; }};
     c.r = r;
-    const e = await vm.runInContext("refus(r)", c);
+    const e = statut ? await vm.runInContext("refus(r)", c) : new TypeError(message);     // 0: what fetch throws, no answer
     c.e = e;
     dits.push([vm.runInContext("refusLu(e)", c).replace(/\u00a0/g, " "), !!e.pause]);
   }
@@ -96,8 +96,8 @@ def waited_too_long(svc) -> str:
 class Refusals(unittest.TestCase):
     svc = types.SimpleNamespace(model="qwen4-35b-a3b")
 
-    def said(self, lang: str, *messages) -> list:
-        r = subprocess.run([NODE, "-e", HARNESS, "--", str(ROOT / "serve" / "web"), lang, json.dumps([[503, m] for m in messages])],
+    def said(self, lang: str, *messages, status: int = 503) -> list:
+        r = subprocess.run([NODE, "-e", HARNESS, "--", str(ROOT / "serve" / "web"), lang, json.dumps([[status, m] for m in messages])],
                            capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr[-2000:])
         return json.loads(r.stdout.strip().splitlines()[-1])
@@ -128,6 +128,13 @@ class Refusals(unittest.TestCase):
         self.assertIn("un autre programme", fr[0])
         self.assertIn("queue-timeout", fr[1])
         self.assertNotIn(STARTS["fr"], fr)
+
+    def test_no_answer_is_said_in_french(self):
+        """The words of Chromium, Firefox and WebKit, as each threw them with nobody on the port, then with the link cut in mid-answer."""
+        words = ["Failed to fetch", "NetworkError when attempting to fetch resource.", "Load failed", "network error", "Error in input stream"]
+        silent, cut = ["Le serveur ne répond pas.", False], ["La liaison avec le serveur a été coupée.", False]
+        self.assertEqual(self.said("fr", *words, status=0), [silent] * 3 + [cut] * 2)
+        self.assertEqual(self.said("en", *words, status=0), [[w, False] for w in words])
 
 
 if __name__ == "__main__":
