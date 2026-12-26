@@ -404,7 +404,7 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
     const uint64_t slot = expert_slot(experts);
     const uint64_t free_b = c.free > c.weights ? c.free - c.weights : 0;
     if (!p.why.empty()) {
-    } else if (req.kv_floor != 0) {
+    } else if (refuses_floor(req.kv_floor, core::vmm::supported())) {
         p.why = "mistral5: --kv-pool N|full: the pool holds one conversation of the context and the slots' state; no floor";
     } else if (want < 1024 || (g.context_length > 0 && want > g.context_length)) {
         p.why = "mistral5: --max-context " + std::to_string(want) + " is outside 1,024 .. " + std::to_string(g.context_length);

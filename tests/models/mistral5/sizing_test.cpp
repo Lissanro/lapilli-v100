@@ -16,6 +16,7 @@
 #include "models/mistral5/sizing.hpp"
 
 #include "basalt/core/alloc_granule.hpp"
+#include "basalt/core/kv_floor.hpp"
 #include "basalt/core/vmm.hpp"
 #include "basalt/kernels/volta_card.hpp"
 #include "basalt/prefill/moe_mmq.hpp"
@@ -155,6 +156,15 @@ int main() {
         const core::ExpertTier::Reserve one = tier_reserve(g, asked, 32768, 3342336), two = tier_reserve(g, asked, 32768, 3342336, basalt::volta::card());
         same("staging", one.per_off, two.per_off);
         same("a chunk's buffers", one.whole, two.whole);
+    }
+    // --kv-pool N|full: refused where the pool holds one whole context; without virtual memory each slot's is held from the start already
+    {
+        g_case = "--kv-pool";
+        for (const int64_t floor : {core::kKvFloorFull, (int64_t) 300000}) {
+            count("a floor with virtual memory", refuses_floor(floor, true), 1);
+            count("a floor without", refuses_floor(floor, false), 0);
+        }
+        count("no floor asked", refuses_floor(0, true) || refuses_floor(0, false), 0);
     }
     // --vision on a V100: with an expert in RAM the homes take a chunk's buffers, all but the room of a picture
     {

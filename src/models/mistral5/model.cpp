@@ -11,6 +11,7 @@
 #include "basalt/core/alloc_granule.hpp"
 #include "basalt/core/expert_tier.hpp"
 #include "basalt/core/gpu_mem_info.hpp"
+#include "basalt/core/kv_floor.hpp"
 #include "basalt/core/loader.hpp"
 #include "basalt/core/mapped_table.hpp"
 #include "basalt/core/ram_load.hpp"
@@ -582,7 +583,12 @@ model::Result Mistral5Model::plan(const model::LoadRequest& req, core::LoadPlan&
         program::resolve_vram_reserve(req.vram_reserve_given, req.vram_reserve_mib, models::kMistral5Reserve.mib, 0);
     program::log_vram_reserve("basalt mistral5", reserve);
     // the reserve is the tier's floor: free beside the tier and the session's bytes for good
-    if (req.kv_floor != 0) return fail("--kv-pool N|full: the pool holds one conversation of the context and the slots' state; no floor");
+    if (refuses_floor(req.kv_floor, core::vmm::supported()))
+        return fail("--kv-pool N|full: the pool holds one conversation of the context and the slots' state; no floor");
+    if (req.kv_floor != 0)   // (Lapilli, V100) as Gemma 4's start
+        basalt::log::info("basalt mistral5", "--kv-pool %s: with no virtual memory management on this card every slot's cells for "
+                          "the whole --max-context are allocated at start and held, so the floor is held already",
+                          core::kv_floor_text(req.kv_floor).c_str());
     // the KV pool: one conversation of the whole context's cells and every slot's own state (a few allocation granules
     // each beside). The start's placement leaves room for one slot's (continuous.md): the others' map as they run, out of
     // the expert tier's slots when the card is short (Session::ensure), unless the tier is frozen and cannot give any up:

@@ -14,6 +14,10 @@ namespace basalt::models::mistral5 {
 /// nothing is lendable. The same bytes both ways for one slot, `lendable` aside.
 Sizing size_start(const Geometry& g, KvFmt kv, bool mtp, int drafts, int64_t context, const model::LoadRequest& req, bool vmm);
 
+/// Whether a start refuses --kv-pool N|full (`kv_floor`): with `vmm` the pool holds one whole context and the slots' state, and no floor.
+/// Without, every slot's whole context is taken at the start (size_start): any floor is held already, and the start goes on, as Gemma 4's.
+inline bool refuses_floor(int64_t kv_floor, bool vmm) { return vmm && kv_floor != 0; }
+
 /// tier_reserve (model.hpp) told whether the main card is a V100: no expert is copied in for a prompt chunk there, each card computes the
 /// ones it holds, so nothing is left free for the staging of those off the card (`per_off` 0). With an expert in RAM its prompts are read in
 /// decode windows (PromptV70::ready): the chunk's buffers are kept only while the cards hold them all (`whole`: chunk_idle).
