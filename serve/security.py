@@ -1,8 +1,12 @@
 """Host and origin checks, the allowed names, and the exposure test for a server without an API key."""
 from __future__ import annotations
 
+import base64
+import functools
+import hashlib
 import hmac
 import ipaddress
+import re
 import socket
 
 
@@ -205,6 +209,15 @@ def frame_ancestors(trusted_origins=()) -> str:
     any other site's page is refused, so its visitor cannot be made to click the page's controls (clickjacking)."""
     local = [f"{scheme}://{name}:*" for scheme in ("http", "https") for name in ("localhost", "127.0.0.1")]
     return "frame-ancestors " + " ".join(["'self'", *local, *(o.strip().rstrip("/") for o in trusted_origins)])
+
+
+@functools.lru_cache(maxsize=8)             # the pages as they are served: each is read once, and again only when its file changes
+def page_scripts(page: bytes) -> tuple[str, ...]:
+    """(Lapilli) The script part of a page's CSP. A script written in the page is named by its SHA-256, taken from the page as it is
+    served, with the line ends a browser reads (\\n)."""
+    written = re.findall(rb"<script>(.*?)</script>", page.replace(b"\r\n", b"\n").replace(b"\r", b"\n"), re.DOTALL)
+    names = [f"'sha256-{base64.b64encode(hashlib.sha256(s).digest()).decode()}'" for s in written]
+    return " ".join(["script-src", "'self'", *names]), "object-src 'none'", "base-uri 'none'"
 
 
 def page_origin(origin, host, names, port) -> bool:

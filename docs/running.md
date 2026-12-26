@@ -275,6 +275,9 @@ The page sends the messages and reads the figures on `--port`, so a device that 
 your phone, `--host 0.0.0.0 --web-host 0.0.0.0 --web-port 8081`, with `--api-key`. When the page opens and `--port` does not
 answer, the page says which address is silent.
 
+If a proxy or a tunnel in front of the server rewrites or delays the page's scripts, turn that off: the page needs them as this
+server sends them.
+
 ## Parked conversations hold their RAM
 
 The tier `--conversation-cache-mib` parks conversations in is ordinary host memory, and left alone the OS compresses it to swap the

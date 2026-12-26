@@ -7,7 +7,9 @@ answers, the other side 404."""
 from __future__ import annotations
 
 import ast
+import base64
 import contextlib
+import hashlib
 import http.client
 import json
 import os
@@ -297,10 +299,13 @@ class ThePage(unittest.TestCase):
 
     def test_it_is_told_where_the_api_is(self):
         for path in ("/", "/dashboard", "/api-monitor"):
-            page = self.s.ask(self.s.web, "GET", path)[2].decode()
+            _, headers, page = self.s.ask(self.s.web, "GET", path)
+            page = page.decode()
             told = page.index(f'":{self.s.api}/"')
             self.assertLess(page.rindex("window.BT_API_ORIGIN = ", 0, told), page.index('src="web/'))        # before any script that calls
             self.assertEqual(page.count("BT_API_ORIGIN"), 1)
+            name = base64.b64encode(hashlib.sha256(re.search(r"<script>(window\.BT_API_ORIGIN.*?)</script>", page)[1].encode()).digest())
+            self.assertIn(f"'sha256-{name.decode()}'", headers["Content-Security-Policy"])                   # or the browser does not run it
         with served(split=False) as one:
             self.assertNotIn(b"BT_API_ORIGIN", one.ask(one.api, "GET", "/")[2])
 

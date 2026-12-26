@@ -21,7 +21,7 @@ from serve.engine.settings import CHOICES
 from serve.engine.errors import (ClientGone, EngineDied, EngineError, EngineStarting, EngineStuck, GpuBusy, ModelBusy,
                                  ModelUnavailable, QueueFull, QueueTimeout, ServerPaused, ServerStarting)
 from serve.security import (frame_ancestors, host_allowed, host_names_for, key_matches, may_edit, origin_allowed, page_origin,
-                            peer_of, remote_reason, url_host)
+                            page_scripts, peer_of, remote_reason, url_host)
 from serve.live import AnswerNowRefused
 from serve.monitor import clear as clear_monitor, gather
 from serve.prompt import ContextOverflow
@@ -622,11 +622,11 @@ def make_handler(target: Service | Router, surface=None, web_port=None, api_scri
             self._json(401, {"error": {"type": "authentication_error", "message": "missing or wrong API key"}})
             return False
 
-        def _html(self, body: bytes) -> None:
-            """A page of this server. Another site's page may not frame it: its buttons control the model."""
+        def _html(self, body: bytes, *policy: str) -> None:
+            """A page of this server, with the rest of its CSP. Another site's page may not frame it: its buttons control the model."""
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Security-Policy", frame_ancestors(shared.trusted_origins))
+            self.send_header("Content-Security-Policy", "; ".join((frame_ancestors(shared.trusted_origins), *policy)))
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -678,7 +678,7 @@ def make_handler(target: Service | Router, surface=None, web_port=None, api_scri
                 body = (ROOT / "serve" / "web" / ("lapilli.html" if path == "" else "index.html")).read_bytes()
                 if api_script:                              # split ports: before any script, where the client APIs are
                     body = body.replace(b"<script", api_script + b"<script", 1)
-                return self._html(body)
+                return self._html(body, *page_scripts(body))
             if path == "/api/monitor":
                 if not self._authorized():
                     return

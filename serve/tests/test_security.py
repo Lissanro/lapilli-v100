@@ -1,7 +1,9 @@
 """The Host check (DNS rebinding) and Origin check for requests without an API key, against the mock engine."""
 from __future__ import annotations
 
+import base64
 import contextlib
+import hashlib
 import http.client
 import io
 import json
@@ -10,6 +12,7 @@ import socket
 import sys
 import tempfile
 import unittest
+from html.parser import HTMLParser
 from pathlib import Path
 from unittest import mock
 
@@ -19,12 +22,34 @@ from serve.engine.mock import MockEngine  # noqa: E402
 from serve.handler import CONTROL_BODY_MAX, POST_ONLY_PATHS, Server, make_handler, serve  # noqa: E402
 from serve.handler_chat import HOSTED_TOOLS_NOTED_MAX  # noqa: E402
 from serve.security import (allowed_hosts_of, api_key_from_file, api_key_of, host_allowed, host_name,  # noqa: E402
-                            host_names_for, key_matches, origin_allowed, page_origin)
+                            host_names_for, key_matches, origin_allowed, page_origin, page_scripts)
 from serve.service import Service  # noqa: E402
 from serve.util.text import ByteTokenizer  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL = {"localhost", "127.0.0.1", "::1"}
+
+
+class Scripts(HTMLParser):
+    """(Lapilli) What a page runs: the script files it names, the scripts written in it, and the attributes that would be scripts."""
+    def __init__(self, page: str):
+        super().__init__()
+        self.files, self.written, self.attributes, self.reading = [], [], [], False
+        self.feed(page)
+
+    def handle_starttag(self, tag, attrs):
+        self.attributes += [(tag, k, v) for k, v in attrs if k.startswith("on") or (v or "").strip().lower().startswith("javascript:")]
+        if tag == "script":
+            src = dict(attrs).get("src")
+            self.reading = src is None
+            (self.written if self.reading else self.files).append(src or "")
+
+    def handle_data(self, data):
+        if self.reading:
+            self.written[-1] += data
+
+    def handle_endtag(self, tag):
+        self.reading = False
 
 
 class HostNames(unittest.TestCase):
@@ -418,6 +443,39 @@ class OverHttp(unittest.TestCase):
                 self.assertEqual(sorted(ancestors), sorted(["'self'", "http://localhost:*", "http://127.0.0.1:*",
                                                             "https://localhost:*", "https://127.0.0.1:*",
                                                             "https://host.example.com"]))
+
+    def test_the_policy_names_the_scripts_of_each_page(self):
+        # (Lapilli) the files of this server, and what is written in the page as it is served, named by its SHA-256
+        self.start()
+        for path in ("/", "/dashboard", "/api-monitor"):
+            with self.subTest(path=path):
+                c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+                try:
+                    c.request("GET", path)
+                    r = c.getresponse()
+                    page = Scripts(r.read().decode("utf-8").replace("\r\n", "\n"))
+                finally:
+                    c.close()
+                policy = {d.split()[0]: d.split()[1:] for d in r.getheader("Content-Security-Policy").split(";")}
+                names = [f"'sha256-{base64.b64encode(hashlib.sha256(s.encode()).digest()).decode()}'" for s in page.written]
+                self.assertEqual(policy.get("script-src"), ["'self'", *names])
+                self.assertEqual((policy.get("object-src"), policy.get("base-uri")), (["'none'"], ["'none'"]))
+                self.assertTrue(page.files)
+                self.assertEqual([f for f in page.files if not (ROOT / "serve" / f).is_file()], [])
+                self.assertEqual(page.attributes, [], "the browser would not run it")
+
+    def test_the_scripts_write_nothing_the_pages_would_not_run(self):
+        # (Lapilli) no onclick="..." in the HTML they write, no text run as code
+        refused = r"""[\s"'`]on[a-z]+=\\?["'`$]|\bnew Function\b|(?<![\w.])eval\(|set(Timeout|Interval)\(["'`]"""
+        for f in sorted((ROOT / "serve" / "web").glob("*.js")):
+            self.assertNotRegex(f.read_text(encoding="utf-8"), refused, f.name)
+
+    def test_a_script_is_named_as_the_browser_reads_it(self):
+        # (Lapilli) a browser reads \n for the \r\n of a file checked out on Windows
+        page = b"<head>\n<script>\n  a();\n  b();\n</script>\n<script defer src=\"web/x.js\"></script>\n<script>c();</script>\n</head>"
+        self.assertEqual(page_scripts(page.replace(b"\n", b"\r\n")), page_scripts(page))
+        self.assertEqual(page_scripts(page)[0].count("'sha256-"), 2)
+        self.assertNotEqual(page_scripts(page.replace(b"a()", b"d()")), page_scripts(page))
 
     def test_cors_rejects_control_chars_in_requested_headers(self):
         self.start(cors_origins=["https://chat.example.com"])
