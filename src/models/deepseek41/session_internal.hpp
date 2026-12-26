@@ -280,8 +280,8 @@ private:
     bool make_prefill_fit(int tokens, std::string& err);
     uint64_t prefill_lend_bytes(int tokens) const;
     void lend_tiers(uint64_t need_bytes = 0);
-    void make_room(int tokens);
-    bool borrow_room(int tokens);
+    void make_room(int tokens, int rows);
+    bool borrow_room(int tokens, int rows);
     bool give_back_room();
     void end_room();
     bool ensure_positions(int64_t positions, std::string& err);

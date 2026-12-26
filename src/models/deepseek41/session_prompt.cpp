@@ -42,7 +42,7 @@ model::Result Session::prefill_chunk(const model::PrefillRequest& r) {
             open_prompt_path(plan_tokens);
             if (plan_tokens >= kLendTierTokens) {
                 if (fit_trace()) basalt::log::info("basalt deepseek41", "fit trace: %d tokens (long) lend the VRAM tier", plan_tokens);
-                make_room(plan_tokens);
+                make_room(plan_tokens, prefillp::loan_rows(plan_tokens, r.n_tokens, r.between, m_.sessions()));
             }
             // the caches take their memory before the prompt workspaces do
             if (!ensure_positions(r.pos + r.n_tokens, err)) return positions_failed(err);
@@ -65,7 +65,7 @@ model::Result Session::prefill_chunk(const model::PrefillRequest& r) {
                 err.clear();
                 short_prompt_ = false;
                 if (fit_trace()) basalt::log::info("basalt deepseek41", "fit trace: %d tokens lend the VRAM tier", plan_tokens);
-                make_room(plan_tokens);
+                make_room(plan_tokens, prefillp::loan_rows(plan_tokens, r.n_tokens, r.between, m_.sessions()));
                 if (!make_prefill_fit(plan_tokens, err)) {
                     err.clear();
                     lend_tiers();
@@ -242,7 +242,7 @@ model::Result Session::prefill_embeddings(const float* rows, int n_rows, int64_t
         err.clear();
         short_prompt_ = false;
         if (fit_trace()) basalt::log::info("basalt deepseek41", "fit trace: %d rows (images) lend the VRAM tier", n_rows);
-        make_room(n_rows);
+        make_room(n_rows, n_rows);
         if (!make_prefill_fit(n_rows, err)) {
             err.clear();
             lend_tiers();
@@ -357,14 +357,15 @@ uint64_t Session::prefill_lend_bytes(int tokens) const {
 }
 
 // (Lapilli) Memory for the workspaces of a prompt that finds none beside the tier: the end of its arena on loan, else as lend_tiers.
-void Session::make_room(int tokens) {
-    if (!borrow_room(tokens)) lend_tiers(prefill_lend_bytes(tokens));
+// `rows`: the most its calls bring (prefillp::loan_rows).
+void Session::make_room(int tokens, int rows) {
+    if (!borrow_room(tokens, rows)) lend_tiers(prefill_lend_bytes(tokens));
 }
 
 // (Lapilli) Where the tier's arena is one allocation (ExpertTier::block_loans), the workspaces go into its end instead of taking its place
-// whole. The loan holds the widest chunk of the prompt, whatever is free at that moment: a prompt of one length then keeps the same copies. The
+// whole. The loan holds the widest chunk its calls make, whatever is free at that moment: a prompt of one length then keeps the same copies. The
 // margin stays free outside the arena, as beside the copies when the engine decodes; a card with less free lends the whole arena.
-bool Session::borrow_room(int tokens) {
+bool Session::borrow_room(int tokens, int rows) {
     if (room_.bytes) return true;
     std::string e;
     core::ExpertTier* t = nc_ == 1 && !prefill_ ? op_[0]->expert_tier(e) : nullptr;
@@ -372,7 +373,7 @@ bool Session::borrow_room(int tokens) {
     // a short read's workspaces, which another slot may hold, go before the loan is made: one set at a time
     if (void* holder = m_.short_prompt_holder()) static_cast<Session*>(holder)->release_short_prompt();
     constexpr uint64_t kSlack = 16ull << 20;   // the buffers' alignment
-    const uint64_t need = prefillp::chunk_bytes(m_.prompt_dims(), prefillp::widest_chunk(tokens), tokens) + kSlack;
+    const uint64_t need = prefillp::chunk_bytes(m_.prompt_dims(), prefillp::widest_chunk(rows), tokens) + kSlack;
     const uint64_t beside = std::max(prefillp::kMargin, t->free_floor());
     core::OnDevice here(cs_[0].dev);
     if (!t->lend_block(need, beside, [this] { return give_back_room(); })) {

@@ -175,6 +175,14 @@ inline int widest_chunk(int tokens) {
     return c;
 }
 
+/// (Lapilli) The rows whose chunk a loan of the expert arena holds (Session::borrow_room). With several sessions the server reads on its grid:
+/// at most kHomeChunk rows a call (Session::prefill_alone_rows), kGridChunk beside running slots (prefill_window_rows), whatever `plan_tokens`
+/// are left to read. A session alone gets each part of its text in one call, and a later part may be the longer one.
+inline int loan_rows(int plan_tokens, int n_tokens, bool between, int sessions) {
+    if (sessions <= 1) return plan_tokens;
+    return std::min(plan_tokens, std::max(n_tokens, between ? kGridChunk : kHomeChunk));
+}
+
 /// (Lapilli) Device memory lent to a prompt for its workspaces (ExpertTier::lend_block), and how far it is used. Nothing in it is freed one by
 /// one: the loan ends whole.
 struct PromptRoom {

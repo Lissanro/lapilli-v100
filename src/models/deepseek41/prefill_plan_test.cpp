@@ -19,6 +19,11 @@ static void prompt_room() {
     CHECK(widest_chunk(1) == kMinChunk && widest_chunk(kMinChunk) == kMinChunk && widest_chunk(kMinChunk + 1) == 2 * kMinChunk);
     CHECK(widest_chunk(1000) == 1024 && widest_chunk(1024) == 1024 && widest_chunk(1025) == 2048);
     CHECK(widest_chunk(kMaxChunk / 2) == kMaxChunk / 2 && widest_chunk(kMaxChunk / 2 + 1) == kMaxChunk && widest_chunk(1 << 30) == kMaxChunk);
+    CHECK(loan_rows(30000, 30000, false, 1) == 30000 && loan_rows(30000, 500, false, 1) == 30000);   // one session: the whole text
+    CHECK(loan_rows(30000, kHomeChunk, false, 2) == kHomeChunk && loan_rows(30000, 500, false, 2) == kHomeChunk);
+    CHECK(loan_rows(30000, kGridChunk, true, 2) == kGridChunk && loan_rows(30000, 500, true, 4) == kGridChunk);
+    CHECK(loan_rows(5000, 5000, false, 2) == 5000 && loan_rows(300, 300, true, 2) == 300);           // never more than what is left
+    CHECK(loan_rows(30000, 9000, false, 2) == 9000 && loan_rows(30000, 9000, true, 2) == 9000);      // nor less than this call
     PromptRoom none;
     CHECK(none.left() == 0 && !none.take(1));
     alignas(256) static uint8_t bytes[4096];
