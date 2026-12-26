@@ -892,8 +892,8 @@ function dessinerDefauts() {
   if (!liste) return;
   const parCle = Object.fromEntries(liste.map((d) => [d.key, d]));
   const boite = $("d-liste");
-  const cles = DEFAUTS_REPONSES.filter((def) => parCle[def.cle]).map((def) => def.cle).join(",");
-  if (boite.dataset.cles !== cles) {                // the blocks, made once for this server's keys
+  const cles = DEFAUTS_REPONSES.filter((def) => parCle[def.cle]).map((def) => def.cle).join(",") + (sante.always_thinks ? "+" : "");
+  if (boite.dataset.cles !== cles) {                // the blocks, made once for this server's keys (and the words of the effort "none")
     boite.replaceChildren(...DEFAUTS_REPONSES.filter((def) => parCle[def.cle]).map((def) => {
       const el = document.createElement("div");
       el.className = "defaut";

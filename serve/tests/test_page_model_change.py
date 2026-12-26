@@ -1,5 +1,6 @@
 """(Lapilli, v0.18) What About shows follows the model that serves. A context, an image input, adapters or a temperature chosen for the
-model before and not applied stayed on the next one's cards ("Not applied yet."), and Apply or Save gave them to that one."""
+model before and not applied stayed on the next one's cards ("Not applied yet."), and Apply or Save gave them to that one. The thinking
+effort "none" kept the words of the first model shown, whether the one that serves can answer without thinking or not."""
 from __future__ import annotations
 
 import unittest
@@ -33,10 +34,28 @@ APPLIED = START + r"""
   await wait();
   return {sent: requests(/engine-settings/).filter((d) => d.body).map((d) => d.body)};
 """
+EFFORT = START + r"""
+  run("Apropos.ouvert = () => true");
+  let blocks = "";
+  document.getElementById("d-liste").replaceChildren = (...els) => { blocks = els.map((e) => e.innerHTML).join(""); };
+  const none = () => (/<option value="none">([^<]*)</.exec(blocks) || [])[1];
+  await read("A", {always_thinks: false});
+  await run("lireReglagesMoteur(), 0"); await read("A", {always_thinks: false});
+  const out = [none()];
+  for (const [model, always_thinks] of [["B", true], ["A", false]]) {
+    await read(model, {always_thinks}); await read(model, {always_thinks});    // the first reading asks /health, the next one draws
+    out.push(none());
+  }
+  return {out};
+"""
 
 
 @unittest.skipUnless(NODE, "node is not installed")
 class AnotherModelServes(unittest.TestCase):
+    def test_no_thinking_is_said_of_a_model_that_can(self):
+        plain, little = "none (no thinking)", "none (this model still thinks a little)"
+        self.assertEqual(play(EFFORT), {"out": [plain, little, plain], "broken": []})
+
     def test_a_choice_not_applied_is_for_the_model_it_was_made_for(self):
         chosen = [{"context": 131072}, {"defaults": {"temperature": 0.2}}]
         self.assertEqual(play(APPLIED.replace("OTHER", "false")), {"sent": chosen, "broken": []})
