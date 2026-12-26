@@ -485,6 +485,11 @@ int64_t Session::keys_of(int64_t last) const {
 int Session::prefill_window_rows() const { return grid_rows(/*alone=*/false); }
 int Session::prefill_alone_rows() const { return grid_rows(/*alone=*/true); }
 
+int Session::prefill_alone_min_rows() const {
+    const PromptV70* const v70 = basalt::volta::card() && chunk_from() < INT_MAX ? prompt_->v70() : nullptr;
+    return v70 && v70->ready() ? chunk_from() + 1 : 0;
+}
+
 int Session::grid_rows(bool alone) const {
     if (m_.slots() <= 1) return 0;
     if (!basalt::volta::card()) return kGridRows;

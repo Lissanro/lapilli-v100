@@ -394,9 +394,12 @@ Flow SessionRequest::read_to(int64_t to) {
                                                     runtime_.o.prompt_cache);
             const bool batch_running = rt_.batch_running();
             const int alone_rows = gridded && !batch_running ? rt_.session().prefill_alone_rows() : 0;
+            // (Lapilli) the one that serves, and none without a grid: a model may look at every expert to answer
+            const int alone_least = gridded && !batch_running ? rt_.session().prefill_alone_min_rows() : 0;
+            const int window_least = gridded && batch_running ? rt_.session().prefill_window_min_rows() : 0;
             const PromptGridSlice gs = plan_prompt_grid(
                 at, text_end, gridded, batch_running, rt_.session().prefill_window_rows(), alone_rows,
-                rt_.session().prefill_beside_rows(), one_part, rt_.session().prefill_alone_min_rows());
+                rt_.session().prefill_beside_rows(), one_part, alone_least, window_least);
             const int grid = gs.grid;
             const int64_t end = gs.end;
             on_grid = grid > 0;

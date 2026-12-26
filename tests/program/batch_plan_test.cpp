@@ -209,6 +209,13 @@ void prompt_windows() {
         check(o.end == 132000, "a short first and a short last chunk join the same one");
         const PromptGridSlice b = plan_prompt_grid(8192, 16384 + 100, true, true, 8192, 65536, kInf, false, 16384);
         check(b.end == 16384 && b.between, "the least chunk leaves a read beside running slots on its grid");
+        // (Lapilli) a model that asks for one there too (prefill_window_min_rows)
+        const PromptGridSlice c = plan_prompt_grid(4096, 6144 + 30, true, true, 2048, 8192, kInf, false, 49, 49);
+        check(c.end == 6144 + 30 && c.between && c.next_n == 0, "beside running slots, a rest under the least chunk joins the one before it");
+        const PromptGridSlice d = plan_prompt_grid(4096, 6144 + 49, true, true, 2048, 8192, kInf, false, 49, 49);
+        check(d.end == 6144 && d.between, "... a rest of the least chunk is read on its own");
+        const PromptGridSlice e = plan_prompt_grid(2040, 9000, true, true, 2048, 8192, kInf, false, 49, 49);
+        check(e.end == 4096 && e.between, "... a read that starts just before a grid line reads past it");
     }
     {
         // Peer between-chunks model (window_rows=4096, alone_rows=0): chunks only when another slot decodes and span >= 2*4096.

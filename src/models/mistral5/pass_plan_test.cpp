@@ -1,13 +1,15 @@
 // src/models/mistral5/pass_plan_test.cpp - the chunks of a prompt pass: a pass handed more rows than its slots hold takes as many
 // chunks as it has slots (the rest is the next pass's), the short last chunk takes the stream made for it only when it fits that
 // stream, and a window-sized last chunk is left to the window kernels; the slots are those the room beside the buffers holds.
-// (Lapilli) And the grid of a V100's read beside other slots: how long they wait for one piece.
+// (Lapilli) And the grid of a V100's read beside other slots: how long they wait for one piece, and that its cuts change no row's path.
 #include "models/mistral5/pass_plan.hpp"
+#include "program/serve/prompt_window.hpp"
 
 #include <cstdio>
 
 namespace {
 using basalt::models::mistral5::chunk_from_v70;
+using basalt::models::mistral5::chunk_take_v70;
 using basalt::models::mistral5::grid_rows_v70;
 using basalt::models::mistral5::kBetweenRowsV70;
 using basalt::models::mistral5::kChunkWindowsV70;
@@ -149,6 +151,34 @@ int main() {
             const int alone = (to - from + W - 1) / W, more = from % W ? 1 : 0;
             if (windows < alone || windows > alone + more) expect(windows, alone, "the windows of a whole read");
         }
+    // (Lapilli) A V100's chunks and windows round differently: the way a row is read may follow its text alone. Whole or cut on a grid, with
+    // slots that write or none, in chunks as wide as the card has room for: a text of more than chunk_from rows is chunks to its last row
+    const int from48 = chunk_from_v70(kChunkWindowsV70 * W, W);
+    int cuts = 0, crumbs = 0;
+    for (const int64_t start : {0, 5, 2000, 2040, 2047, 8150, 8191, 8192, 10007})
+        for (int len = 1; len <= 34000; len += len < 200 ? 1 : len % 2048 < 60 || len % 2048 > 1990 ? 1 : 97)
+            for (const int chunk : {8192, 4096, 512})
+                for (int way = 0; way < 5; ++way) {   // one slot; more, none writing; more, some writing; they stop, or start, every other piece
+                    const int64_t stop = start + len;
+                    bool writing = way == 2 || way == 3;
+                    for (int64_t at = start; at < stop;) {
+                        const int64_t end = basalt::program::serve::plan_prompt_grid(at, stop, way > 0, writing, grid_rows_v70(true, 8192, W, false),
+                                                                                    grid_rows_v70(true, 8192, W, true), INT_MAX, false,
+                                                                                    from48 + 1, from48 + 1).end;
+                        if (way > 2) writing = !writing;
+                        for (int left = (int) (end - at); left > 0;) {   // Session::prefill_chunk
+                            const bool windows = left <= from48;
+                            const int n = windows ? std::min(W, left) : chunk_take_v70(left, chunk, from48);
+                            if (n < 1 || n > chunk) { expect(n, chunk, "the rows of a chunk"); break; }
+                            crumbs += windows != (len <= from48);
+                            left -= n, ++cuts;
+                        }
+                        at = end;
+                    }
+                }
+    if (cuts < 100000) expect(cuts, 100000, "the cuts looked at");
+    expect(crumbs, 0, "pieces of a long read that go in windows, or of a short one in a chunk");
+    expect(chunk_take_v70(600, 512, 512), 512, "windows asked for as wide as a chunk: the chunk is left as it is");
     if (failures == 0) std::printf("mistral5_pass_plan_test: all passed\n");
     return failures == 0 ? 0 : 1;
 }

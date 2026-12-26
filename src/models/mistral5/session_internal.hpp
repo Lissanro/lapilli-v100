@@ -240,6 +240,10 @@ public:
     /// them: the prompt path lends the expert tier the windows read, and gives it back before the next round).
     int prefill_window_rows() const override;   // session.cpp
     int prefill_alone_rows() const override;
+    /// (Lapilli, V100) No piece of a longer read is as short as the reads that go in windows (chunk_from): the two round differently in the last
+    /// places, and a row's bits would tell whether other slots were writing.
+    int prefill_alone_min_rows() const override;
+    int prefill_window_min_rows() const override { return prefill_alone_min_rows(); }
     int prefill_beside_rows() const override { return std::numeric_limits<int>::max(); }
     model::Result encode_image(const uint8_t* data, size_t bytes, std::vector<float>& rows, int& n_rows,
                                model::ImageGrid& grid) override;
