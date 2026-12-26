@@ -360,6 +360,8 @@ bool PromptPath::begin(cudaStream_t st, int rows, bool& windows, std::string& er
         tier->settle();
         most = most_off();
     }
+    // (Lapilli) an expert in RAM whose copy went to make the room: read in windows
+    if (v70_ && (shrunk || tier->lent_bytes() > 0) && !v70_->ready()) return fallback();
     // The chunks keep the single-chunk row boundaries (each takes the rows one chunk after the other would), so a pass of
     // several reads the same numbers. Their streams were lent room above where the tier could give it; else the room left.
     int pass = 1;
