@@ -405,14 +405,14 @@ const Moniteur = (() => {
     // tiles: the two GPUs, the CPU, RAM, disk, the experts
     const cartesHist = h.gpus || [];
     for (const k of [0, 1]) {
-      const g = (hw.gpus || [])[k];
-      $(`tuile-carte${k}`).hidden = !g && k === 1;
+      const g = (hw.gpus || [])[k], num = g ? g.index : k;   // (v0.18) its own number: a model on card 1 alone has one tile, card 1's
+      $(`tuile-carte${k}`).hidden = !g && k === 1; $(`tt-carte${k}`).textContent = tr(`GPU ${num}`, `Carte\u00a0${num}`);
       if (!g) { tuile(`carte${k}`, null); $(`ts-carte${k}`).innerHTML = morceaux([tr("no reading", "aucune mesure")]); continue; }
       tuile(`carte${k}`, g.util == null ? null : nf(g.util), "%");
       $(`ts-carte${k}`).innerHTML = morceaux([g.mem_used != null ? tr(`${go(g.mem_used)} of ${go(g.mem_total, 0)} GB`, `${go(g.mem_used)} sur ${go(g.mem_total, 0)}\u00a0Go`) : null,
                                                g.temp != null ? tr(`${nf(g.temp)} °C`, `${nf(g.temp)}\u00a0°C`) : null, g.power != null ? tr(`${nf(g.power)} W`, `${nf(g.power)}\u00a0W`) : null]);
       const hg = cartesHist.find((x) => x.index === g.index) || cartesHist[k] || {};
-      graphe($(`tg-carte${k}`), {titre: tr(`GPU ${k} load`, `Charge de la carte\u00a0${k}`), series: [{nom: tr("Load", "Charge"), c: C.ecriture, v: hg.util}], max: 100, unite: "%", hauteur: 46, vide: false, mini: true, fmtTic: () => ""});
+      graphe($(`tg-carte${k}`), {titre: tr(`GPU ${num} load`, `Charge de la carte\u00a0${num}`), series: [{nom: tr("Load", "Charge"), c: C.ecriture, v: hg.util}], max: 100, unite: "%", hauteur: 46, vide: false, mini: true, fmtTic: () => ""});
     }
     tuile("processeur", hw.cpu == null ? null : nf(hw.cpu), "%");
     $("ts-processeur").innerHTML = morceaux([nomProcesseur(st), st.cores ? tr(`${nf(st.cores)} cores`, `${nf(st.cores)}\u00a0cœurs`) : null, st.threads ? tr(`${nf(st.threads)} threads`, `${nf(st.threads)}\u00a0threads`) : null]);
