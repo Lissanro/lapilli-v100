@@ -1,6 +1,7 @@
 """(Lapilli, v0.18) What one browser does and the others do not, where the page has to know it."""
 from __future__ import annotations
 
+import re
 import unittest
 
 from serve.tests.page_in_node import NODE, WEB, play
@@ -35,6 +36,14 @@ class AWordBeingComposed(unittest.TestCase):
                    before="c.heard = {}; document.getElementById('saisie').addEventListener = (k, f) => { c.heard[k] = f; };")
         left = "left to the browser"
         self.assertEqual(got, {"enter": "sent", "new_line": left, "word": left, "word_in_safari": left, "broken": []})
+
+
+class Safari(unittest.TestCase):
+    def test_a_click_on_a_fold_selects_none_of_its_words(self):
+        """Safari knows "user-select" by its first name only: a double click on "Thought for 3 s" selected the words."""
+        for sheet in sorted(WEB.glob("lapilli*.css")):
+            for rule in re.findall(r"\{[^{}]*\}", sheet.read_text(encoding="utf-8")):
+                self.assertEqual("user-select" in rule, "-webkit-user-select" in rule, f"{sheet.name}: {rule[:80]}")
 
 
 class AnOlderSafari(unittest.TestCase):

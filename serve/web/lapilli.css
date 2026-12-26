@@ -270,7 +270,7 @@ select.entree { cursor: pointer; }
 
 .reflexion { border: 1px solid var(--ligne); border-radius: var(--r-m); background: var(--surface); overflow: hidden; }
 .reflexion > summary { list-style: none; display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 8px 12px; cursor: pointer;
-                       font-size: 13.5px; font-weight: 550; color: var(--encre-douce); user-select: none; }
+                       font-size: 13.5px; font-weight: 550; color: var(--encre-douce); -webkit-user-select: none; user-select: none; }
 .reflexion > summary::-webkit-details-marker { display: none; }
 .reflexion > summary .ic { color: var(--reflexion); }
 .reflexion > summary .chevron { margin-left: auto; color: var(--encre-douce); transition: transform var(--duree) var(--courbe); }
@@ -284,7 +284,7 @@ select.entree { cursor: pointer; }
 .outils { display: flex; flex-direction: column; gap: 10px; }
 .outil { border: 1px solid var(--ligne); border-radius: var(--r-m); background: var(--surface); overflow: hidden; }
 .outil > summary { list-style: none; display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 8px 12px; cursor: pointer;
-                   font-size: 13.5px; font-weight: 550; color: var(--encre-douce); user-select: none; }
+                   font-size: 13.5px; font-weight: 550; color: var(--encre-douce); -webkit-user-select: none; user-select: none; }
 .outil > summary::-webkit-details-marker { display: none; }
 .outil > summary .ic { flex: none; color: var(--attente); }
 .outil > summary .chevron { margin-left: auto; color: var(--encre-douce); transition: transform var(--duree) var(--courbe); }
@@ -445,7 +445,7 @@ div.outil__cle { margin: 0 0 6px; }
 /* the node in the thread: one line like a thinking block, its summary folded under it, bounded when long */
 .compaction { border: 1px solid var(--ligne); border-radius: var(--r-m); background: var(--surface); overflow: hidden; }
 .compaction > summary { list-style: none; display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 8px 12px; cursor: pointer;
-                        font-size: 13.5px; font-weight: 550; color: var(--encre-douce); user-select: none; }
+                        font-size: 13.5px; font-weight: 550; color: var(--encre-douce); -webkit-user-select: none; user-select: none; }
 .compaction > summary::-webkit-details-marker { display: none; }
 .compaction > summary .ic:first-child { color: var(--lecture); }
 .compaction > summary .chevron { margin-left: auto; color: var(--encre-douce); transition: transform var(--duree) var(--courbe); }
