@@ -231,6 +231,21 @@ class Switch(unittest.TestCase):
         self.assertEqual(job.state, "cancelled")
         self.assertTrue(any("cancel" in n for n in self.notes()))
 
+    def test_a_model_installed_during_an_image_is_there_for_the_next_one(self):
+        """sd-server knows the files that were there when it started: one at work when an install ends starts again after its image."""
+        turbo = self.models / "diffusion_models/qwen_image_2.1_turbo-Q8_0.gguf"
+        turbo.unlink()
+        job = self.images.submit(check({"prompt": "a fox", "model": "base"}))
+        deadline = time.time() + 30
+        while job.state != "generating" and time.time() < deadline:
+            time.sleep(0.05)
+        turbo.write_bytes(b"x")                             # the install puts its last file, then says so
+        self.images._installed()
+        self.assertTrue(self.images.wait(job, 30))
+        self.assertEqual(job.state, "completed", job.error)  # the image under way was left to end
+        job = self.run_job(model="turbo")
+        self.assertEqual((job.state, job.error), ("completed", None))
+
     def test_each_model_takes_its_own_files(self):
         """The Edit 2511 files sort BEFORE the 2.1's ("qwen-image-edit" < "qwen_image_2.1", "Qwen2.5" < "Qwen3VL"):
         the first version picked files by sort order and would have given the 2.1 models the edit model and its encoder."""

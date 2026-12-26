@@ -31,6 +31,7 @@ AVI_SON = base64.b64encode(open(os.path.join(os.path.dirname(os.path.abspath(__f
 STEPS = 4
 LOG = os.environ.get("FAKE_SD_LOG")
 MODEL_DIR = None
+FILES = set()                   # like sd-server, the files it knows are the ones there when it started
 jobs, lock = {}, threading.Lock()
 loaded = {"recipe": None}       # (soir) like sd-server: a change of recipe reads the other model's files ("preparing")
 
@@ -97,6 +98,9 @@ class H(BaseHTTPRequestHandler):
         if self.path in ("/sdcpp/v1/img_gen", "/sdcpp/v1/vid_gen"):
             video = self.path.endswith("vid_gen")
             note({"vid_gen" if video else "img_gen": body})
+            unknown = [k for k, v in ((body.get("model") or {}).get("models") or {}).items() if v not in FILES]
+            if unknown:
+                return self.send(400, {"error": f"unknown model or incorrect category: {unknown[0]}", "code": "invalid_model_config"})
             with lock:
                 jid = f"job_{len(jobs) + 1}"
                 recipe = (body.get("model") or {}).get("recipe")
@@ -123,6 +127,7 @@ def main():
     args = sys.argv[1:]
     port = int(args[args.index("--listen-port") + 1])
     MODEL_DIR = args[args.index("--model-dir") + 1]
+    FILES.update(os.path.relpath(os.path.join(d, n), MODEL_DIR).replace(os.sep, "/") for d, _, names in os.walk(MODEL_DIR) for n in names)
     note({"argv": args, "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES"),
           "ggml_cuda_p2p": "GGML_CUDA_P2P" in os.environ})
     ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()

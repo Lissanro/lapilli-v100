@@ -350,6 +350,7 @@ class Images:
         self.on_completed = None
         # (Lapilli) the tab's "Install": a model's files from the catalog, into the model folder
         self.installer = Installer(cfg.models, sd_cli_next_to(cfg.server), cap=lambda proc: _cap(proc, cfg.cap_gib, "sd-cli"))
+        self.new_files = False                  # (v0.18) an install ended while sd-server was at work: it stops after that job
         self.worker = threading.Thread(target=self._work, name="images", daemon=True)
         self.worker.start()
 
@@ -408,9 +409,9 @@ class Images:
         return self.installer.cancel()
 
     def _installed(self) -> None:
-        """After an install: an idle sd-server is stopped, so that its next start sees the new files."""
+        """After an install: an idle sd-server is stopped, so that its next start sees the new files; one at work, after its job."""
         with self.lock:
-            busy = any(j.state in ("waiting", "switching", "starting", "generating") for j in self.jobs.values())
+            busy = self.new_files = any(j.state in ("waiting", "switching", "starting", "generating") for j in self.jobs.values())
         if not busy and self._alive():
             self.stop()
 
@@ -528,6 +529,10 @@ class Images:
                     if job.state not in STATES_DONE:
                         job.refused = e if isinstance(e, (GpuBusy, QueueFull, QueueTimeout, ServerPaused, ServerStarting)) else None
                         self._finish(job, "failed", str(e) or type(e).__name__)
+            with self.lock:
+                new, self.new_files = self.new_files, False
+            if new:
+                self.stop()
 
     def _run(self, job: Job) -> None:
         """(Lapilli, v0.18) The shown model's turn and its fifo, or, where they do not say who uses the cards, a loan of the router."""
