@@ -118,8 +118,8 @@ int cache_size(Context& context) {
         // whole width for a solo one - what hs_init and gs_init price against at the decode stage
         const int max_t = basalt::kernels::solo_window_rows(o.batch, o.spec);
         const int64_t hs = native_head.loaded()
-            ? basalt::core::Verifier::hs_peer_bytes(native_head.row_bytes(), native_head.type(), n_vocab, g.n_embd, max_t,
-                                                    d0, o.peer_device) : 0;
+            ? basalt::core::Verifier::hs_peer_bytes(native_head.row_bytes(), native_head.type(), n_vocab, g.n_embd,
+                                                    basalt::kernels::read_window_rows(o.batch, o.spec), d0, o.peer_device) : 0;
         const int64_t peer_room = (int64_t) f1 - (((int64_t) std::max(o.peer_reserve_for(0), 128) << 20) +
                                                   (int64_t) basalt::core::PeerExperts::device_overhead_bytes(g.n_embd, g.n_ff) + hs +
                                                   (int64_t) peer_prompt_bytes());
@@ -213,7 +213,8 @@ int cache_size(Context& context) {
         o.window_rows = rows;
         // a solo/single-slot window narrowed for VRAM keeps the sessions and drafters in step with the verifier: the
         // window width becomes the planned rows (the --spec cap main applied when the wide rows would displace experts)
-        if (o.batch <= 1 && rows < want) {
+        // ((Lapilli) not without drafts, --spec 1: its replies keep one row a window, only the short reads are narrower)
+        if (o.batch <= 1 && o.spec >= 2 && rows < want) {
             o.spec = rows;
             // the drafter loaded at the wider --spec: its draft row buffers follow the window, not the flag
             if (context.mtp != nullptr) context.mtp->narrow_rows(rows);

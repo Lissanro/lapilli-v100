@@ -196,6 +196,33 @@ int main() {
     check(solo_window_rows(4, 18) == 16, "a slot run resolves 16-row segments, not the 18-row bonus");
     check(solo_window_rows(64, 32) == 16, "a batch run never exceeds kSegMaxT rows per resolve");
 
+    // (Lapilli) Without drafts (--spec 0 or 1) a reply takes one row a window, but a short read that runs alone fills the window
+    // the verifier holds (Engine::read_windows): the widths of v0.17, where 0.11.0's one-row bound read a token a window
+    using basalt::kernels::read_window_rows;
+    using basalt::kernels::verify_window_rows;
+    const auto read_rows = [&](int slots, int spec, int64_t avail, int64_t experts) {   // Verifier::solo_max_t at the start's rows
+        const int rows = auto_window_rows(slots, spec, 8, slots >= 2, false, avail, experts, wb);
+        return std::min(rows, read_window_rows(slots, spec));
+    };
+    for (int spec : {0, 1}) {
+        check(read_rows(0, spec, 11 * GiB, 18 * GiB) == 2, "no drafts, the solo session: a read takes the verifier's 2 rows");
+        check(read_rows(1, spec, 25 * GiB, 19 * GiB) == 8, "no drafts, one slot, every expert resident: a read takes 8 rows");
+        check(read_rows(1, spec, 11 * GiB, 18 * GiB) == 2, "no drafts, one slot, experts spill: 2 rows, no wider arena");
+        check(read_rows(4, spec, 25 * GiB, 19 * GiB) == 8, "no drafts, 4 slots, every expert resident: a lone read takes 8 rows");
+        check(read_rows(4, spec, 11 * GiB, 18 * GiB) == 4, "no drafts, 4 slots, experts spill: a row a slot, which a lone read takes");
+        check(verify_window_rows(16, spec) == 16 && verify_window_rows(64, spec) == 64, "no drafts, many slots: a row a slot");
+        check(solo_window_rows(1, spec) == 1 && solo_window_rows(4, spec) == 1, "no drafts: an ordinary window holds one row");
+    }
+    bool same_with_drafts = true;
+    for (int spec = 2; spec <= 40; ++spec)
+        for (int slots = 0; slots <= basalt::kernels::kMaxBatchSlots; ++slots) {
+            if (read_window_rows(slots, spec) != solo_window_rows(slots, spec)) same_with_drafts = false;
+            const int segment = std::min(spec, basalt::kernels::kSegMaxT);
+            const int batch = slots > 1 ? std::min(slots * segment, kVerifyMaxT) : 0;
+            if (verify_window_rows(slots, spec) != std::max(batch, spec)) same_with_drafts = false;
+        }
+    check(same_with_drafts, "with drafts the rows are what they were");
+
     std::printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;
 }

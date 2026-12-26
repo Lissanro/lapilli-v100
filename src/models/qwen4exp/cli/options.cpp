@@ -204,7 +204,7 @@ std::optional<int> lookup_window(const CommonOptions& o) {
 int kv_stream_window_rows(const CommonOptions& o) {
     // the width normalize_speculation_options will land on: lookup's bonus when the flags leave it on
     const auto width = lookup_window(o);
-    return basalt::kernels::solo_window_rows(o.batch, width ? *width : o.spec);
+    return basalt::kernels::read_window_rows(o.batch, width ? *width : o.spec);
 }
 
 const char* spec_window_error(const CommonOptions& o) {

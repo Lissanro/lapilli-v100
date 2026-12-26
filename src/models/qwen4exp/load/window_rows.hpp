@@ -20,7 +20,8 @@ inline int auto_window_rows(int batch, int spec, int64_t k_routed, bool batch_wi
     // while every expert stays resident beside it (a peer's expert tier counts as resident room); without that room the
     // window keeps the ceilings' width (the default --spec cap), so a card whose experts already spill does not spend its
     // cache on the wider arena.  A layer split budgets each stage's own card (its experts are that stage's layers).
-    if (batch <= 1 && !multi_gpu) {
+    // (Lapilli) Without drafts the rows are a short read's: they too give way to the experts (the rule below, v0.17's).
+    if (batch <= 1 && !multi_gpu && spec >= 2) {
         const int64_t resident = avail_bytes + peer_expert_bytes;
         if (want > kGlueMaxT) {
             if (resident - (int64_t) window_b(want) >= expert_total_bytes) return want;

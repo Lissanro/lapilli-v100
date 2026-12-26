@@ -188,8 +188,8 @@ uint64_t peer_split_bound(const Options& o, const core::ModelGeometry& g, const 
     const uint64_t gs = gdn_split_bound(g, nk0);
     if (gs == 0) return 0;
     const int64_t hs = head.type >= 0
-                           ? core::Verifier::hs_peer_bytes(head.row_bytes(), head.type, n_vocab, g.n_embd, max_t,
-                                                           dev0, dev1)
+                           ? core::Verifier::hs_peer_bytes(head.row_bytes(), head.type, n_vocab, g.n_embd,
+                                                           kernels::read_window_rows(o.batch, o.spec), dev0, dev1)
                            : 0;
     // as gs_init: the peer's mixer kernel holds kDmMixMaxT rows of a window - a wider window runs the mixer on
     // CUDA0 and moves only the head's split, so only the head's reserve is priced on the peer

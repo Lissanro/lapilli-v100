@@ -58,7 +58,9 @@ inline int verify_window_rows(int slots, int spec) {
     // batch arena is slots x 8 rows as on main
     const int per_slot = spec < 1 ? 1 : (spec > kSegMaxT ? kSegMaxT : spec);
     const int r = slots > 1 ? basalt::model::batch_window_rows(slots, per_slot, kVerifyMaxT) : 0;
-    return r > spec ? (r > 2 ? r : 2) : (spec > 2 ? spec : 2);
+    // (Lapilli) without drafts the widest window is a short read's (read_window_rows), as in v0.17
+    const int least = spec < 2 && slots > 0 ? kGlueMaxT : 2;
+    return r > spec ? (r > least ? r : least) : (spec > least ? spec : least);
 }
 /// Rows of the widest single-sequence window the verifier submits for `slots` slots and `spec`: a slot run's
 /// windows arrive as segments (at most kSegMaxT), a solo or single-slot run the whole width (at most
@@ -68,6 +70,10 @@ inline int solo_window_rows(int slots, int spec) {
     const int s = spec < 1 ? 1 : spec;
     return slots > 1 ? (s > kSegMaxT ? kSegMaxT : s) : (s > kVerifySegMaxT ? kVerifySegMaxT : s);
 }
+/// (Lapilli) The same with the short reads of a prompt counted: without drafts (`spec` < 2) a reply takes one row a window, but
+/// a sequence that reads alone fills a whole glue tile (Engine::read_windows), as far as the verifier's rows go. What a window
+/// must fit takes this bound; what an ordinary window is expected to hold (Verifier::gs_decide) takes solo_window_rows.
+inline int read_window_rows(int slots, int spec) { return spec < 2 ? kGlueMaxT : solo_window_rows(slots, spec); }
 static_assert(kVerifyMaxT <= kDecBatchRows, "a batch window fits the batched GDN calls");
 
 /// For token t of T: conv over [history(3) | qkv_0 .. qkv_t] -> SiLU -> L2 norm of the q/k heads -> h[t].
