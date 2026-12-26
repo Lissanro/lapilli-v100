@@ -359,6 +359,7 @@ class Mistral5Parser:
 class Mistral5(Dialect):
     name = "mistral5"
     marked_controls = (CALL, ARGS)
+    prompt_ends = (INST_END, RESULTS_END, SYSTEM_END, EOS, BOS)
     uses_template_source = False
     stop_texts = (EOS,)
     reasoning_close = THINK_END

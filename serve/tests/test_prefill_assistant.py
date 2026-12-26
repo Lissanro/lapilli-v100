@@ -14,12 +14,14 @@ from serve.handler import serve
 from serve.models.deepseek41 import DeepSeek41, DeepseekTemplate
 from serve.models.hy4flash import OFFICIAL_SUFFIX, Hy4Flash, Tags
 from serve.models.inkling2 import Inkling2
+from serve.models.mistral5 import Mistral5
 from serve.models.qwen import Qwen
 from serve.router import Router
 from serve.service import Service
 from serve.tests.test_gemma4_dialect import service as gemma4_service
+from serve.tests.test_mistral5_calls import Tok as MistralTokenizer
 from serve.tests.test_qwen4_encoder import service as qwen4_service
-from serve.util.text import IM_END, ByteTokenizer
+from serve.util.text import IM_END, ByteTokenizer, Detokenizer
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -46,6 +48,9 @@ def services():
     out["inkling"] = Service(MockEngine(tok, "ok", max_context=8192), tok,
                              ink.template((FIXTURES / "inkling2_chat_template.jinja").read_text(encoding="utf-8")),
                              model_name="inkling", dialect=ink)
+    mistral = Mistral5()
+    mtok = MistralTokenizer()
+    out["mistral5"] = Service(MockEngine(mtok, "ok", max_context=8192), mtok, mistral.template(""), model_name="mistral", dialect=mistral)
     out["gemma4"] = gemma4_service()
     out["qwen4"] = qwen4_service()
     return out
@@ -83,6 +88,36 @@ class Continued(unittest.TestCase):
                     continue
                 self.assertTrue(prompt.endswith(THOUGHT), repr(prompt[-160:]))
                 self.assertTrue(thinking)
+
+    def test_the_rest_of_that_thinking_is_read_as_thinking(self):
+        """Up to its close, then the answer. With a model that opens its thinking itself (Mistral 5, Inkling 2), all of it was the answer."""
+        for name, svc in services().items():
+            with self.subTest(name):
+                try:
+                    ids, thinking, _ = svc.prepare(conversation(content="", reasoning_content=THOUGHT), None, {})
+                except ValueError:                                # as above: a template that never shows it
+                    continue
+                whole = conversation(content="Here it is.", reasoning_content=THOUGHT + " one line.")
+                rest = svc.template.render(whole, tools=None, add_generation_prompt=False).split(THOUGHT, 1)[1]
+                detok = Detokenizer(svc.tok, svc.marks)
+                rest = "".join(map(detok.push, svc.tok.encode(rest, parse_special=True)))
+                parser, said = svc.dialect.parser_for_prompt(ids, svc.tok, thinking, None), {"reasoning": "", "content": ""}
+                for e in parser.feed(rest) + parser.finish():
+                    said[e.kind] += e.text
+                self.assertEqual(said["reasoning"].strip(), "one line.")
+                self.assertTrue(said["content"].strip().startswith("Here it is."), said)
+
+    def test_a_new_reply_starts_as_before(self):
+        asked = conversation()[:1]
+        called = [*asked, {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "f", "arguments": {}}}]},
+                  {"role": "tool", "content": "3.14 [THINK] <|content_thinking|>"}]
+        for name in ("mistral5", "inkling"):
+            svc = services()[name]
+            for messages in (asked, called, [*asked, {"role": "system", "content": "Be brief."}]):
+                with self.subTest(name, last=messages[-1]["role"]):
+                    ids, thinking, _ = svc.prepare(messages, None, {})
+                    self.assertTrue(thinking)
+                    self.assertEqual(svc.dialect.parser_for_prompt(ids, svc.tok, True, None).state, svc.dialect.parser(True, None).state)
 
     def test_qwen_continues_after_an_empty_thinking_block(self):
         prompt, _ = text_of(services()["qwen"], conversation(content=PARTIAL))

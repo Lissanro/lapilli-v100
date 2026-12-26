@@ -5,6 +5,7 @@ The server picks one from the model file's architecture; a file of an unknown ar
 from __future__ import annotations
 
 from serve import frontend
+from serve.prompt import PromptText
 
 
 CHAT_PROTOCOL_KEY = "tokenizer.chat_protocol"      # the pack's gguf_kv key naming the protocol its chat is written in
@@ -56,6 +57,8 @@ class Dialect:
     vision_layers_key = ""                  # metadata for encoders stored with the text tensors instead of vision/mmproj
     effort_turn = ""                        # a trailing turn that states the reasoning effort ("{}" for its text)
     marked_controls: tuple[str, ...] = ()   # control tokens the reply parser reads by id, as the Detokenizer's marks
+    # (Lapilli) for a model that opens its thinking itself: the control texts one of which ends the prompt of a new reply
+    prompt_ends: tuple[str, ...] = ()
     thinks_in_blocks = False                # its thinking is a block of its reply: the grammar is told when it is off
     closes_message_for_call = False         # a reply of messages: a forced call after an open text message first closes it
     grammar_bans_thinking = False           # thinking off: a request's grammar is told, so its think tag never opens
@@ -106,8 +109,12 @@ class Dialect:
         raise NotImplementedError
 
     def parser_for_prompt(self, prompt, tokenizer, thinking, tools, stream_tools=True, grammar=None):
-        """Start a parser for a rendered prompt; some templates may have already opened the reasoning channel."""
-        return self.parser(thinking, tools, stream_tools=stream_tools)
+        """Start a parser for a rendered prompt; some templates may have already opened the reasoning channel.
+        (Lapilli) So has a reply stopped in its thinking, which goes on there (Service.continuation)."""
+        parser = self.parser(thinking, tools, stream_tools=stream_tools)
+        if thinking and self.prompt_ends and not ends_with(prompt, tokenizer, self.prompt_ends):
+            parser.state = "reasoning"
+        return parser
 
     def literal_tags(self, controls) -> dict[str, str]:
         """Texts that stay plain text inside a message, with the private-use mark standing for each while the
@@ -126,6 +133,13 @@ class Dialect:
     def forced_opening(self, name: str | None) -> str:
         """The text that opens a call to tool `name` (None: any tool), for a forced tool choice."""
         raise NotImplementedError
+
+
+def ends_with(prompt, tokenizer, texts: tuple[str, ...]) -> bool:
+    """(Lapilli) Whether a prompt, as text or as tokens, ends with one of these control texts."""
+    if isinstance(prompt, PromptText):
+        return prompt.text.endswith(texts)
+    return any(list(prompt[-len(ids):]) == ids for ids in (tokenizer.encode(t, parse_special=True) for t in texts))
 
 
 def dialect_for(arch: str | None, template: str | None = None, protocol: str | None = None) -> Dialect:
