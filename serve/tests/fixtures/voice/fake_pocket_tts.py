@@ -70,6 +70,6 @@ class H(BaseHTTPRequestHandler):
 try:
     server = ThreadingHTTPServer((a.host, a.port), H)
 except OSError as e:
-    print(f"ERROR: Address already in use (os error {e.errno})" if e.errno in (98, 48, 10048) else f"ERROR: {e}", file=sys.stderr, flush=True)
+    print(f"ERROR: {e.strerror} (os error {getattr(e, 'winerror', None) or e.errno})", file=sys.stderr, flush=True)
     sys.exit(1)
 server.serve_forever()

@@ -319,7 +319,7 @@ class Pocket(Case):
         p = self.server()
         self.addCleanup(p.stop)
         with mock.patch.object(K, "free_port", return_value=taken), contextlib.redirect_stdout(io.StringIO()) as said:
-            with self.assertRaisesRegex(K.CompanionError, r"pocket-tts stopped \(exit code 1\): ERROR: Address already in use"):
+            with self.assertRaisesRegex(K.CompanionError, r"pocket-tts stopped \(exit code 1\): ERROR: .+ \(os error \d+\)"):
                 p.start("estelle")
         self.assertEqual(self.starts(), 3)
         self.assertEqual(said.getvalue().count("was taken by another program"), 2)

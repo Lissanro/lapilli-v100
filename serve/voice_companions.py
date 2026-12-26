@@ -44,8 +44,9 @@ def free_port() -> int:
 
 
 # What a program says when the port it was given is taken: pocket-tts 3.3.0's last line under Linux, "ERROR: Address already in use
-# (os error 98)" (measured 2026-12-16). Under Windows the words are the system's, in its language, and the code is 10048 (not measured)
-PORT_TAKEN = ("address already in use", "os error 10048")
+# (os error 98)" (measured 2026-12-16). Under Windows the words are the system's, in its language, and the code is 10048, or 10013 for a
+# program that asks to share a port (SO_REUSEADDR) which the other one keeps for itself, as Lapilli's own server does
+PORT_TAKEN = ("address already in use", "os error 10048", "os error 10013")
 
 
 def clean_env(**more) -> dict:
