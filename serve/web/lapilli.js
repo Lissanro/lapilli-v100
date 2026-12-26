@@ -60,11 +60,11 @@ async function copier(texte, bouton) {
   try {
     await navigator.clipboard.writeText(texte);
   } catch (e) {                                   // over plain http to another machine there is no async clipboard
-    const ta = document.createElement("textarea");
+    const ta = document.createElement("textarea"), avant = document.activeElement;
     ta.value = texte; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
-    document.body.appendChild(ta); ta.select();
-    try { ok = document.execCommand("copy"); } catch (e2) { ok = false; }
-    ta.remove();
+    ((bouton && bouton.closest("dialog")) || document.body).appendChild(ta); ta.select();   // behind an open window nothing can be selected
+    try { ok = document.activeElement === ta && document.execCommand("copy"); } catch (e2) { ok = false; }
+    ta.remove(); if (avant) avant.focus({preventScroll: true});
   }
   if (!ok) { annonce("erreur", tr("Could not copy", "Impossible de copier"), tr("The browser denied access to the clipboard.", "Le navigateur a refusé l'accès au presse-papiers."), 6000); return; }
   const u = bouton && bouton.querySelector("use");
