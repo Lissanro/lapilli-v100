@@ -195,7 +195,7 @@ model::Result Session::prefill_chunk(const model::PrefillRequest& r) {
         hist_.insert(hist_.end(), r.tokens + t0, r.tokens + t0 + n);
         t0 += n;
         done = t0;
-        core::progress_beat();   // (Lapilli) the watchdog hears of each window: a V100 reads every prompt so, 64 of them to a progress line
+        core::progress_beat();   // (Lapilli) the watchdog hears of each window: 64 of them pass between two progress lines
         if (r.progress && (n > kRows || t0 % (64 * kRows) == 0 || t0 == r.n_tokens)) {
             cudaStreamSynchronize(stream_);
             r.progress(t0);
@@ -275,7 +275,8 @@ model::Result Session::encode_image(const uint8_t* data, size_t bytes, std::vect
 }
 
 // The picture's rows read as a prompt's tokens are: chunks, a short block in windows. (Lapilli) A stop ends them as it ends a
-// prompt's: a V100 reads a picture 16 rows at a time, up to 4,096 of them, seconds that a request given up would hold the card.
+// prompt's: with an expert on no card, a V100 reads a picture 16 rows at a time, up to 4,096 of them, seconds that a request
+// given up would hold the card.
 model::Result Session::prefill_embeddings(const float* rows, int n_rows, int64_t pos, model::ImageGrid,
                                           const model::PrefillCallbacks& callbacks) {
     if (m_.tp2()) return {model::Status::NotImplemented, "mistral5: --gpu-mode tensor reads no picture rows"};
