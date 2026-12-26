@@ -155,8 +155,12 @@ inline constexpr uint64_t kPageCacheMarginBytes = 32ull << 30;
 bool page_cache_fits(uint64_t file_bytes, uint64_t extra_host_bytes,
                      uint64_t available_bytes, uint64_t cgroup_limit_bytes);
 
+/// (Lapilli) Whether a card's loads ask the headroom rule at all. A V100's go around the page cache whatever RAM is free, as in
+/// 0.17, unless `--exp page_cache_load=1`.
+bool page_cache_asked(bool v100);
+
 /// Live host-memory check using `platform::host_available_memory()`: the file pages against the free RAM alone, since
-/// they take no commit charge. Optionally writes that free RAM to `available_bytes_out`.
+/// they take no commit charge. Optionally writes that free RAM to `available_bytes_out`. False unless page_cache_asked().
 bool should_keep_page_cache(uint64_t file_bytes, uint64_t extra_host_bytes = 0,
                             uint64_t* available_bytes_out = nullptr);
 

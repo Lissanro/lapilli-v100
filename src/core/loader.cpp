@@ -1,8 +1,10 @@
 // src/core/loader.cpp - see loader.hpp.
 #include "basalt/core/loader.hpp"
 
+#include "basalt/core/diag.hpp"
 #include "basalt/core/load_progress.hpp"
 #include "basalt/kernels/f16_bits.hpp"
+#include "basalt/kernels/volta_card.hpp"
 #include "basalt/log.hpp"
 #include "basalt/platform/file.hpp"
 #include "basalt/platform/memory.hpp"
@@ -540,9 +542,11 @@ bool page_cache_fits(uint64_t file_bytes, uint64_t extra_host_bytes,
     return available_bytes >= need && cgroup_limit_bytes >= need;
 }
 
+bool page_cache_asked(bool v100) { return exp_flag("page_cache_load", v100 ? 0 : 1) != 0; }
+
 bool should_keep_page_cache(uint64_t file_bytes, uint64_t extra_host_bytes,
                             uint64_t* available_bytes_out) {
-    if (file_bytes < kPageCacheMinBytes) return false;
+    if (file_bytes < kPageCacheMinBytes || !page_cache_asked(volta::card())) return false;
     platform::HostMemory hm;
     if (!platform::host_available_memory(hm)) return false;
     // cached file pages take RAM and no commit charge; the host buffers beside them take both

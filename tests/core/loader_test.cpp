@@ -6,6 +6,7 @@
 
 #include "basalt/core/loader.hpp"
 
+#include "basalt/core/diag.hpp"
 #include "basalt/core/load_progress.hpp"
 #include "basalt/core/mapped_table.hpp"
 #include "basalt/core/ram_table.hpp"
@@ -686,6 +687,11 @@ void page_cache_policy() {
           "page cache policy rejects insufficient headroom with host allocations");
     check(!page_cache_fits(UINT64_MAX - 10, 20, UINT64_MAX, UINT64_MAX), "page cache policy guards sum overflow");
     check(!page_cache_fits(UINT64_MAX - GiB, 0, UINT64_MAX, UINT64_MAX), "page cache policy guards margin overflow");
+    // (Lapilli) a V100 does not ask the rule by itself
+    check(!page_cache_asked(true) && page_cache_asked(false), "a V100 loads around the page cache by default");
+    diagnostics().exp["page_cache_load"] = 1;
+    check(page_cache_asked(true), "--exp page_cache_load=1 asks the rule on a V100");
+    diagnostics().exp.erase("page_cache_load");
 }
 
 }  // namespace loader_test
