@@ -305,10 +305,10 @@ class PackInstaller(Installer):
                     have += n
         need = download - have + (spec["pack"]["size"] if build else 0)
         free = shutil.disk_usage(self._existing(self.models)).free
-        target = self.pack_path(model)
+        taken = [p for p in map(self.pack_path, (model, *uses)) if p.exists()]     # (v0.18) nor the pack a model uses: never written over
         why = None
-        if target.exists() and not self.installed(model):
-            why = f"Another file named {target.name} is in the model folder: move or rename it first."
+        if taken and not self.installed(model):
+            why = f"Another file named {taken[0].name} is in the model folder: move or rename it first."
         elif build and not self.converter().is_file():
             why = "This copy of Lapilli has no converter (tools/convert): build the pack by hand as the README says."
         elif free < need + MARGIN:

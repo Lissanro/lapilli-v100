@@ -513,11 +513,11 @@ class InstallTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unknown model"):
             self.folder_obj.install("nope", True)
         self.folder.mkdir(parents=True)
-        (self.folder / "Ready.basalt").write_bytes(b"another file")
-        row = next(r for r in self.folder_obj.state()["models"] if r["id"] == "ready")
-        self.assertIn("Another file named Ready.basalt", row["install"]["blocked"])
-        with self.assertRaisesRegex(ValueError, "Another file named"):
-            self.folder_obj.install("ready", True)
+        for model, name in (("ready", "Ready.basalt"), ("two", "Base.basalt")):     # its own pack's name; the one of a pack it uses
+            (self.folder / name).write_bytes(b"another file")
+            row = next(r for r in self.folder_obj.state()["models"] if r["id"] == model)
+            self.assertIn(f"Another file named {name}", str(row["install"]["blocked"]))
+            self.assertRaisesRegex(ValueError, "Another file named", self.folder_obj.install, model, True)
 
     def test_disk_room(self):
         with mock.patch("serve.models_install.shutil.disk_usage", return_value=Usage(1 << 40, 0, 4 << 30)):
