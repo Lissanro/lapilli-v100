@@ -1114,9 +1114,8 @@ function ligneModele(l, enService) {
     const q = document.createElement("span");
     q.className = "petit";
     const id = l.row.id;
-    // (v0.8) "unloads" only when the model in service holds the cards (a lazy server's model is in service, unloaded)
-    const charge = enService && enService !== id && l.serviceCharge;
-    q.textContent = l.conf === "remove"
+    const charge = enService && enService !== id && l.serviceCharge;   // (v0.8) the model in service holds the cards (a lazy server's: none)
+    q.textContent = l.conf === "use" && l.plusieurs ? phrasePlusieurs(id, l.e.cle) : l.conf === "remove"
       ? tr(`Remove ${id}? Its file (${go(l.s && l.s.taille)}\u00a0GB) is deleted from the model folder; you can download it again below.`,
         `Supprimer ${id}\u00a0? Son fichier (${go(l.s && l.s.taille)}\u00a0Go) est effacé du dossier des modèles\u00a0; tu pourras le retélécharger plus bas.`)
       : l.conf === "unload"
@@ -1175,7 +1174,7 @@ function dessinerModeles(m) {
   if (confirmation && confirmation.quoi === "remove" && !lignes.some((l) => l.conf === "remove")) confirmation = null;
   const enPlace = lignes.find((l) => l.actuel);
   const serviceCharge = !enPlace || ["loaded", "asleep", "loading"].includes(enPlace.e.cle);
-  for (const l of lignes) l.serviceCharge = serviceCharge;
+  for (const l of lignes) { l.serviceCharge = serviceCharge; l.plusieurs = !!m.loaded_models; }
   const boite = $("modeles-liste");
   const cle = LANGUE + JSON.stringify([enService, lignes.map((l) => [l.row.id, l.e.cle, l.e.texte, l.e.erreur || "", l.actuel, l.conf,
     l.b && [l.b.quoi, l.b.interdit, l.b.titre], l.s && [l.s.interdit, l.s.titre, l.s.taille], (l.row.meta || {}).n_ctx, modalites(l.row)])]);
@@ -1207,10 +1206,11 @@ function dessinerModeles(m) {
   // the help: what the card does; with one model, how to give the server several (v0.8: the catalog below, when it offers some)
   const aide = $("modeles-aide");
   const offres = Catalogue.aDesOffres();
-  const cleAide = `${LANGUE}:${liste.length}:${offres}`;
+  const cleAide = `${LANGUE}:${liste.length}:${offres}:${!!m.loaded_models}`;
   if (aideModeles !== cleAide) {
     aideModeles = cleAide;
-    if (liste.length > 1) aide.textContent = tr(`${liste.length} models on this server; one runs at a time. Switching unloads the one running, then loads the other; requests wait meanwhile.`,
+    if (liste.length > 1 && m.loaded_models) aide.textContent = phrasePlusieurs(liste.length);
+    else if (liste.length > 1) aide.textContent = tr(`${liste.length} models on this server; one runs at a time. Switching unloads the one running, then loads the other; requests wait meanwhile.`,
       `${liste.length}\u00a0modèles sur ce serveur, un seul tourne à la fois. Changer décharge celui qui tourne, puis charge l'autre\u00a0; les demandes attendent pendant ce temps.`);
     else if (offres) aide.textContent = tr("One model on this server. Download another below: it joins this list by itself, and one runs at a time.",
       "Un seul modèle sur ce serveur. Télécharges-en un autre plus bas\u00a0: il rejoint cette liste tout seul, et un seul tourne à la fois.");

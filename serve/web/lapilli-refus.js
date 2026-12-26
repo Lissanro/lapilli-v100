@@ -140,3 +140,13 @@ const attenteMoteur = (st) => (st.status !== "pending" ? ""
   : st.waiting_for === "response" ? tr("Waiting for the current response to finish…", "En attente de la fin de la réponse en cours…")
     : st.waiting_for === "wake" ? tr("This server is paused: this will be applied when you resume it, in Models.",
       "Ce serveur est en pause\u00a0: ce sera appliqué quand tu le reprendras, dans Modèles.") : "");
+
+/** About > Models where the server keeps several models loaded at once (--max-loaded-models; /metrics "loaded_models"): the card's help,
+ *  from how many models it lists; or what a switch to the model `etat` describes does (its row's state). */
+function phrasePlusieurs(quoi, etat = null) {
+  if (etat == null) return tr(`${quoi} models on this server; several can stay loaded, each on its own cards. Loading one unloads only those it replaces.`,
+    `${quoi}\u00a0modèles sur ce serveur, plusieurs peuvent rester chargés, chacun sur ses cartes. En charger un ne décharge que ceux qu'il remplace.`);
+  if (etat === "loaded" || etat === "asleep") return tr(`Switch to ${quoi}? It is loaded already.`, `Passer à ${quoi}\u00a0? Il est déjà chargé.`);
+  return tr(`Switch to ${quoi}? The server loads it, and unloads only those it replaces.`,
+    `Passer à ${quoi}\u00a0? Le serveur le charge, et ne décharge que ceux qu'il remplace.`);
+}
