@@ -24,6 +24,15 @@ COPY = r"""
   return {clipboard, said, focus: document.activeElement === button};
 """
 
+READ = r"""
+  const part = (html) => ({html, isEqualNode: (other) => !!other && other.html === html, remove() {}}),
+    list = () => ({childNodes: [], cloneNode: list, append(...x) { this.childNodes = [...this.childNodes, ...x]; },
+                   set innerHTML(html) { this.childNodes = html.split(/(?=<d[td]>)/).map(part); }}),
+    facts = elements["faits-api"] = list(), again = () => { ctx.dessinerApropos({engine: {model: "m"}}); return [...facts.childNodes]; };
+  const first = again(), second = again();
+  return {addresses: first.filter((x) => x.html.includes("data-copier")).length, the_same_elements: second.every((x, i) => x === first[i])};
+"""
+
 
 @unittest.skipUnless(NODE, "node runs the page")
 class ItsCopyButtons(unittest.TestCase):
@@ -35,6 +44,10 @@ class ItsCopyButtons(unittest.TestCase):
                     got = play(COPY.replace("OPEN", json.dumps(is_open)).replace("WORKS", json.dumps(works)))
                     self.assertEqual(got, {"clipboard": "http://10.0.0.2:8080/v1" if works else "before", "said": "succes" if works else "erreur",
                                            "focus": True, "broken": []})
+
+    def test_they_stay_from_one_reading_to_the_next(self):
+        """Drawn again every second: a click begun on one ended on another and went nowhere, a selected address was let go."""
+        self.assertEqual(play(READ), {"addresses": 3, "the_same_elements": True, "broken": []})
 
 
 if __name__ == "__main__":

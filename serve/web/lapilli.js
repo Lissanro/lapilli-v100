@@ -1632,9 +1632,10 @@ Apropos.init({
 });
 
 function faits(el, lignes) {
-  el.innerHTML = lignes.filter((l) => l[1] != null && l[1] !== "").map(([k, v, copie]) => `<dt>${esc(k)}</dt><dd>${copie
+  const html = lignes.filter((l) => l[1] != null && l[1] !== "").map(([k, v, copie]) => `<dt>${esc(k)}</dt><dd>${copie
     ? `<code>${esc(v)}</code><button type="button" class="btn btn--icone" data-copier="${esc(v)}" aria-label="${tr(`Copy ${esc(k)}`, `Copier\u00a0: ${esc(k)}`)}" title="${tr("Copy", "Copier")}">${ic("copier")}</button>`
     : esc(v)}</dd>`).join("");
+  if (el._faits !== html) ecrireBlocs(el, el._faits = html);   // read again every second: what says the same stays under the hand
 }
 function dessinerApropos(m) {
   dessinerModeles(m);
@@ -1683,8 +1684,7 @@ function dessinerApropos(m) {
   ]);
 }
 document.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-copier]");
-  if (b) copier(b.dataset.copier, b);
+  const b = e.target.closest("[data-copier]"); if (b) copier(b.dataset.copier, b);
 });
 
 // ------------------------------------------------------------------ a newer Lapilli (v0.13)
