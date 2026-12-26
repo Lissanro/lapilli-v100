@@ -28,7 +28,8 @@ model::Result Session::prefill_chunk(const model::PrefillRequest& r) {
         reopen_plan_ = 0;
         // a final short tail (step_tail_tokens) after a yield boundary runs decode windows on the whole tier
         // instead of reopening a prompt workspace just for a handful of tokens
-        const int step_tail = std::max(step_tail_tokens(), m_.prompt_dims().stq_dq_bytes > 0 ? kStqStepTailTokens : 0);   // (Lapilli)
+        const int stq_tail = m_.prompt_dims().stq_dq_bytes > 0 ? kStqStepTailTokens : 0;
+        const int step_tail = std::max(step_tail_tokens(), stq_tail), step_loan = std::max(step_loan_tokens(), stq_tail);   // (Lapilli)
         if (!prefill_ && !r.more && r.n_tokens < step_tail && std::max(prev_plan, plan_tokens) >= kLendTierTokens) {
             if (!ensure_positions(r.pos + r.n_tokens, err)) return prompt_failed(err);
             if (!step_prompt_tokens(r.tokens, r.n_tokens, r.pos, r.progress, r.stop, err)) {
@@ -49,7 +50,9 @@ model::Result Session::prefill_chunk(const model::PrefillRequest& r) {
             if (!prefill_ && !make_prefill_fit(plan_tokens, err)) {
                 // a long context's caches left no room: a short prompt/tail (step_tail_tokens) runs decode windows
                 // beside the hot VRAM tier without lending it; a longer read borrows the tier's memory
-                if (r.n_tokens < step_tail) {
+                const int rows = prefillp::loan_rows(plan_tokens, r.n_tokens, r.between, m_.sessions());
+                const bool loan = r.n_tokens >= step_loan && r.n_tokens < step_tail && borrow_room(plan_tokens, rows, "it reads a token at a time");
+                if (r.n_tokens < step_tail && !loan) {
                     if (short_prompt_) {
                         short_prompt_ = false;
                         if (!r.more) in_prompt_ = false;
@@ -65,7 +68,7 @@ model::Result Session::prefill_chunk(const model::PrefillRequest& r) {
                 err.clear();
                 short_prompt_ = false;
                 if (fit_trace()) basalt::log::info("basalt deepseek41", "fit trace: %d tokens lend the VRAM tier", plan_tokens);
-                make_room(plan_tokens, prefillp::loan_rows(plan_tokens, r.n_tokens, r.between, m_.sessions()));
+                make_room(plan_tokens, rows);
                 if (!make_prefill_fit(plan_tokens, err)) {
                     err.clear();
                     lend_tiers();
@@ -359,13 +362,13 @@ uint64_t Session::prefill_lend_bytes(int tokens) const {
 // (Lapilli) Memory for the workspaces of a prompt that finds none beside the tier: the end of its arena on loan, else as lend_tiers.
 // `rows`: the most its calls bring (prefillp::loan_rows).
 void Session::make_room(int tokens, int rows) {
-    if (!borrow_room(tokens, rows)) lend_tiers(prefill_lend_bytes(tokens));
+    if (!borrow_room(tokens, rows, "it takes the place of the whole arena")) lend_tiers(prefill_lend_bytes(tokens));
 }
 
 // (Lapilli) Where the tier's arena is one allocation (ExpertTier::block_loans), the workspaces go into its end instead of taking its place
 // whole. The loan holds the widest chunk its calls make, whatever is free at that moment: a prompt of one length then keeps the same copies. The
 // margin stays free outside the arena, as beside the copies when the engine decodes; a card with less free lends the whole arena.
-bool Session::borrow_room(int tokens, int rows) {
+bool Session::borrow_room(int tokens, int rows, const char* instead) {
     if (room_.bytes) return true;
     std::string e;
     core::ExpertTier* t = nc_ == 1 && !prefill_ ? op_[0]->expert_tier(e) : nullptr;
@@ -377,8 +380,8 @@ bool Session::borrow_room(int tokens, int rows) {
     core::OnDevice here(cs_[0].dev);
     std::string why;
     if (!t->lend_block(need, std::max(prefillp::kMargin, t->free_floor()), [this] { return give_back_room(); }, &why)) {
-        basalt::log::info("basalt deepseek41", "the expert arena cannot lend its last %llu MiB (%s): this prompt takes the place of the whole arena",
-                          (unsigned long long) (need >> 20), why.c_str());
+        basalt::log::info("basalt deepseek41", "the expert arena cannot lend a prompt its last %llu MiB (%s): %s",
+                          (unsigned long long) (need >> 20), why.c_str(), instead);
         return false;
     }
     room_ = {t->lent_data(), t->lent_bytes(), 0};

@@ -61,22 +61,25 @@ namespace basalt::models::deepseek41 {
 namespace session_detail {
 
 constexpr int kLendTierTokens = 4096;   // a prompt this long reads without the VRAM tier, in larger chunks
-// (Lapilli) BASALT_DS_STEP_TAIL=N: a fresh prompt shorter than N tokens reads one decode step at a time when no workspaces fit;
-// a longer one borrows the VRAM tier and gets it back empty, so the answer after it refills the main card's copies one miss
-// at a time. #327 (upstream) took N from 257 (v0.5) to 16, Basalt 0.7 to 48. Unset: 160, the crossover measured on 2x V100
-// when the whole tier was lent (a fresh prompt then 256 tokens, medians of 3, two runs): 56 tokens 5.3 s stepped against
-// 6.6 s lent, 114 tokens 6.3 against 6.6 to 7.0 s, 196 tokens 7.6 against 7.0 to 7.3 s (stepping 18.5 ms a token, lending
-// 1.2 s plus ~5 ms a token plus ~1 s of refill in the answer). Basalt 0.8 lends part of the tier (prefill_lend_bytes): to
-// measure again.
+// (Lapilli) A prompt that finds no room for its workspaces beside the copies: under the first number of tokens it reads one decode step at a
+// time; from there the end of the arena lends it the room (borrow_room), and it reads a chunk; when the arena cannot lend, it steps under
+// the second number too, and from there takes the place of the whole arena, which comes back empty. The last tokens of a read of
+// kLendTierTokens or more, once its path has closed for other slots' windows, step under the second number.
+// BASALT_DS_STEP_TAIL=N sets both. #327 (upstream) took it from 257 (v0.5) to 16, Basalt 0.7 to 48.
+// 72: just above where the loan passes the steps on 2x V100, seconds to the first word: 39 tokens 0.28 stepped, 0.34 on loan; 64 tokens
+// 0.44 both ways; 89 tokens 0.62 and 0.51; 157 tokens 1.06 and 0.70; 298 tokens 2.00 and 1.02. A whole answer (64 tokens) passes there too.
+// 160: up to v0.17, when every prompt took the whole arena.
+constexpr int kStepLoanV100 = 72;
 constexpr int kStepTailV100 = 160;
-inline int step_tail_tokens() {
+inline int step_tail_asked() {
     static const int n = [] {
         const char* e = std::getenv("BASALT_DS_STEP_TAIL");
-        const int v = e ? std::atoi(e) : 0;
-        return v > 0 ? v : kStepTailV100;
+        return e ? std::max(std::atoi(e), 0) : 0;
     }();
     return n;
 }
+inline int step_loan_tokens() { return step_tail_asked() ? step_tail_asked() : kStepLoanV100; }
+inline int step_tail_tokens() { return step_tail_asked() ? step_tail_asked() : kStepTailV100; }
 constexpr int kStepTailTokens = 48;     // a short prompt/tail below this runs decode windows beside the tier instead of lending it
 constexpr int kStqStepTailTokens = 128; // STQ/EXL3 packs use a wider decode-window tail threshold to avoid lending the VRAM tier
 
@@ -281,7 +284,7 @@ private:
     uint64_t prefill_lend_bytes(int tokens) const;
     void lend_tiers(uint64_t need_bytes = 0);
     void make_room(int tokens, int rows);
-    bool borrow_room(int tokens, int rows);
+    bool borrow_room(int tokens, int rows, const char* instead);   // `instead`: what the prompt does when the arena cannot lend
     bool give_back_room();
     void end_room();
     bool ensure_positions(int64_t positions, std::string& err);
