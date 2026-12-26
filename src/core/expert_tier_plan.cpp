@@ -979,6 +979,7 @@ prefill::PeerShare::Dims ExpertTier::share_dims(const ExpertTierSpec& s) {
     }
     d.combine = s.share_combine;   // (Lapilli) the model asks for one summed row per token
     d.sums16 = d.combine && s.share_sums16;
+    d.lean = d.sums16 && s.share_sums_plan && !s.share_v70;
     d.acc_fused = d.combine;
     return d;
 }

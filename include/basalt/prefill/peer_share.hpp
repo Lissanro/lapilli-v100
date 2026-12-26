@@ -57,6 +57,9 @@ public:
         /// q8_1.  The main card then only copies: no kernel of the share waits for its multiprocessors, or takes them.  Needs `combine`; not
         /// with `pieces`
         bool f16 = false;
+        /// (Lapilli) `sums16` with fewer bytes on the second card: the sums are packed over the layer's activations, in parts, and
+        /// the fp16 copy that Layer::v70 reads is left out. For whole runs whose layers are none of those; send_activations sends none
+        bool lean = false;
     };
     /// Device bytes on each card, and pinned host bytes, `open` takes.
     static uint64_t main_bytes(const Dims& d);
@@ -245,6 +248,34 @@ inline int peer_take(const ShareRates& r, const std::vector<int64_t>& ram_rows, 
     (void) out_cap_bytes;   // and 0.10.0's of the second card's staging lead (0923c35cc), which Lapilli does not take:
     (void) peer_lead;       // the plan stays as measured on two V100s
     return peer_plan(r, ram_rows, main_rows, main_bytes, peer_rows, blob, in_row, out_row, lead, peer_blob).take;
+}
+
+/// (Lapilli) `peer_take` for a share that sends its rows back summed (Dims::combine). The layer's activations, `in_bytes`, cross both
+/// links before the second card's products, and one row a token, `back_bytes`, crosses them after: once each, however many experts it has.
+/// Between the two its products run beside the copies of the experts it takes. (Basalt 0.8.0 counts its own reduction this way, b67efe736.)
+inline int peer_take_sums(const ShareRates& r, const std::vector<int64_t>& ram_rows, int64_t main_rows, double main_bytes, int64_t peer_rows,
+                          double blob, double in_bytes, double back_bytes, double lead = 0) {
+    if (r.link0 <= 0 || r.link1 <= 0 || r.rows0 <= 0 || r.rows1 <= 0) return 0;
+    int64_t all = 0, taken = 0;
+    for (int64_t n : ram_rows) all += n;
+    const size_t N = ram_rows.size();
+    int best = 0;
+    double best_t = 0;
+    for (size_t k = 0; k <= N; ++k) {
+        if (k > 0) taken += ram_rows[k - 1];
+        const int64_t p_rows = peer_rows + taken, m_rows = main_rows + (all - taken);
+        const double back = p_rows > 0 ? back_bytes : 0.0;
+        const double t_main = std::max((main_bytes + (double) (N - k) * blob + back) / r.link0 - lead, (double) m_rows / r.rows0);
+        const double t_peer = p_rows > 0 ? in_bytes / r.link0 + (in_bytes + back) / r.link1 +
+                                               std::max((double) k * blob / r.link1, (double) p_rows / r.rows1)
+                                         : 0.0;
+        const double t = std::max(t_main, t_peer);
+        if (k == 0 || t < best_t) {
+            best_t = t;
+            best = (int) k;
+        }
+    }
+    return best;
 }
 
 }  // namespace basalt::prefill

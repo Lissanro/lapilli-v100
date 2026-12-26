@@ -51,8 +51,10 @@ prefill::PeerShare::Layer PrefillFfnImpl::share_layer(int il) const {
 
 // Starts the second card on `peer` experts of layer `il` (its homes and the RAM ones it takes), rows by `by`; its rows
 // fill the layer's rows from `at` on (or reduce into `rows_ + at * n_embd`, setting `peer_acc`). Returns end in `end`.
+// (Lapilli) A share that sums (PeerShare::combines) takes none of the layer's rows: one row a token lands in `out` itself, which nothing
+// reads before the weighted sum adds the main card's rows to it there (`peer_acc` is `out`; no peer row, no sums).
 bool PrefillFfnImpl::start_peer(int il, int T, const float* x, const float* w, const std::vector<std::vector<int32_t>>& by,
-                                const std::vector<int>& peer, int64_t at, int64_t& end, int32_t* map_h,
+                                const std::vector<int>& peer, int64_t at, int64_t& end, int32_t* map_h, float* out,
                                 const float*& peer_acc, void* stream, std::string& err, void* input_ready_event) {
     peer_acc = nullptr;
     const int K = g_.n_used;
@@ -62,7 +64,9 @@ bool PrefillFfnImpl::start_peer(int il, int T, const float* x, const float* w, c
         err = "deepseek41: missing peer share";
         return false;
     }
+    const bool sums = h_w_ != nullptr && sh->combines();
     std::vector<std::vector<int32_t>> tok(peer.size()), pair_idx(peer.size());
+    std::vector<std::vector<float>> weight(sums ? peer.size() : 0);
     std::vector<prefill::PeerShare::Expert> ex;
     end = at;
     for (size_t i = 0; i < peer.size(); ++i) {
@@ -71,7 +75,8 @@ bool PrefillFfnImpl::start_peer(int il, int T, const float* x, const float* w, c
         for (int32_t p : by[(size_t) e]) {
             tok[i].push_back(p / K);
             pair_idx[i].push_back(p);
-            map_h[(size_t) p] = (int32_t) end++;
+            if (sums) weight[i].push_back(h_w_[(size_t) p]);
+            map_h[(size_t) p] = sums ? -1 : (int32_t) end++;
         }
         prefill::PeerShare::Expert x1;
         x1.blob = src.peer ? src.peer : src.pinned;
@@ -79,9 +84,11 @@ bool PrefillFfnImpl::start_peer(int il, int T, const float* x, const float* w, c
         x1.tok = tok[i].data();
         x1.pair = pair_idx[i].data();
         x1.n = (int) tok[i].size();
+        if (sums) x1.w = weight[i].data();
+        if (sums && x1.n > 0) peer_acc = out;
         ex.push_back(x1);
     }
-    float* const dst = rows_ + (size_t) at * (size_t) g_.n_embd;
+    float* const dst = sums ? out : rows_ + (size_t) at * (size_t) g_.n_embd;
     prefill::PeerShare::Reduce red;
     red.w_main = w;
     red.w_count = (int64_t) T * K;
@@ -200,7 +207,7 @@ void prefill_ffn_detail::CpuRows::run(const PromptHost& host, const kernels::cpu
 
 // Takes out of `used` what the second card and the CPU compute, and starts them; the main card's bus carries the rest.
 bool PrefillFfnImpl::plan_share(int il, int T, const float* x, const float* w, const std::vector<std::vector<int32_t>>& by,
-                std::vector<int>& used, Share& s, int32_t* map_h, void* stream, std::string& err, void* input_ready_event) {
+                std::vector<int>& used, Share& s, int32_t* map_h, float* out, void* stream, std::string& err, void* input_ready_event) {
     const int K = g_.n_used;
     const int tl = il - tier_lo_;   // the card's tier knows its layers from 0
     if ((int64_t) T * K >= prefillp::kAheadPairs) return true;
@@ -259,7 +266,7 @@ bool PrefillFfnImpl::plan_share(int il, int T, const float* x, const float* w, c
     int64_t at = 0;
     for (int e : used) at += (int64_t) by[(size_t) e].size();
     if (!peer.empty()) {
-        if (!start_peer(il, T, x, w, by, peer, at, at, map_h, s.peer_acc, stream, err, input_ready_event)) return false;
+        if (!start_peer(il, T, x, w, by, peer, at, at, map_h, out, s.peer_acc, stream, err, input_ready_event)) return false;
         s.peer = true;
         s.layer = tl;
         s.peer_share = active_share(tl);
@@ -534,7 +541,7 @@ bool PrefillFfnImpl::routed_ahead(int il, int T, const float* x, const float* w,
     int64_t end = 0;
     const float* peer_acc = nullptr;
     if (!peer.empty() &&
-        !start_peer(il, T, x, w, by, peer, (int64_t) tok_n, end, map_h, peer_acc, st, err, input_ready))
+        !start_peer(il, T, x, w, by, peer, (int64_t) tok_n, end, map_h, out, peer_acc, st, err, input_ready))
         return false;
     if (il + 1 - tier_lo_ < run_layers_) prepare_peer(il + 1);
 

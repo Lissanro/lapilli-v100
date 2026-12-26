@@ -117,7 +117,7 @@ public:
     bool init(std::string& err);
     bool prime_files(int il, int rows, std::string& err) override;
     void chunk_layers(const std::vector<int>& tokens) override;
-    bool prepare_routed(int il, int T, const int32_t* ids, void* stream, const float* x, std::string& err) override;
+    bool prepare_routed(int il, int T, const int32_t* ids, const float* w, void* stream, const float* x, std::string& err) override;
     bool routed(int il, int T, const float* x, const int32_t* ids, const float* w, float* out, void* stream,
                 std::string& err) override;
     bool shared(int il, int T, const float* x, float* out, void* stream, std::string& err) override;
@@ -173,14 +173,14 @@ private:
     bool has_share() const { return (tier_ && tier_->peer_share()) || split_share_ != nullptr; }
     prefill::PeerShare::Layer share_layer(int il) const;
     bool start_peer(int il, int T, const float* x, const float* w, const std::vector<std::vector<int32_t>>& by,
-                    const std::vector<int>& peer, int64_t at, int64_t& end, int32_t* map_h, const float*& peer_acc,
+                    const std::vector<int>& peer, int64_t at, int64_t& end, int32_t* map_h, float* out, const float*& peer_acc,
                     void* stream, std::string& err, void* input_ready_event = nullptr);
     std::vector<int> peer_order(int tl) const;
     void prepare_peer(int il);
     int peer_count(int layer, const std::vector<int64_t>& ram_rows, int64_t main_rows, double main_bytes, int64_t peer_rows,
                    int tokens = 0, bool use_lead = false) const;
     bool plan_share(int il, int T, const float* x, const float* w, const std::vector<std::vector<int32_t>>& by,
-                    std::vector<int>& used, Share& s, int32_t* map_h, void* stream, std::string& err,
+                    std::vector<int>& used, Share& s, int32_t* map_h, float* out, void* stream, std::string& err,
                     void* input_ready_event = nullptr);
     bool finish_share(Share& s, void* stream, std::string& err);
     void plan_peer();
@@ -277,6 +277,7 @@ private:
     float *gu_ = nullptr, *rows_ = nullptr;
     int32_t* map_ = nullptr;                 // [pair] the row of the layer's rows that holds it
     int32_t *h_ids_ = nullptr, *h_tok_[2] = {nullptr, nullptr}, *h_map_[2] = {nullptr, nullptr}, *h_bnd_[2] = {nullptr, nullptr};
+    float* h_w_ = nullptr;                   // (Lapilli) [pair] the router's weight, where the second card sums its rows
     cudaEvent_t h_done_[2] = {nullptr, nullptr};
     basalt::prefill::mmq::Context ctx_;
     bool has_stq_ = false, all_stq_ = false;

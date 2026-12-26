@@ -851,6 +851,9 @@ int ExpertTier::peer_take(int layer, const std::vector<int64_t>& ram_rows, int64
     const prefill::PeerShare* sh = share_for(layer);
     const double out_cap = (tokens > 0 && sh && sh->can_reduce(tokens)) ? (double) tokens * out_row : -1.0;
     const double blob = (double) s_.layers[(size_t) layer].blob_bytes;
+    if (s_.share_sums_plan && tokens > 0 && sh && sh->combines())   // (Lapilli) one row a token each way
+        return prefill::peer_take_sums(r, ram_rows, main_rows, main_bytes, peer_rows, blob, act_bytes,
+                                       (double) tokens * (s_.share_sums16 ? out_row / 2 + 4 : out_row), lead);
     const double cap_s = (sh && r.link1 > 0) ? (double) sh->stage_capacity() * blob / r.link1 : 0.0;
     const double peer_lead = (lead > 0.0 && cap_s > 0.0) ? std::min(lead, cap_s) : 0.0;
     return prefill::peer_take(r, ram_rows, main_rows, main_bytes, peer_rows, blob, in_row, out_row, lead, -1.0,

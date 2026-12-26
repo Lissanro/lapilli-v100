@@ -6,12 +6,11 @@
 #include "basalt/prefill/moe_mmq.hpp"
 #include "basalt/prefill/moe_v70.hpp"
 #include "basalt/prefill/peer_share.hpp"
+#include "peer_share_cuts.hpp"
 
 #include <cuda_runtime.h>
 
-#include <algorithm>
 #include <cstdint>
-#include <cstdlib>
 #include <string>
 
 namespace basalt::prefill::peer_parts {
@@ -23,26 +22,11 @@ constexpr int64_t kQuantRows = 2048;
 // fill a x16 link, some 16 KB on their way, and no more. Every request past that waits in the card's memory system, and all the
 // other kernels' behind it: beside 1,600 blocks a product took twice its time, a pass over memory four times.
 constexpr int kReadBlocks = 16;
-// (Lapilli) The activations cross two links on their way to the second card, the sums two on their way back: in up to this many
-// parts, of kPartTokens tokens at least, the second link carries one while the first brings the next. Whole, each link waited for the
-// other to be done. BASALT_PEER_PARTS sets the most (1: whole).
-constexpr int kMaxParts = 8, kPartTokens = 64;
-inline int link_parts(int n_tokens) {
-    static const int most = [] {
-        const char* e = std::getenv("BASALT_PEER_PARTS");
-        return e != nullptr ? std::clamp(std::atoi(e), 1, kMaxParts) : kMaxParts;
-    }();
-    return std::clamp(n_tokens / kPartTokens, 1, most);
-}
 
 // the type a layer's activations cross for
 inline int act_type(const PeerShare::Layer& L) { return L.v70 ? v70::kActType : L.gu_type; }
 
-// the sums of `n` tokens as they cross: FP32, FP16 rows with a power of two each, or 10 bits a value
-inline bool packed(const PeerShare::Dims& d) { return d.sums16 || d.sums10; }
-inline size_t sums_bytes(const PeerShare::Dims& d, int n) {
-    return (size_t) n * (d.sums10 ? kernels::b10_row_bytes(d.n_embd) : (size_t) d.n_embd * (d.sums16 ? 2 : 4) + (d.sums16 ? 4 : 0));
-}
+// the sums of `n` tokens as they cross (sums_bytes): made on the second card, read by the main one
 inline void pack_sums(const PeerShare::Dims& d, const float* acc, void* out, int n, void* s) {
     if (d.sums10) kernels::rows_to_b10(acc, out, n, d.n_embd, s);
     else kernels::rows_to_f16_scaled(acc, (uint16_t*) out, (float*) ((uint8_t*) out + (size_t) n * (size_t) d.n_embd * 2), n, d.n_embd, s);

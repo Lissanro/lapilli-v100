@@ -382,8 +382,8 @@ int main() {
             for (int e = 0; e < E; ++e)
                 ex_few[(size_t) e].n = (int) (std::lower_bound(tok[(size_t) e].begin(), tok[(size_t) e].end(), few) - tok[(size_t) e].begin());
             std::vector<float> one;
-            for (const int way : {0, 1, 2, 3}) {   // one run or four pieces, the sums as FP16 rows or in 10 bits
-                const bool pieces = way & 1, ten = way & 2;
+            for (const int way : {0, 4, 1, 2, 3}) {   // one run or four pieces, the sums as FP16 rows or in 10 bits; 4: the lean buffers
+                const bool pieces = way & 1, ten = way & 2, lean = way & 4;
                 const int tokens = pieces ? 600 : T;
                 basalt::prefill::PeerShare::Dims d;
                 d.n_embd = N;
@@ -399,6 +399,7 @@ int main() {
                 d.combine = d.acc_fused = true;
                 (ten ? d.sums10 : d.sums16) = true;
                 d.pieces = pieces ? 4 : 1;
+                d.lean = lean;
                 basalt::prefill::PeerShare share;
                 std::string err;
                 if (!share.open(0, 1, d, err)) throw std::runtime_error(err);
@@ -437,12 +438,14 @@ int main() {
                 };
                 const double wl = worst(got, T), ws = worst(got_few, few);
                 std::printf("per-token sums, %s: max rel %.3g against the main card's rows, a run of %d tokens %.3g; %.0f us",
-                            way == 0 ? "one run" : way == 1 ? "in 4 pieces" : way == 2 ? "one run, 10 bits" : "in 4 pieces, 10 bits", wl, few, ws, ms * 1e3);
+                            way == 0 ? "one run" : lean ? "one run, lean" : way == 1 ? "in 4 pieces" : way == 2 ? "one run, 10 bits" : "in 4 pieces, 10 bits",
+                            wl, few, ws, ms * 1e3);
                 if (wl > 2e-2 || ws > 2e-2) ++fail;
-                if (pieces) {
+                if (pieces || lean) {
                     int64_t same = 0;
                     for (int r = 0; r < T; ++r) same += std::memcmp(got.data() + (size_t) r * N, one.data() + (size_t) r * N, (size_t) N * 4) == 0;
                     std::printf("; %lld/%d tokens bitwise those of one run", (long long) same, T);
+                    if (lean && same != T) ++fail;   // the same sums from the same kernels, packed elsewhere and in parts
                 }
                 std::printf("\n");
                 one = got;

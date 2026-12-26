@@ -38,30 +38,6 @@ namespace {
 
 using namespace peer_parts;
 
-int64_t max_launches(const PeerShare::Dims& d) {
-    // a launch closes at its rows, at its experts, or splits an expert: at most one launch more per expert
-    return (d.max_rows + d.launch_rows - 1) / d.launch_rows + d.n_expert + 1;
-}
-
-// A long run's pieces, as their first tokens and the end: equal ones of at most `most` tokens, but for the first and the last,
-// which are halves: the first sums leave sooner, and fewer are read after the last ones came.
-std::vector<int> piece_cuts(int n_tokens, int most) {
-    const int whole = (n_tokens + most - 1) / most, len = (n_tokens + whole - 1) / whole;
-    std::vector<int> cut{0};
-    for (int t = whole > 1 ? (len + 1) / 2 : len; t < n_tokens; t += len) cut.push_back(t);
-    cut.push_back(n_tokens);
-    return cut;
-}
-
-// The groups of `experts`: [first, end) runs of at most `per` experts, a new one also at an expert that starts one.
-std::vector<std::pair<size_t, size_t>> cut_groups(const std::vector<PeerShare::Expert>& experts, int per) {
-    std::vector<std::pair<size_t, size_t>> g;
-    for (size_t i = 0; i < experts.size(); ++i)
-        if (g.empty() || experts[i].group || i - g.back().first == (size_t) per) g.push_back({i, i + 1});
-        else g.back().second = i + 1;
-    return g;
-}
-
 }  // namespace
 
 struct PeerShare::Impl {
@@ -428,11 +404,11 @@ static void layout(const PeerShare::Dims& d, Peer&& peer, Host&& host) {
     peer(d.v70 ? 256 : mmq::q8_bytes(R, d.n_ff));                    // hq
     peer((size_t) R * 4);                                            // ident
     peer(d.act_bytes);                                               // act_dev
-    peer(d.f16 ? 256 : (size_t) d.max_tokens * (size_t) d.n_embd * 2);   // x16
+    peer(d.f16 || d.lean ? 256 : (size_t) d.max_tokens * (size_t) d.n_embd * 2);   // x16
     if (d.combine) {
         peer((size_t) d.max_tokens * (size_t) d.n_embd * 4);         // acc
         peer((size_t) d.max_rows * 4);                               // w_dev
-        if (packed(d)) peer(sums_bytes(d, d.max_tokens));            // acc16
+        if (packed(d) && !d.lean) peer(sums_bytes(d, d.max_tokens));   // acc16
         peer((size_t) (3 * d.max_rows + 16) * 4);   // csr_dev (whether acc_fused or not)
     }
     peer((size_t) d.max_rows * 4);                                   // tok
@@ -442,7 +418,7 @@ static void layout(const PeerShare::Dims& d, Peer&& peer, Host&& host) {
         host((size_t) G * (size_t) (d.launch_experts + 1) * 4);      // bounds
     }
     if (d.combine) {
-        host((size_t) d.max_tokens * (size_t) d.n_embd * 4);         // hacc
+        host(d.lean ? sums_bytes(d, d.max_tokens) : (size_t) d.max_tokens * (size_t) d.n_embd * 4);   // hacc
         for (int s = 0; s < 2; ++s) host((size_t) d.max_rows * 4);   // w_h
         for (int s = 0; s < 2; ++s) host((size_t) (3 * d.max_rows + 16) * 4);   // csr_h (whether acc_fused or not)
     }
@@ -482,6 +458,10 @@ bool PeerShare::open(int main_device, int peer_device, const Dims& d, std::strin
         return false;
     }
     if (!f16_fits(d, err)) return false;
+    if (d.lean && (!d.combine || !d.sums16 || d.sums10 || d.pieces > 1 || d.v70 || !SumParts::fit(d))) {
+        err = "peer share: the lean buffers are those of whole runs' sums in FP16, without a V100's own products";
+        return false;
+    }
     auto m = std::make_unique<Impl>();
     m->d = d;
     if (d.combine) {
@@ -535,7 +515,7 @@ bool PeerShare::open(int main_device, int peer_device, const Dims& d, std::strin
             if (d.combine) {
                 m->acc = (float*) pv[i++];
                 m->w_dev = (float*) pv[i++];
-                if (packed(d)) m->acc16 = pv[i++];
+                if (packed(d) && !d.lean) m->acc16 = pv[i++];
                 m->csr_dev = (int32_t*) pv[i++];
             }
             m->tok_dev = (int32_t*) pv[i++];
@@ -642,7 +622,7 @@ bool PeerShare::run(const Layer& L, const void* x, int n_tokens, const std::vect
         return run_pieces(L, (const float*) x, n_tokens, experts, dst, main_stream, err);
     if (!m.settle(false, err)) return false;
     if ((!L.stage && !L.v70 && (L.blob_bytes > L.stride || L.stride * (size_t) d.launch_experts > d.group_bytes)) ||
-        n_tokens > d.max_tokens || (d.f16 && !L.v70)) {
+        n_tokens > d.max_tokens || (d.f16 && !L.v70) || (d.lean && L.v70)) {
         err = "peer share: a layer does not fit the share's buffers";
         return false;
     }
@@ -884,21 +864,28 @@ bool PeerShare::run(const Layer& L, const void* x, int n_tokens, const std::vect
         }
         if (d.combine && r > 0) {   // the sums, once a layer, into dst on the main card
             const core::OnDevice op(m.peer);
-            if (packed(d)) pack_sums(d, m.acc, m.acc16, n_tokens, ps);   // fewer bytes on the link
+            if (packed(d) && !d.lean) pack_sums(d, m.acc, m.acc16, n_tokens, ps);   // fewer bytes on the link
             cudaEventRecord(m.ev_acc, ps);
             m.note_err(cudaStreamWaitEvent(so, m.ev_acc, 0));
             m.note_err(cudaStreamWaitEvent(so, m.ev_hacc_free, 0));   // the main card has read the previous sums
-            // (Lapilli) whole rows of 10 bits a value: in parts (link_parts), one read while the next ones cross; and FP32 rows with Dims::f16
-            const int parts = d.sums10 || (d.f16 && !packed(d)) ? link_parts(n_tokens) : 1;
-            for (int k = 0; k < parts; ++k) {
-                const int a = (int) ((int64_t) n_tokens * k / parts), n = (int) ((int64_t) n_tokens * (k + 1) / parts) - a;
+            const SumParts cut(d, n_tokens);   // (Lapilli)
+            for (int k = 0; k < cut.parts; ++k) {
+                const int a = cut.first(k), n = cut.first(k + 1) - a;
                 const size_t at = k > 0 ? sums_bytes(d, a) : 0;
                 {
                     const core::OnDevice oq(m.peer);
-                    m.note_err(cudaMemcpyAsync((uint8_t*) m.hacc + at, (const uint8_t*) (packed(d) ? m.acc16 : (const void*) m.acc) + at,
-                                               sums_bytes(d, n), cudaMemcpyDeviceToHost, so));
+                    const uint8_t* from = (const uint8_t*) (packed(d) ? m.acc16 : (const void*) m.acc) + at;
+                    if (d.lean) {   // over the activations, which the products have read, in a place whose last part has left
+                        uint8_t* const place = (uint8_t*) m.act_dev + (size_t) (k % cut.slots) * cut.slot;
+                        if (k >= cut.slots) m.note_err(cudaStreamWaitEvent(ps, m.ev_sums_part[k - cut.slots], 0));
+                        pack_sums(d, m.acc + (size_t) a * (size_t) d.n_embd, place, n, ps);
+                        m.note_err(cudaEventRecord(m.ev_acc, ps));
+                        m.note_err(cudaStreamWaitEvent(so, m.ev_acc, 0));
+                        from = place;
+                    }
+                    m.note_err(cudaMemcpyAsync((uint8_t*) m.hacc + at, from, sums_bytes(d, n), cudaMemcpyDeviceToHost, so));
                     m.note_err(cudaEventRecord(m.ev_sums_part[k], so));
-                    if (k + 1 == parts) m.note_err(cudaEventRecord(m.ev_acc_out, so));
+                    if (k + 1 == cut.parts) m.note_err(cudaEventRecord(m.ev_acc_out, so));
                 }
                 const core::OnDevice om(m.main);
                 m.note_err(cudaStreamWaitEvent(mr, m.ev_sums_part[k], 0));
@@ -930,7 +917,7 @@ bool PeerShare::send_activations(int gu_type, const void* x, int n_tokens, void*
         const char* c = std::getenv("BASALT_PEER_ACT_COPY");
         return !(e != nullptr && e[0] == '0') && !(c != nullptr && c[0] == '0');
     }();
-    if (m_ == nullptr || !on) return false;
+    if (m_ == nullptr || !on || m_->d.lean) return false;   // (lean: the sums leave from where the next activations would land)
     Impl& m = *m_;
     const Dims& d = m.d;
     if (n_tokens <= 0 || n_tokens > longest_run()) return false;

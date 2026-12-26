@@ -113,7 +113,7 @@ bool PrefillFfnImpl::init(std::string& err) {
         ok = ok && cudaStreamCreateWithFlags(&dq_st_, cudaStreamNonBlocking) == cudaSuccess &&
              cublasCreate(&blas_) == CUBLAS_STATUS_SUCCESS;
     }
-    ok = ok && pin(h_ids_, E * 4);
+    ok = ok && pin(h_ids_, E * 4) && (!tier_->peer_share() || !tier_->peer_share()->combines() || pin(h_w_, E * 4));
     for (int i = 0; i < 2; ++i) {
         ok = ok && pin(h_tok_[i], E * 4) && pin(h_map_[i], E * 4) && pin(h_bnd_[i], bnd_cap * 4) &&
              cudaEventCreateWithFlags(&h_done_[i], cudaEventDisableTiming) == cudaSuccess;
@@ -229,7 +229,7 @@ static bool stage_ok(cudaError_t rc, std::string& err) {
     return false;
 }
 
-bool PrefillFfnImpl::prepare_routed(int il, int T, const int32_t* ids, void* stream, const float* x, std::string& err) {
+bool PrefillFfnImpl::prepare_routed(int il, int T, const int32_t* ids, const float* w, void* stream, const float* x, std::string& err) {
     core::OnDevice here(device_);
     cudaStream_t st = (cudaStream_t) stream;
     if (ids_staged_layer_ >= 0 && !stage_ok(cudaEventSynchronize(ids_ev_out_), err)) return false;
@@ -239,6 +239,7 @@ bool PrefillFfnImpl::prepare_routed(int il, int T, const int32_t* ids, void* str
     if (!stage_ok(cudaEventRecord(ids_ev_in_, st), err) ||
         !stage_ok(cudaStreamWaitEvent(ids_st_, ids_ev_in_, 0), err) ||
         !stage_ok(cudaMemcpyAsync(h_ids_, ids, bytes, cudaMemcpyDeviceToHost, ids_st_), err) ||
+        (h_w_ && !stage_ok(cudaMemcpyAsync(h_w_, w, bytes, cudaMemcpyDeviceToHost, ids_st_), err)) ||
         !stage_ok(cudaEventRecord(ids_ev_out_, ids_st_), err)) return false;
     ids_staged_layer_ = il;
     ids_staged_tokens_ = T;
@@ -318,7 +319,8 @@ bool PrefillFfnImpl::routed(int il, int T, const float* x, const int32_t* ids, c
     ids_staged_layer_ = -1;
     if (!staged) {
         if (!stage_ok(cudaStreamSynchronize(st), err)) return false;
-        if (!stage_ok(core::device_copy(h_ids_, ids, (size_t) T * K * sizeof(*ids), cudaMemcpyDeviceToHost), err))
+        if (!stage_ok(core::device_copy(h_ids_, ids, (size_t) T * K * sizeof(*ids), cudaMemcpyDeviceToHost), err) ||
+            (h_w_ && !stage_ok(core::device_copy(h_w_, w, (size_t) T * K * sizeof(*w), cudaMemcpyDeviceToHost), err)))
             return false;
     }
     const int buf = il & 1;
@@ -353,7 +355,7 @@ bool PrefillFfnImpl::routed(int il, int T, const float* x, const int32_t* ids, c
     for (int e = 0; e < g_.n_expert; ++e)
         if (!by[(size_t) e].empty()) used.push_back(e);
     Share share;
-    if (tier_ && !plan_share(il, T, x, w, by, used, share, map_h, stream, err, input_ready)) return false;
+    if (tier_ && !plan_share(il, T, x, w, by, used, share, map_h, out, stream, err, input_ready)) return false;
 
     const bool zero_copy = direct_weights(el, g_);
     const bool split = zero_copy && down_last_;

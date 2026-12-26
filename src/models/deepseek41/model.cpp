@@ -2,6 +2,7 @@
 #include "basalt/models/vram_reserve.hpp"
 #include "basalt/program/flag_rules.hpp"
 #include "basalt/core/device.hpp"
+#include "basalt/core/diag.hpp"
 #include "basalt/core/gpu_mem_info.hpp"
 #include "basalt/core/load_progress.hpp"
 #include "basalt/core/expert_tier.hpp"
@@ -319,6 +320,9 @@ core::ExpertTierSpec DsModel::tier_spec(int card) const {
         core::current_device_integrated() && std::all_of(pack_.experts.begin(), pack_.experts.end(), layer_is_exl3))
         s.ring_pieces = prefillp::file_pieces(s.share_stride, platform::DirectFile::alignment());
     s.share_max_tokens = prefillp::kMaxChunk;
+    // (Lapilli) the second card's rows of a prompt cross back summed per token, as FP16 rows, not one a (token, expert) pair: on two V100s
+    // the rows are most of what its x4 link carries (docs/configuration/diagnostics.md)
+    s.share_combine = s.share_sums16 = s.share_sums_plan = core::exp_flag("ds_peer_sums", 0) != 0;
     // EXL3/STQ packs skip MMQ PeerShare and instead run parallel STQ peer prefill when a peer card has headroom.
     bool has_stq_layer = false;
     uint64_t max_stq_blob = 0;

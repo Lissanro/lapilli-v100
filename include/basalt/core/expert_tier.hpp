@@ -159,6 +159,9 @@ struct ExpertTierSpec {
     /// (Lapilli, V100) that share on Volta's own kernels and from fp16 rows (prefill::PeerShare::Dims::v70, f16): its experts are read in place,
     /// so nothing is staged, and a launch takes as many as those kernels do. Every card of the model must be a V100
     bool share_v70 = false;
+    /// (Lapilli) with `share_combine`, the split of a layer's RAM experts counts what then crosses (prefill::peer_take_sums), and,
+    /// with `share_sums16`, the share takes fewer bytes of the second card (Dims::lean). Off: a row back is counted for every pair
+    bool share_sums_plan = false;
     /// --route-tail-skip R and --route-prior LAMBDA (basalt/model/route_flags.hpp; 0 = off): the tier keeps the device
     /// table of the experts the GPUs hold that the model's decode windows route with (ExpertTier::publish_held).
     int route_tail_skip = 0;
