@@ -543,6 +543,9 @@ void Runtime::end_slot(int b, const char* fin) {
         if (conversations->put(std::move(image), 0)) {
             basalt::log::info("basalt serve", "conversation cache: the swapped conversation of %zu tokens went to RAM (%.0f MiB)",
                               tokens, (double) bytes / 1048576.0);
+            // (Lapilli) the parks it took the place of go to the tier below now, as after every other park
+            for (auto& s : conversations->take_spilled())
+                if (!disk_has(s.live.ids, s.live.imgs, s.checkpoints, s.cvec)) disk.put(std::move(s), disk_queue_cap());
             report_conversations();
         }
     }

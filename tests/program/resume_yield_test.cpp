@@ -4,9 +4,12 @@
 // swapped slot that cannot resume ends its request with `room` after its grace instead of spinning silently. A drained
 // batch resets that grace so the next swapped batch gets its own and a pending PFREE inside it can still free room.
 #include "session_runtime.hpp"
+#include "basalt/platform/file.hpp"
+#include "basalt/platform/system.hpp"
 
 #include <chrono>
 #include <cstdio>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -247,6 +250,37 @@ void test_release_inside_the_grace_offers_the_swapped_slots_again() {
     CHECK(h.rt->bs[0].active && h.rt->bs[0].swapped && h.rt->bs[1].active && h.rt->bs[1].swapped);
 }
 
+// A swapped slot whose request ends leaves its conversation in the RAM tier: the park that gives up its place there goes
+// to the disk tier at once, where the next prompt and the next start find it.
+void test_ended_swapped_slot_hands_the_park_it_pushes_out_to_the_disk() {
+    const std::string dir = basalt::platform::temp_dir() + "/basalt-resume-yield-" +
+                            std::to_string((long long) basalt::platform::process_id());
+    {
+        Harness h(1);
+        h.opts.conversation_cache_min_tokens = 0;
+        h.opts.conversation_cache_disk_min_tokens = 0;
+        h.opts.conversation_cache_disk_queue_mib = 64;
+        h.rt->conversations.emplace((size_t) 64 << 20, (size_t) 1, false);   // room for one conversation
+        h.rt->conversations->set_spill(true);
+        std::string e;
+        CHECK(h.rt->disk.open(dir, 1, 64ull << 20, e));
+        basalt::core::SavedConversation parked;
+        parked.live.ids = {7, 8, 9};
+        parked.live.state_a.resize(64, 7);
+        CHECK(h.rt->conversations->put(std::move(parked)));
+        h.swapped(0, 100);
+        h.rt->bs[0].swap_state.resize(64, 5);
+        h.rt->end_slot(0, "room");
+        CHECK(h.rt->conversations->size() == 1);
+        CHECK(h.rt->conversations->take_spilled().empty());
+        h.rt->disk.flush();
+        const std::vector<int32_t> prompt = {7, 8, 9, 10};
+        CHECK(h.rt->disk.best(prompt.data(), prompt.size(), {}, {}).tokens == 3);
+    }
+    std::error_code ec;
+    std::filesystem::remove_all(std::filesystem::path(dir), ec);
+}
+
 }  // namespace
 
 int main() {
@@ -258,6 +292,7 @@ int main() {
     test_swapped_slot_that_cannot_resume_ends_instead_of_spinning();
     test_new_batch_gets_a_fresh_grace_after_the_previous_batch_drains();
     test_release_inside_the_grace_offers_the_swapped_slots_again();
+    test_ended_swapped_slot_hands_the_park_it_pushes_out_to_the_disk();
     if (g_fail) return 1;
     std::printf("resume_yield_test: ok\n");
     return 0;
