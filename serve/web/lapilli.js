@@ -3019,15 +3019,15 @@ function dessinerFil() {
   descendre(true);
   dessinerJauge();
 }
-const filDefile = $("fil-defile");
-const presDuBas = () => filDefile.scrollHeight - filDefile.scrollTop - filDefile.clientHeight < 140;
-let suivre = true;                              // follow the end of the text, unless the user scrolled up
-function descendre(force) {
-  if (force || suivre) filDefile.scrollTop = filDefile.scrollHeight;
-  majVersBas();
-}
+const filDefile = $("fil-defile"), sousLaVue = () => filDefile.scrollHeight - filDefile.scrollTop - filDefile.clientHeight;
+const presDuBas = () => sousLaVue() < 140;
+let suivre = true, vueAvant = 0;                // follow the end of the text until the user scrolls up, by however little
+function descendre(force) { if (force || suivre) filDefile.scrollTop = filDefile.scrollHeight; majVersBas(); }
 function majVersBas() { $("vers-bas").hidden = presDuBas(); }
-filDefile.addEventListener("scroll", () => { suivre = presDuBas(); majVersBas(); }, {passive: true});
+filDefile.addEventListener("scroll", () => {     // back near the end, it follows again
+  const monte = filDefile.scrollTop < vueAvant;
+  vueAvant = filDefile.scrollTop; suivre = sousLaVue() <= 1 || !monte && (suivre || presDuBas()); majVersBas();
+}, {passive: true});
 $("vers-bas").onclick = () => { suivre = true; filDefile.scrollTo({top: filDefile.scrollHeight, behavior: "smooth"}); };
 
 $("fil").addEventListener("click", (e) => {
