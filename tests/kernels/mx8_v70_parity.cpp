@@ -282,7 +282,9 @@ void draft_head() {
             x[(size_t) i] = d == 255 ? 0.0f : (float) std::ldexp(value(v[4 + i % 128]), (int) d - 127);
             square += (double) x[(size_t) i] * x[(size_t) i];
         }
-        for (float& v : x) v = 0.3f * n01(rng) + (t % 4 ? (float) (25.0 / square) * v : 0.0f);
+        // noise worth 0.3 in that row's score: 0.3 a value is worth 3 to 8 there, and the best of 4096 such draws comes near the winner's 25
+        const float noise = (float) (0.3 / std::sqrt(square));
+        for (float& v : x) v = noise * n01(rng) + (t % 4 ? (float) (25.0 / square) * v : 0.0f);
         float* dx = up(x);
         k::native_quantize_q8_1(dx, xq, K, 1, g_stream);
         ck(cudaStreamSynchronize(g_stream), "quantize");
