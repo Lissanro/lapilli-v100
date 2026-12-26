@@ -5,6 +5,7 @@
 
 #include "basalt/core/alloc_granule.hpp"
 #include "basalt/core/peer_experts.hpp"
+#include "basalt/kernels/volta_card.hpp"
 #include "basalt/model/pack_json.hpp"
 #include "basalt/platform/memory.hpp"
 #include "basalt/program/flag_rules.hpp"
@@ -133,6 +134,7 @@ void DsModel::plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
     t.host_total = hm.capacity(phys).shared_room(true);
     t.host_buffers = p.host.ple;
     t.ram_reserve = platform::ram_reserve();
+    t.v100 = volta::card();
     model::TierPeers peers;   // gpu-mode peer: the second cards' blocks, each card holding the peer kernels' buffers first
     peers.cards = &req.gpus;
     peers.rooms = ask.cards;

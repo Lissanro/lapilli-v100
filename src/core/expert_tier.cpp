@@ -4,6 +4,7 @@
 #include "basalt/core/expert_tier.hpp"
 #include "basalt/kernels/cpu/exl3_cpu.hpp"
 #include "basalt/kernels/cpu/expert_layout.hpp"
+#include "basalt/kernels/volta_card.hpp"
 
 #include "basalt/core/device.hpp"
 #include "basalt/core/exact_slots.hpp"
@@ -138,7 +139,7 @@ bool ExpertTier::open(const Reserve& reserve, float* h_rows, core::LoadPlan& rea
     if (!load_rank(err)) return false;
     const bool unified = core::current_device_unified_memory();
     const uint64_t ram_reserve = platform::ram_reserve();
-    const uint64_t plan_extra = core::plan_reserve(ram_reserve) - ram_reserve;
+    const uint64_t plan_extra = core::tier_plan_extra(ram_reserve, volta::card());
     uint64_t eff_ram_reserve = ram_reserve;
     if (unified) {
         platform::HostMemory hm0;

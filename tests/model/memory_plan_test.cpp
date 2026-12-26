@@ -2,6 +2,8 @@
 // memory_json builds from a planner's answer, and the multi-card steps every planner shares (plan_split's cut and each
 // card's part, plan_peers' deal) over made-up lists of up to 8 cards (a planner of a made-up model here; CPU only).
 #include "basalt/core/alloc_granule.hpp"
+#include "basalt/core/diag.hpp"
+#include "basalt/core/ram_load.hpp"
 #include "basalt/model/adapter.hpp"
 #include "basalt/model/memory_plan.hpp"
 #include "basalt/models/qwen4exp/decode/gdn_split_plan.hpp"
@@ -627,6 +629,34 @@ int main() {
         t.host_available = 4 * kGiB;
         f = plan_tier(t);
         CHECK(f.ram == 64 && f.file == 0);
+    }
+    // (Lapilli) Hy4-flash's NVFP4 pack on two V100 32 GB and 96 GB of RAM, its reserve of 10 GiB: 512 experts of 3,981,312 bytes in 41
+    // layers, 200 a layer on the second card, 141 slots on the first.  A V100's plan leaves the reserve alone (tier_plan_extra).
+    {
+        TierAsk t;
+        t.blob.assign(41, 3981312);
+        t.n_expert = 512;
+        t.top_k = 8;
+        t.peer_slots = 200;
+        t.vram_floor = 856 * kMiB;
+        t.free = t.vram_floor + 141 * 41 * 3981312ull + 64 * kMiB;
+        t.ram_reserve = 10 * kGiB;
+        t.host_total = 95 * kGiB;
+        const auto at = [&](uint64_t free_mib, bool v100) {
+            t.host_available = free_mib * kMiB;
+            t.v100 = v100;
+            return plan_tier(t);
+        };
+        const auto copies = [](const TierFit& f) { return f.main == 0 && f.peer == 200 && f.ram == 312 && f.file == 0; };
+        const auto homes = [](const TierFit& f) { return f.main == 141 && f.peer == 200 && f.ram == 171 && f.file == 0; };
+        CHECK(copies(at(60400, true)) && homes(at(60300, true)));     // 58.98 and 58.89 GiB free
+        CHECK(copies(at(62400, false)) && homes(at(62300, false)));   // another card's: 60.94 and 60.84
+        auto& exp = basalt::core::diagnostics().exp;
+        exp["plan_extra"] = 1;
+        CHECK(copies(at(62400, true)) && homes(at(62300, true)));
+        CHECK(basalt::core::tier_plan_extra(10 * kGiB, true) == basalt::core::kPostPlanHostBytes);
+        exp.erase("plan_extra");
+        CHECK(basalt::core::tier_plan_extra(10 * kGiB, true) == 0);
     }
     // gpu-mode peer of an expert tier over a main card and three second cards: each holds a block of layers, every layer's
     // homes the same on every second card, and the main card's tier leaves them to the second cards

@@ -9,6 +9,7 @@
 #include "basalt/core/ram_load.hpp"
 #include "basalt/kernels/mx_screen.hpp"
 #include "basalt/kernels/mx_vhead.hpp"
+#include "basalt/kernels/volta_card.hpp"
 #include "basalt/model/memory_plan.hpp"
 #include "basalt/models/vram_reserve.hpp"
 #include "basalt/platform/memory.hpp"
@@ -442,6 +443,7 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
     t.host_total = hm.capacity(phys).shared_room(true);
     t.host_buffers = p.host.pinned;
     t.ram_reserve = platform::ram_reserve();
+    t.v100 = volta::card();
     model::TierPeers peers;   // gpu-mode peer: the second cards' blocks, each card holding the peer kernels' buffers first
     peers.cards = &req.gpus;
     peers.rooms = ask.cards;

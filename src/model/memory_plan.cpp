@@ -84,7 +84,7 @@ TierFit plan_tier(const TierAsk& a) {
     avail_hm.cgroup_available = a.cgroup_available;
     avail_hm.cgroup_limit = a.cgroup_limit;
     avail_hm.available = avail_hm.pinnable = std::min(a.host_available, a.cgroup_available);
-    const uint64_t plan_extra = core::plan_reserve(a.ram_reserve) - a.ram_reserve;
+    const uint64_t plan_extra = core::tier_plan_extra(a.ram_reserve, a.v100);
     const uint64_t usable = platform::ram_usable(avail_hm, a.ram_reserve, true);
     uint64_t tier_extra = 0;
     const auto ram_slots = [&] {

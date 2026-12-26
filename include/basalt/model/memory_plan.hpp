@@ -156,6 +156,7 @@ struct TierAsk {
     int peer_slots = 0;             ///< homes per layer on the second cards
     int64_t cap = -1;               ///< --expert-cache's per-layer cap (-1: none)
     uint64_t host_available = 0, host_total = 0, host_buffers = 0, ram_reserve = 0;
+    bool v100 = false;              ///< (Lapilli) the main card is a V100 (core::tier_plan_extra)
     uint64_t cgroup_available = ~uint64_t{0}, cgroup_limit = ~uint64_t{0};
 };
 

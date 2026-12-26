@@ -6,6 +6,7 @@
 
 #include "basalt/core/alloc_granule.hpp"
 #include "basalt/core/peer_experts.hpp"
+#include "basalt/kernels/volta_card.hpp"
 #include "basalt/platform/memory.hpp"
 #include "basalt/prefill/moe_mmq.hpp"
 #include "basalt/program/flag_rules.hpp"
@@ -136,6 +137,7 @@ void ErnieModel::plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) 
     const uint64_t phys = platform::total_physical_memory();
     t.host_total = hm.capacity(phys).shared_room(true);
     t.ram_reserve = platform::ram_reserve();
+    t.v100 = volta::card();
     model::TierPeers peers;   // gpu-mode peer: the second cards' blocks, each card holding the peer kernels' buffers first
     peers.cards = &req.gpus;
     peers.rooms = ask.cards;

@@ -3,6 +3,7 @@
 // The bytes are read into it by the loader (loader.hpp).  Lookup of a placed blob stays with the model.
 #pragma once
 
+#include "basalt/core/diag.hpp"
 #include "basalt/platform/memory.hpp"
 
 #include <cstdint>
@@ -113,6 +114,14 @@ inline constexpr uint64_t kPostPlanHostBytes = 2ull << 30;
 /// The reserve a RAM tier is sized against: the free RAM the user asked for (`reserve`, the guard's line) and the
 /// allowance for what the engine takes after the sizing.  0 (the guard off) leaves nothing, as asked.
 inline uint64_t plan_reserve(uint64_t reserve) { return reserve > 0 ? reserve + kPostPlanHostBytes : 0; }
+
+/// (Lapilli) What an expert tier leaves free beside `reserve`: that allowance, and on a V100 nothing, as in 0.17, unless
+/// `--exp plan_extra=1`.  ExpertTier::open and its dry run (model::plan_tier) both ask here, so a start places the experts its
+/// dry run showed.  A tier of 47.4 GiB beside a reserve of 10 leaves the first card with copies alone from 60.9 GiB of free RAM
+/// with the allowance, from 58.9 without: a 96 GB machine is on one side or the other from day to day.
+inline uint64_t tier_plan_extra(uint64_t reserve, bool v100) {
+    return exp_flag("plan_extra", v100 ? 0 : 1) != 0 ? plan_reserve(reserve) - reserve : 0;
+}
 
 /// The reserve a RAM top-up is sized against.  Under the Windows driver model (`platform::kBoundHostRegistration`) a
 /// top-up past the pin allowance is locked as ordinary memory and copied through CUDA staging while the start warms
