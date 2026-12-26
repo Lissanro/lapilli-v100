@@ -71,8 +71,11 @@ class ServiceLoad:
                     # A failed factory stays available for the normal request error path.
                     break
 
-    def ensure_loaded(self):
-        """Start the engine if it is not running, after the before_load hook and VRAM check. Caller holds fifo."""
+    START_CTL_S = 30.0                                   # how long a start waits for the control lines of the engine that ended
+
+    def ensure_loaded(self, ctl_held: bool = False):
+        """Start the engine if it is not running, after the before_load hook and VRAM check. Caller holds fifo (`ctl_held`: and the
+        control lines)."""
         if self.external_sleep:
             raise GpuBusy("the model was put to sleep externally; POST /wake before using it")
         if self.boot_error is not None:
@@ -81,6 +84,10 @@ class ServiceLoad:
             return
         self.load_kind = "wake" if getattr(self.engine, "asleep", False) is True else "weights"
         self.loading = True
+        # (Lapilli) the requests that waited while the last engine ended go on with this one as soon as it is ready: its control lines are
+        # held until the VRAM reserve and the adapters are on it, so that none runs before them or reads their answers
+        ctl = None if ctl_held or self.loaded() else getattr(self.engine, "ctl", None)
+        mine = ctl is not None and ctl.acquire(timeout=self.START_CTL_S)
         try:
             self._ensure_loaded()
             if self.on_loaded is not None:
@@ -95,6 +102,8 @@ class ServiceLoad:
             raise
         finally:
             self.loading = False
+            if mine:
+                ctl.release()
 
     def _ensure_loaded(self):
         if self.stopping.is_set():

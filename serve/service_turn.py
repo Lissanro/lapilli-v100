@@ -455,7 +455,7 @@ class ServiceTurn:
         self.start_tries = 1                             # a context that does not fit is said at once, not three times
         self.lora_strict = "lora" in job                 # (v0.16) an adapter the engine refuses fails the Apply
         try:
-            self.ensure_loaded()
+            self.ensure_loaded(ctl_held=True)
         except Exception as e:                           # EngineStartError, GpuBusy, EngineDied: back to what ran
             return before, e
         finally:
@@ -480,7 +480,7 @@ class ServiceTurn:
         if not ran:
             return None
         try:
-            self.ensure_loaded()
+            self.ensure_loaded(ctl_held=True)
         except Exception as e:
             why = str(e).strip() or type(e).__name__
             print(f"[server] warning: the previous engine settings did not start either ({why})", flush=True)

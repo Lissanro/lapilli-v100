@@ -11,6 +11,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
+from serve.api.lora import Adapters
 from serve.tests import test_parallel
 
 REAL_POPEN = subprocess.Popen
@@ -52,9 +53,9 @@ class RestartWaiters(unittest.TestCase):
         self.assertEqual(self.engine.waiting, n)
         return out, threads
 
-    def joined(self, threads):
+    def joined(self, threads, within=60):
         for th in threads:
-            th.join(60)
+            th.join(within)
         self.assertFalse([th for th in threads if th.is_alive()], "a waiter hung")
 
     def clean(self):
@@ -110,6 +111,49 @@ class RestartWaiters(unittest.TestCase):
 
     def test_waiters_get_a_clean_503_when_the_engine_stays_down_4_slots(self):
         self.stays_down(4)
+
+    # (Lapilli) the fake engine with adapters, as one that says INFO lora=8: a load takes a moment, its tables go to the card, and is refused
+    # while a slot runs; a request that names an adapter which is not there is refused too
+    PLACES = '''    if " lora=0:" in line and "0" not in globals().setdefault("placed", set()):
+        print("ERR lora: no adapter 0. Loaded: none", flush=True)
+        continue
+    if line.startswith("LORA LOAD "):
+        if active:
+            print("ERR lora: not while requests are running: the server places adapters between them", flush=True)
+            continue
+        time.sleep(0.3)
+        globals().setdefault("placed", set()).add(line.split()[2])
+        print(f"LORA {line.split()[2]} rank=4 tables=1 bytes=10 fingerprint=0123456789abcdef", flush=True)
+        continue
+'''
+
+    def test_the_adapters_are_placed_before_the_waiters_go_on(self):
+        """(Lapilli) The engine dies while two requests wait for a slot. The next request starts it again and places the adapters: the two,
+        awake as soon as it is ready, neither run before that nor read an answer meant for it. Before, the server stood still for minutes."""
+        fake = test_parallel.FAKE_BATCH.replace('    if line == "STATS":', self.PLACES + '    if line == "STATS":', 1)
+        with mock.patch.object(test_parallel, "FAKE_BATCH", fake.replace('print("INFO engine', 'print("INFO lora=8 engine', 1)):
+            self.start(2)
+        e = self.engine
+        self.svc.lora = Adapters([("domain", "a.gguf", 1.0), ("style", "b.gguf", 0.0)])
+        for a in self.svc.lora.adapters():
+            self.svc.lora.place_one(e, a)
+        with e.slot_cv:
+            e.slot_busy = [True, True]                               # two long answers
+        out, threads = {}, []
+        for i in range(2):
+            threads.append(threading.Thread(target=self.post, args=(f"question {i}", out, i), daemon=True))
+            threads[-1].start()
+        deadline = time.time() + 20
+        while len(e.admission) < 2 and time.time() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(len(e.admission), 2)
+        self.kill()
+        threads.append(threading.Thread(target=self.post, args=("after", out, 2), daemon=True))
+        threads[-1].start()
+        self.joined(threads, 15)
+        self.assertEqual(out, {i: ("ok", "ok, done.") for i in range(3)})
+        self.assertEqual([a.name for a in self.svc.lora.adapters()], ["domain", "style"])
+        self.clean()
 
     def test_a_restart_that_fails_wakes_the_waiters(self):
         self.start(2)
