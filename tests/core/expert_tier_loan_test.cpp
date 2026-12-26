@@ -165,6 +165,31 @@ void loans(Case& c) {
     CHECK(c.bytes_right());
 }
 
+// a tier with slots beside its arena: a loan closes them, and they stay closed until it ends, whoever asks for them meanwhile
+void slots_beside(Case& c) {
+    core::ExpertTier& tier = c.tier;
+    c.run(200);
+    const int64_t all = tier.slots();
+    tier.shrink();
+    const int64_t base = tier.slots();
+    CHECK(base > 0 && base < all);
+    tier.grow();
+    CHECK(tier.slots() == all);
+    CHECK(tier.lend_block((uint64_t) base * c.blob / 2, 0, [&] { tier.end_block(); return true; }));
+    const int64_t kept = tier.slots();
+    CHECK(kept > 0 && kept < base);
+    c.fill_loan(0x5a);
+    CHECK(tier.reclaim(c.err));   // what a picture's end does: the tier comes back, then grows
+    tier.grow_start();
+    CHECK(tier.grow_finish() && tier.slots() == kept);
+    c.run(200);
+    CHECK(tier.slots() == kept && c.loan_is(0x5a) && c.bytes_right());
+    tier.end_block();
+    CHECK(tier.reclaim(c.err));
+    tier.grow();
+    CHECK(tier.slots() == all && c.bytes_right());
+}
+
 }  // namespace
 
 int main() {
@@ -186,7 +211,8 @@ int main() {
     CHECK(fd >= 0);
     float* h_rows = nullptr;
     CHECK(cudaHostAlloc((void**) &h_rows, 128 * kDim * sizeof(float), cudaHostAllocMapped | cudaHostAllocPortable) == cudaSuccess);
-    for (const bool allowed : {true, false}) {
+    enum { kAllowed, kNotAllowed, kBeside };
+    for (const int kind : {kAllowed, kNotAllowed, kBeside}) {
         core::ExpertTierSpec spec;
         spec.area = "basalt test";
         spec.name = "test";
@@ -202,13 +228,14 @@ int main() {
         spec.diag_tier_ram = kExperts;
         spec.diag_tier_vram = kSlots;
         spec.admit_uses = 1;
-        spec.layer_weights = {1.5f, 1.f, 0.5f};
-        spec.block_loans = allowed;
+        if (kind != kBeside) spec.layer_weights = {1.5f, 1.f, 0.5f};
+        spec.block_loans = kind != kNotAllowed;
         auto tier = std::make_unique<core::ExpertTier>(spec);
         core::ExpertTier::Reserve reserve;   // copies only: every expert has its home in RAM
         size_t free_b = 0, total_b = 0;
         CHECK(core::gpu_mem_info(&free_b, &total_b) == cudaSuccess);
         reserve.homes = total_b;
+        if (kind == kBeside) reserve.copies = free_b - (uint64_t) (kSlots / 2 * kLayers + 1) * ((blob + 255) / 256 * 256);   // half its slots
         core::LoadPlan plan;
         core::Loader loader;
         std::string err;
@@ -217,8 +244,10 @@ int main() {
         CHECK(ok);
         if (!ok) break;
         Case c{data, blob, *tier};
-        if (allowed) {
+        if (kind == kAllowed) {
             loans(c);
+        } else if (kind == kBeside) {
+            slots_beside(c);
         } else {   // a model that did not ask for them
             CHECK(!tier->block_loans() && !tier->lend_block(tier->slots() * blob / 2, 0, [] { return true; }));
         }

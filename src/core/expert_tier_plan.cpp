@@ -894,6 +894,7 @@ bool ExpertTier::replan(int64_t mib, std::string& err) {
 }
 
 void ExpertTier::grow_start() {
+    if (loan_owner_) return;   // (Lapilli) the room beside the arena is the borrower's too, as reclaim() leaves the loan alone
     if (ext_per_layer_ > 0 || ext_n_ < 1 || per_layer_ >= n_expert_ || !cache_.valid() || !base_ready()) return;
     const int64_t n = ext_n_;
     std::vector<int64_t> slot_bytes;
