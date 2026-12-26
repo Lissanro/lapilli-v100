@@ -463,6 +463,22 @@ class Run(unittest.TestCase):
         self.assertEqual(merged(events), [("reasoning", "Look."), ("content", "On it."), ("args", '{"city":"Paris"}'),
                                           ("call", "get_weather", {"city": "Paris"})])
 
+    def test_a_fresh_turn_may_skip_the_thought_channel(self):
+        tools = [{"name": "get_weather", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}}}]
+        weather = CALL + "call:get_weather{city:" + QUOTE + "Paris" + QUOTE + "}" + CALL_END
+        called = [("args", '{"city":"Paris"}'), ("call", "get_weather", {"city": "Paris"})]
+        for prefix, script, want in (
+            ("<|turn>model\n", "Four.", [("content", "Four.")]),
+            ("<|turn>model\n", weather, called),
+            ("<|turn>model\n", HEAD + "Look." + CLOSE + weather, [("reasoning", "Look."), *called]),
+            ("<|turn>model\n" + HEAD, "Look." + CLOSE + "Four.", [("reasoning", "Look."), ("content", "Four.")]),
+        ):
+            with self.subTest(prefix=prefix, script=script):
+                svc = service(script)
+                out = list(svc.run(svc.tok.encode(prefix, parse_special=True), True, tools, 256, {}, threading.Event()))
+                self.assertEqual(merged([item for kind, item in out if kind == "event"]), want)
+                self.assertEqual(len(svc.engine.requests), 1)
+
     def test_json_schema_grammar_think_flag(self):
         schema = {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]}
         for thinking, want in ((True, {"kind": "json_schema", "schema": schema}),

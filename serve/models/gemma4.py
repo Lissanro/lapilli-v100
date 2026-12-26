@@ -502,8 +502,8 @@ class Gemma4(Dialect):
         return Gemma4Parser(thinking=thinking, tools=tools, stream_tools=stream_tools)
 
     def parser_for_prompt(self, prompt, tokenizer, thinking, tools, stream_tools=True, grammar=None):
-        if thinking and isinstance(grammar, dict) and grammar.get("kind") in ("json_schema", "json_object"):
-            # In a fresh turn the model may open a thought channel or answer directly. After a tool result the
+        if thinking:
+            # In a fresh turn the model may open a thought channel, answer or call directly. After a tool result the
             # template has already written HEAD, so even a JSON-looking first token is reasoning until CLOSE.
             if isinstance(prompt, PromptText):
                 prefilled = prompt.text.endswith(HEAD)
