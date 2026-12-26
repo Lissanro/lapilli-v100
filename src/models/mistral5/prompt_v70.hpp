@@ -8,6 +8,9 @@
 // The experts are not staged: each card computes the ones it holds, the second one through the tier's share (prefill::PeerShare), whose rows
 // come back summed by token.  A chunk needs them all on the cards (ready()); else the prompt is read in decode windows.
 //
+// A block takes them in four steps, its mixer and its shared MLP between them, so that this card waits neither for the host to sort the router's
+// choices nor for the second card: route, the mixer, hand_out, own, the MLP, finish.
+//
 // The buffers are the path's own (Work, laid out as upstream shares them), an fp16 row in place of an MXFP8 one: twice as wide, but for
 // the experts' hidden rows, of which a launch takes as many as fit.
 #pragma once
@@ -45,9 +48,15 @@ public:
     void mx8(const Mx8& m, const float* x, int rows, float* y, cudaStream_t st);
     void gdp_input(const GdpWeights& g, const uint16_t* xa, int rows, float* proj, float* ab, int64_t ld, cudaStream_t st);
     void mlp(const Mx8& up, const Mx8& down, int rows, float* y, cudaStream_t st);
-    /// The routed experts of the rows' normed inputs `x` into `out` [rows][n_embd]: the router, the experts of both cards, their sums' norm
-    /// and the projection back.  The host waits once, for the choices.
-    void moe(const MoeWeights& mw, const float* x, int rows, float* out, cudaStream_t st);
+    /// The routed experts of the rows' normed inputs `x` into `out` [rows][n_embd], which is theirs from route to finish.
+    /// The router's choices, on their way to the host, and the experts' input, on its way to the second card.
+    void route(const MoeWeights& mw, const float* x, int rows, float* out, cudaStream_t st);
+    /// The host waits for the choices and lists each card's rows; the second card starts on its own.
+    void hand_out(cudaStream_t st);
+    /// This card's experts, summed by token.  They take the room of `proj` and, on the shared layout, of the update.
+    void own(cudaStream_t st);
+    /// With the second card's sums: their norm and the projection back.
+    void finish(cudaStream_t st);
 
 private:
     struct Lists;

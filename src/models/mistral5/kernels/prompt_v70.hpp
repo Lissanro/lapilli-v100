@@ -21,9 +21,9 @@ void rows_rest(const float* x, uint16_t* h, int64_t n, void* stream);
 void gdp_gate_norm_f16(const float* x, const float* gate, int64_t ld, const float* w, float eps, int rows, const GdpShape& s, uint16_t* out,
                        void* stream);
 
-/// latent_combine (kernels.hpp) of a chunk whose experts' rows lie in expert order: out[t] = fp16(rms(sum_j w[t][j] e[map[t][j]] + away[t]) *
-/// norm), j in slot order, a negative map left out; `away` [tokens][width] (or null) is the second card's sum of those.
-void latent_combine_f16(const float* e, const int32_t* map, const float* w, const float* away, int tokens, int k, int width, const float* norm,
-                        float eps, uint16_t* out, void* stream);
+/// latent_combine (kernels.hpp) of a chunk in two steps, its experts' rows in expert order.  latent_sum: out[t] = sum_j w[t][j] e[map[t][j]], j in
+/// slot order, a negative map left out.  latent_norm_f16: out[t] = fp16(rms(a[t] + b[t]) * norm), `b` [tokens][width] or null.
+void latent_sum(const float* e, const int32_t* map, const float* w, int tokens, int k, int width, float* out, void* stream);
+void latent_norm_f16(const float* a, const float* b, int tokens, int width, const float* norm, float eps, uint16_t* out, void* stream);
 
 }  // namespace basalt::models::mistral5

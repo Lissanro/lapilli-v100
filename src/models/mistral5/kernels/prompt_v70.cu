@@ -51,13 +51,11 @@ __global__ void gate_norm_f16_kernel(const float* __restrict__ x, const float* _
     for (int i = 0; i < 2; ++i) out[((size_t) r * heads + h) * kGdpV + lane + 32 * i] = f16_row(t[i] * inv * w[h * kGdpV + lane + 32 * i]);
 }
 
-constexpr int kSlots = 16, kColumns = 3;   // latent_combine_f16's slots a row and values a thread, at most
+constexpr int kSlots = 16, kColumns = 3;   // a latent row's slots, and its values a thread, at most
 
 // A block per token.
-__global__ void __launch_bounds__(kThreads) latent_combine_f16_kernel(const float* __restrict__ e, const int32_t* __restrict__ map,
-                                                                      const float* __restrict__ w, const float* __restrict__ away, int k, int width,
-                                                                      const float* __restrict__ norm, float eps, uint16_t* __restrict__ out) {
-    __shared__ float part[kThreads / 32];
+__global__ void __launch_bounds__(kThreads) latent_sum_kernel(const float* __restrict__ e, const int32_t* __restrict__ map,
+                                                              const float* __restrict__ w, int k, int width, float* __restrict__ out) {
     const size_t t = blockIdx.x;
     float wj[kSlots];
     int32_t at[kSlots];
@@ -66,20 +64,34 @@ __global__ void __launch_bounds__(kThreads) latent_combine_f16_kernel(const floa
         at[j] = j < k ? map[t * k + j] : -1;
         wj[j] = at[j] >= 0 ? w[t * k + j] : 0.f;
     }
+#pragma unroll
+    for (int c = 0; c < kColumns; ++c) {
+        const int i = threadIdx.x + c * kThreads;
+        if (i >= width) return;
+        // the slots' loads in flight together, then the sum in slot order
+        float ev[kSlots], v = 0.f;
+#pragma unroll
+        for (int j = 0; j < kSlots; ++j) ev[j] = at[j] >= 0 ? e[(size_t) at[j] * width + i] : 0.f;
+#pragma unroll
+        for (int j = 0; j < kSlots; ++j)
+            if (at[j] >= 0) v += wj[j] * ev[j];
+        out[t * width + i] = v;
+    }
+}
+
+// A block per token.
+__global__ void __launch_bounds__(kThreads) latent_norm_f16_kernel(const float* __restrict__ a, const float* __restrict__ b, int width,
+                                                                   const float* __restrict__ norm, float eps, uint16_t* __restrict__ out) {
+    __shared__ float part[kThreads / 32];
+    const size_t t = blockIdx.x;
     float saved[kColumns], ss = 0.f;
 #pragma unroll
     for (int c = 0; c < kColumns; ++c) {
         const int i = threadIdx.x + c * kThreads;
         float v = 0.f;
         if (i < width) {
-            // the slots' loads in flight together, then the sum in slot order
-            float ev[kSlots];
-#pragma unroll
-            for (int j = 0; j < kSlots; ++j) ev[j] = at[j] >= 0 ? e[(size_t) at[j] * width + i] : 0.f;
-#pragma unroll
-            for (int j = 0; j < kSlots; ++j)
-                if (at[j] >= 0) v += wj[j] * ev[j];
-            if (away) v += away[t * width + i];
+            v = a[t * width + i];
+            if (b) v += b[t * width + i];
         }
         saved[c] = v;
         ss += v * v;
@@ -115,12 +127,18 @@ void gdp_gate_norm_f16(const float* x, const float* gate, int64_t ld, const floa
     check("gdp_gate_norm_f16");
 }
 
-void latent_combine_f16(const float* e, const int32_t* map, const float* w, const float* away, int tokens, int k, int width, const float* norm,
-                        float eps, uint16_t* out, void* stream) {
+void latent_sum(const float* e, const int32_t* map, const float* w, int tokens, int k, int width, float* out, void* stream) {
     if (tokens <= 0) return;
-    if (k > kSlots || width > kColumns * kThreads) throw std::runtime_error("mistral5 latent_combine_f16: at most 16 slots and 768 values a row");
-    latent_combine_f16_kernel<<<(unsigned) tokens, kThreads, 0, (cudaStream_t) stream>>>(e, map, w, away, k, width, norm, eps, out);
-    check("latent_combine_f16");
+    if (k > kSlots || width > kColumns * kThreads) throw std::runtime_error("mistral5 latent_sum: at most 16 slots and 768 values a row");
+    latent_sum_kernel<<<(unsigned) tokens, kThreads, 0, (cudaStream_t) stream>>>(e, map, w, k, width, out);
+    check("latent_sum");
+}
+
+void latent_norm_f16(const float* a, const float* b, int tokens, int width, const float* norm, float eps, uint16_t* out, void* stream) {
+    if (tokens <= 0) return;
+    if (width > kColumns * kThreads) throw std::runtime_error("mistral5 latent_norm_f16: at most 768 values a row");
+    latent_norm_f16_kernel<<<(unsigned) tokens, kThreads, 0, (cudaStream_t) stream>>>(a, b, width, norm, eps, out);
+    check("latent_norm_f16");
 }
 
 }  // namespace basalt::models::mistral5

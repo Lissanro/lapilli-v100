@@ -2,8 +2,8 @@
 // Synthetic rows, no model.
 //
 // (1) rows_f16: fp16 to nearest even, held to +-65504, nothing below its normal numbers; rows_rest: with it, a value's first 22 bits.
-// (2) gdp_gate_norm_f16, latent_combine_f16 and stream_step's fp16 reads: the fp32 kernels' values, rounded by that rule, to the bit.
-// (3) latent_combine_f16 with the experts' rows in another order, and with some of them summed on the second card.
+// (2) gdp_gate_norm_f16, latent_sum with latent_norm_f16, and stream_step's fp16 reads: the fp32 kernels' values, rounded by that rule, to the bit.
+// (3) latent_sum with the experts' rows in another order, and with some of them summed on the second card.
 #include "basalt/models/mistral5/kernels.hpp"
 #include "basalt/prefill/moe_v70.hpp"
 #include "models/mistral5/kernels/prompt_v70.hpp"
@@ -139,11 +139,17 @@ void combine() {
     std::iota(same.begin(), same.end(), 0);
     Buf<float> de(e), dw(w), da(away), dn(norm), y((size_t) T * W);
     Buf<int32_t> ds(same);
+    Buf<float> sum((size_t) T * W);
     Buf<uint16_t> h((size_t) T * W);
+    const auto both = [&](const float* rows, const int32_t* map, const float* other) {
+        latent_sum(rows, map, dw.p, T, K, W, sum.p, nullptr);
+        latent_norm_f16(sum.p, other, T, W, dn.p, 1e-5f, h.p, nullptr);
+        sum.host();   // (its guard)
+        return h.host();
+    };
     latent_combine(de.p, dw.p, T, K, W, dn.p, 1e-5f, y.p, nullptr);
-    latent_combine_f16(de.p, ds.p, dw.p, nullptr, T, K, W, dn.p, 1e-5f, h.p, nullptr);
-    const std::vector<uint16_t> want = h.host();
-    judge(differ(want, y.host()), (int64_t) T * W, "latent_combine_f16 is latent_combine");
+    const std::vector<uint16_t> want = both(de.p, ds.p, nullptr);
+    judge(differ(want, y.host()), (int64_t) T * W, "latent_sum and latent_norm_f16 are latent_combine");
 
     std::mt19937 rng(10);
     std::vector<int32_t> at = same;
@@ -152,16 +158,14 @@ void combine() {
     for (size_t p = 0; p < P; ++p) std::copy_n(e.begin() + (ptrdiff_t) (p * W), W, moved.begin() + (ptrdiff_t) ((size_t) at[p] * W));
     Buf<float> dm(moved);
     Buf<int32_t> dt(at);
-    latent_combine_f16(dm.p, dt.p, dw.p, nullptr, T, K, W, dn.p, 1e-5f, h.p, nullptr);
-    const std::vector<uint16_t> got = h.host();
+    const std::vector<uint16_t> got = both(dm.p, dt.p, nullptr);
     judge((int64_t) std::inner_product(got.begin(), got.end(), want.begin(), 0LL, std::plus<>(), std::not_equal_to<>()), (int64_t) T * W,
-          "latent_combine_f16, rows in expert order");
+          "latent_sum, rows in expert order");
 
     for (size_t p = 0; p < P; ++p)
         if (rng() % 3 != 0 || p / K == 2) at[p] = -1;   // a second card's; all of the third token's
     Buf<int32_t> dl(at);
-    latent_combine_f16(dm.p, dl.p, dw.p, da.p, T, K, W, dn.p, 1e-5f, h.p, nullptr);
-    const std::vector<uint16_t> two = h.host();
+    const std::vector<uint16_t> two = both(dm.p, dl.p, da.p);
     int64_t wrong = 0;
     std::vector<double> v(W);
     for (int t = 0; t < T; ++t) {
@@ -177,7 +181,7 @@ void combine() {
             wrong += !(std::fabs(value(two[(size_t) t * W + i]) - q) <= std::fabs(q) / 2048 + 7.2e-5);
         }
     }
-    judge(wrong, (int64_t) T * W, "latent_combine_f16, two cards");
+    judge(wrong, (int64_t) T * W, "latent_norm_f16, two cards");
 }
 
 void reads() {

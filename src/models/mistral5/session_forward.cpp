@@ -311,7 +311,6 @@ void Session::sdsa(Work& w, const SdsaWeights& s, const SdsaCache& c, const floa
 // back. moe_start up to the experts' launch (the CPU's begin at once), moe_finish from their merge: the block reads its
 // experts' input before its mixer, so the mixer and the shared expert run while the CPU works.
 void Session::moe(Work& w, const MoeWeights& mw, const float* x, int rows, bool ring, float* out) {
-    if (w.prompt_rows(rows) && prompt_->v70()) return prompt_->v70()->moe(mw, x, rows, out, stream_);   // (Lapilli)
     moe_start(w, mw, x, rows, ring);
     moe_finish(w, mw, rows, ring, out);
 }
@@ -438,6 +437,7 @@ void Session::body(Work& w, int rows, int head, int64_t keys, bool window, int o
             if (half) rd.out_f16 = static_cast<uint16_t*>(prompt_->input_planes());
             else rd.out_mx = prompt_->input_planes();
             step(rd, {}, 1);
+            if (half && b.moe.layer >= 0) prompt_->v70()->own(stream_);   // (Lapilli) over the mixer's update, which has been read
             prompt_->mlp(up, down, rows, w.upd, stream_);
         }
     };
@@ -502,6 +502,8 @@ void Session::body(Work& w, int rows, int head, int64_t keys, bool window, int o
                 }
                 std::swap(stream_, side_);
                 cudaEventRecord(join_ev_, side_);
+            } else if (half) {   // (Lapilli) the mixer runs while the host sorts the choices, and the second card beside the rest (prompt_v70.hpp)
+                prompt_->v70()->route(b.moe, w.xr, rows, w.routed, stream_);
             } else {
                 moe(w, b.moe, w.xr, rows, true, w.routed);   // release the expert rows for the mixer
             }
@@ -512,7 +514,9 @@ void Session::body(Work& w, int rows, int head, int64_t keys, bool window, int o
         else sdsa(w, b.sdsa, caches_[(size_t) b.state], w.xa, rows, pos, keys, w.upd, xq != nullptr, b.state);
         pend = {w.upd, nullptr, b.attn.write, b.attn.retain};
         if (b.moe.layer < 0) continue;
+        if (half) prompt_->v70()->hand_out(stream_);
         ffn(b, b.moe.sh_up, b.moe.sh_down);
+        if (half) prompt_->v70()->finish(stream_);
         if (fork) {
             cudaStreamWaitEvent(stream_, join_ev_, 0);
             if (overlap) bk::pdl_state().plain = 1;   // the next residual reads both streams

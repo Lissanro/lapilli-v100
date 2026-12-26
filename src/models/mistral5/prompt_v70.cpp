@@ -54,7 +54,8 @@ void few_rows(const Bf16& w, const uint16_t* x, int rows, float* y, int64_t ld, 
 
 }  // namespace
 
-// A chunk's choices on the host, and the rows they make in expert order: the main card's, then the second card's.
+// A chunk's choices on the host, and the rows they make in expert order: the main card's, then the second card's.  Then a block's experts between
+// their steps, in `out`: the router's rows and, over them, the experts' input and the second card's sums; the latents; this card's sums.
 struct PromptV70::Lists {
     int32_t *ids = nullptr, *tok = nullptr, *map = nullptr;   // pinned, a pair each
     float *w = nullptr, *w_away = nullptr;
@@ -70,6 +71,12 @@ struct PromptV70::Lists {
     std::vector<prefill::PeerShare::Expert> share;
     prefill::PeerShare::Layer layer;
     v70::Group group;
+
+    const MoeWeights* mw = nullptr;
+    int rows = 0;
+    uint16_t* x16 = nullptr;
+    float *out = nullptr, *sum_away = nullptr, *lat = nullptr, *sum_here = nullptr;
+    bool shared = false;
 };
 
 PromptV70::PromptV70(Mistral5Model& m) : m_(m), l_(std::make_unique<Lists>()) {}
@@ -147,7 +154,7 @@ bool PromptV70::open(const Work& w, uint16_t* act, uint16_t* out_act, int32_t* t
     return R * g.n_used <= l_->pairs && hidden_rows_ >= R && floats(w.upd) * 2 >= R * std::max(g.n_ff, g.n_ff_exp) &&
            floats(w.latn) >= 0 && floats(w.latn) + R * LT / 2 <= floats(w.ex_rows) && out_act == reinterpret_cast<uint16_t*>(w.xa) + R * E &&
            act == reinterpret_cast<uint16_t*>(w.upd) && (int64_t) g.n_head * g.head_dim <= 2 * E &&
-           E / 2 + LT <= E && 2 * LT <= E / 2;
+           4 * LT <= E;
 }
 
 void PromptV70::mx8(const Mx8& m, const float* x, int rows, float* y, cudaStream_t st) {
@@ -174,32 +181,37 @@ void PromptV70::mlp(const Mx8& up, const Mx8& down, int rows, float* y, cudaStre
     v70::direct_products(v70::Blocks::MXFP8, h, &d, 1, rows, down.K, st);
 }
 
-void PromptV70::moe(const MoeWeights& mw, const float* x, int rows, float* out, cudaStream_t st) {
+void PromptV70::route(const MoeWeights& mw, const float* x, int rows, float* out, cudaStream_t st) {
     const Geometry& g = m_.geo();
     const Work& w = *w_;
     Lists& l = *l_;
     const int K = g.n_used, LT = g.n_latent, NE = g.n_expert;
     const int64_t E = g.n_embd, R = w.R, pairs = (int64_t) rows * K;
-    // `out` is free until the last product: x's fp16 rows and, past them, the latents; then, over the rows, the experts' input and the second
-    // card's sums.
-    auto* const x16 = reinterpret_cast<uint16_t*>(out);
-    float *const lat = out + R * (E / 2), *const away = out + R * LT;
-    v70::rows_f16(x, x16, rows * E, st);
-    few_rows(mw.lat_down, x16, rows, lat, LT, st);
-    few_rows(mw.router, x16, rows, w.rlog, NE, st);
-    rows_rest(x, x16, rows * E, st);
-    few_rows(mw.router, x16, rows, w.rlog, NE, st, 1.0f / kRestTimes, true);
+    l.mw = &mw, l.rows = rows, l.out = out, l.shared = false;
+    l.x16 = reinterpret_cast<uint16_t*>(out), l.sum_away = out + R * LT, l.lat = out + R * (E / 2), l.sum_here = l.lat + R * LT;
+    v70::rows_f16(x, l.x16, rows * E, st);
+    few_rows(mw.lat_down, l.x16, rows, l.lat, LT, st);
+    few_rows(mw.router, l.x16, rows, w.rlog, NE, st);
+    rows_rest(x, l.x16, rows * E, st);
+    few_rows(mw.router, l.x16, rows, w.rlog, NE, st, 1.0f / kRestTimes, true);
     bk::RouterArgs ra;
     ra.n_expert = NE, ra.n_embd = (int) E, ra.k = K, ra.weight_scale = g.routed_scale, ra.gate = bk::RouterGate::Sigmoid;
     bk::router_select(w.rlog, mw.bias, rows, ra, w.ids, w.rw, st);
-    // The choices to the host; meanwhile the experts' input, on this card and on its way to the second one.
-    const core::ExpertTier& tier = *m_.tier();
-    prefill::PeerShare* const share = tier.share_for(mw.layer);
+    prefill::PeerShare* const share = m_.tier()->share_for(mw.layer);
     ck(cudaMemcpyAsync(l.ids, w.ids, (size_t) pairs * 4, cudaMemcpyDeviceToHost, st), "the experts' choices");
     if (share) ck(cudaMemcpyAsync(l.w, w.rw, (size_t) pairs * 4, cudaMemcpyDeviceToHost, st), "the experts' weights");
     ck(cudaEventRecord(l.chosen, st), "the experts' choices");
-    v70::rows_f16(lat, x16, (int64_t) rows * LT, st);
-    if (share) share->send_activations(v70::kActType, x16, rows, st);
+    v70::rows_f16(l.lat, l.x16, (int64_t) rows * LT, st);
+    if (share) share->send_activations(v70::kActType, l.x16, rows, st);   // (rows of fp16, Dims::f16: copies only)
+}
+
+void PromptV70::hand_out(cudaStream_t st) {
+    const Geometry& g = m_.geo();
+    Lists& l = *l_;
+    const int K = g.n_used, NE = g.n_expert, layer = l.mw->layer;
+    const int64_t rows = l.rows, pairs = rows * K;
+    const core::ExpertTier& tier = *m_.tier();
+    prefill::PeerShare* const share = tier.share_for(layer);
     ck(cudaEventSynchronize(l.chosen), "the router");
 
     // each expert's rows together, their tokens rising
@@ -215,9 +227,9 @@ void PromptV70::moe(const MoeWeights& mw, const float* x, int rows, float* out, 
         for (int e = 0; e < NE; ++e) {
             const int64_t n = l.next[(size_t) e];
             if (n == 0) continue;
-            const core::ExpertTier::Source s = tier.locate(mw.layer, e);
+            const core::ExpertTier::Source s = tier.locate(layer, e);
             if ((s.dev == nullptr) != (pass == 1)) continue;
-            if (!s.dev && !(s.peer && share)) failed("expert " + std::to_string(e) + " of layer " + std::to_string(mw.layer) + " is on no card");
+            if (!s.dev && !(s.peer && share)) failed("expert " + std::to_string(e) + " of layer " + std::to_string(layer) + " is on no card");
             (s.dev ? l.here : l.away).push_back({s.dev ? s.dev : s.peer, all, (int32_t) n});
             all += n;
         }
@@ -228,7 +240,7 @@ void PromptV70::moe(const MoeWeights& mw, const float* x, int rows, float* out, 
         size_t a = 0, b = 0;
         for (int e = 0; e < NE; ++e) {
             if (l.next[(size_t) e] == 0) continue;
-            const bool dev = tier.locate(mw.layer, e).dev != nullptr;
+            const bool dev = tier.locate(layer, e).dev != nullptr;
             l.next[(size_t) e] = dev ? l.here[a++].first : l.away[b++].first;
         }
     }
@@ -243,25 +255,30 @@ void PromptV70::moe(const MoeWeights& mw, const float* x, int rows, float* out, 
     if (mine > 0) ck(cudaMemcpyAsync(tok_, l.tok, (size_t) mine * 4, cudaMemcpyHostToDevice, st), "the experts' rows");
     ck(cudaMemcpyAsync(map_, l.map, (size_t) pairs * 4, cudaMemcpyHostToDevice, st), "the experts' rows");
 
-    std::string err;
-    const bool shared = !l.away.empty();
-    if (shared) {
-        l.share.clear();
-        for (const Lists::Rows& a : l.away) {
-            prefill::PeerShare::Expert x1;
-            x1.blob = a.blob;
-            x1.on_peer = true;
-            x1.tok = l.tok + a.first;
-            x1.w = l.w_away + (a.first - mine);
-            x1.n = a.n;
-            l.share.push_back(x1);
-        }
-        if (!share->run(l.layer, x16, rows, l.share, away, st, err)) failed(err);
+    l.shared = !l.away.empty();
+    if (!l.shared) return;
+    l.share.clear();
+    for (const Lists::Rows& a : l.away) {
+        prefill::PeerShare::Expert x1;
+        x1.blob = a.blob;
+        x1.on_peer = true;
+        x1.tok = l.tok + a.first;
+        x1.w = l.w_away + (a.first - mine);
+        x1.n = a.n;
+        l.share.push_back(x1);
     }
+    std::string err;
+    if (!share->run(l.layer, l.x16, l.rows, l.share, l.sum_away, st, err)) failed(err);
+}
+
+void PromptV70::own(cudaStream_t st) {
+    const Geometry& g = m_.geo();
+    const Work& w = *w_;
+    Lists& l = *l_;
     v70::Group& group = l.group;
     int64_t held = 0;
     const auto launch = [&] {
-        if (group.n > 0) v70::experts(group, x16, tok_, reinterpret_cast<uint16_t*>(w.proj), w.ex_rows, st);
+        if (group.n > 0) v70::experts(group, l.x16, tok_, reinterpret_cast<uint16_t*>(w.proj), w.ex_rows, st);
         group.n = 0, held = 0;
     };
     for (const Lists::Rows& a : l.here) {
@@ -270,10 +287,19 @@ void PromptV70::moe(const MoeWeights& mw, const float* x, int rows, float* out, 
         held += a.n;
     }
     launch();
-    if (shared && !share->join(st, err)) failed(err);
-    auto* const lat16 = reinterpret_cast<uint16_t*>(w.latn);   // over hidden rows, which have been read
-    latent_combine_f16(w.ex_rows, map_, w.rw, shared ? away : nullptr, rows, K, LT, mw.lat_norm, g.rms_eps, lat16, st);
-    few_rows(mw.lat_up, lat16, rows, out, E, st);
+    latent_sum(w.ex_rows, map_, w.rw, l.rows, g.n_used, g.n_latent, l.sum_here, st);
+}
+
+void PromptV70::finish(cudaStream_t st) {
+    const Geometry& g = m_.geo();
+    Lists& l = *l_;
+    prefill::PeerShare* const share = m_.tier()->share_for(l.mw->layer);
+    std::string err;
+    if (l.shared && !share->join(st, err)) failed(err);
+    if (share && !l.shared) share->wait_activations(st);   // the rows it was sent leave before `out` takes others
+    auto* const lat16 = reinterpret_cast<uint16_t*>(w_->latn);   // over the MLP's hidden rows, which have been read
+    latent_norm_f16(l.sum_here, l.shared ? l.sum_away : nullptr, l.rows, g.n_latent, l.mw->lat_norm, g.rms_eps, lat16, st);
+    few_rows(l.mw->lat_up, lat16, l.rows, l.out, g.n_embd, st);
 }
 
 }  // namespace basalt::models::mistral5
