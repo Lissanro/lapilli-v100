@@ -107,6 +107,13 @@ class FrenchPageWords(unittest.TestCase):
             router.shown()
         self.assertSaidByOneForm(str(e.exception), "the server is starting")
 
+    def test_a_job_the_image_server_refuses_and_a_video_without_its_mp4(self):
+        # (v0.18) as serve/images.py writes them, a number in each place it fills
+        for marker in ("the image server refused the job", "the video could not be made MP4", "ffmpeg ended with"):
+            with self.subTest(marker=marker):
+                said = next(s for s in literals("serve/images.py", marker) if marker in s)
+                self.assertSaidByOneForm(re.sub(r"\{[^}]+\}", "1", said), marker)
+
     def test_the_engines_refusals_stay_as_the_engine_writes_them(self):
         """v0.16's rule: no form of the page takes an engine line; with the handler's hint around it, only the hint is said in
         French and the engine's words stay inside, as they are."""
