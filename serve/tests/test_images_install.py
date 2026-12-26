@@ -239,6 +239,23 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(self.there("a.gguf"), Files.data["a.gguf"])
         self.assertIn(("a.gguf", "bytes=123456-"), Files.seen)
 
+    def test_resume_after_a_power_cut(self):
+        """The end of the part may read as zeros, its data never written: kept, the whole file was refused hours later, at its end, and
+        everything downloaded again. Only that end is."""
+        whole = Files.data["a.gguf"]
+        for good, lost in ((100_000, 60_000), (100_000, 0), (0, 40_000)):
+            shutil.rmtree(self.models, ignore_errors=True)
+            Files.seen.clear()
+            (self.models / ".install").mkdir(parents=True)
+            (self.models / ".install" / "a.gguf.part").write_bytes(whole[:good] + bytes(lost))
+            ins = self.installer()
+            with self.subTest(good=good, lost=lost):
+                ins.start("one", "One", ins.plan("one", {"llm": 1, "vae": 1}, [], True), True)
+                v = self.wait(ins)
+                self.assertEqual((v["state"], v["error"]), ("done", None))
+                self.assertEqual(self.there("a.gguf"), whole)
+                self.assertEqual([r for n, r in Files.seen if n == "a.gguf"], [f"bytes={good}-" if good else None])
+
     def test_cut_connection_is_resumed(self):
         Files.cut["a.gguf"] = 100_000
         ins = self.installer()

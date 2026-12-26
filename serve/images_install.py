@@ -53,6 +53,21 @@ def sd_cli_next_to(server) -> str | None:
     return str(p) if p.is_file() else None
 
 
+def _drop_lost_end(part: Path) -> None:
+    """(v0.18) After a power cut the end of a file may read as zeros: its size was on the disk, its last data not yet. That end goes, and is
+    asked for again; kept, the whole file was refused by its checksum once the rest had come."""
+    with open(part, "rb+") as f:
+        end = f.seek(0, os.SEEK_END)
+        while end:
+            at = max(0, end - CHUNK)
+            f.seek(at)
+            n = len(f.read(end - at).rstrip(b"\0"))
+            end = at + n
+            if n:
+                break
+        f.truncate(end)
+
+
 def _gb(n: int) -> str:
     """Bytes as the page and Windows show them: binary GB (the page's free space reads as in the file explorer)."""
     return f"{n / 1073741824:.1f} GB"
@@ -218,6 +233,7 @@ class Installer:
             if part.stat().st_size > e["size"]:
                 part.unlink()
             else:
+                _drop_lost_end(part)
                 h, have = self._hash(part, keep=True), part.stat().st_size
         self._set(state="downloading")
         self._progress(base, have, reset=True)
