@@ -594,6 +594,33 @@ MODELS = {
             "apache-2.0"
         ]
     },
+    "mistral-5-nano": {
+        "label": "Mistral 5 Nano",
+        "description": "Mistral's mixture of experts: 95 billion parameters, 7 billion active, with thinking and tools, image input.",
+        "pack": {
+            "name": "Mistral-5-Nano-Preview-MXFP4.basalt",
+            "size": 59214119810,
+            "sha256": "a4112e8130f4ac34979a4e3b41ef93327786e5cb85a8ccc64d8a25a653fcc200"
+        },
+        "source": {
+            "repo": "jesdga/Mistral-5-Nano-Basalt",
+            "rev": "3a5683425369909fd2b9cb48fb8793567c6e156b",
+            "path": "Mistral-5-Nano-Preview-MXFP4.basalt",
+            "size": 59214119810,
+            "sha256": "a4112e8130f4ac34979a4e3b41ef93327786e5cb85a8ccc64d8a25a653fcc200"
+        },
+        "needs": {
+            "gpus": 2,
+            "ram_gib": 0
+        },
+        "settings": {
+            "gpu": "0,1",
+            "kv": "fp8"
+        },
+        "licenses": [
+            "mistral-5"
+        ]
+    },
     "flash-next": {
         "label": "Qwen3.8-Flash-Next",
         "description": "A mixture of experts: 512 experts in each of its 48 layers, image input; the experts that do not fit on the cards are read from RAM.",
@@ -878,6 +905,7 @@ LICENSES = {
     'mit': ('MIT', 'https://opensource.org/license/mit'),
     'qwen-community-fn': ('Qwen Community License 1.0', 'https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt/blob/main/LICENSE'),
     'qwen-community-tinfield': ('Qwen Community License 1.0', 'https://huggingface.co/badtheorylabs/Tinfield-1/blob/main/LICENSE'),
+    'mistral-5': ('Mistral 5 Ecosystem Open-Weight License', 'https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview/blob/main/LICENSE.md'),
     'tencent-hy': ('Tencent Hy License 1.0', 'https://huggingface.co/jesdga/Hy4-flash-Basalt/blob/main/LICENSE'),
 }
 

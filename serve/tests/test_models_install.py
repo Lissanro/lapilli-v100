@@ -182,7 +182,7 @@ class CatalogTest(unittest.TestCase):
     """The real catalog: what the page offers and the server serves must be whole and consistent."""
 
     def test_models_are_whole(self):
-        self.assertEqual(len(C.MODELS), 13)
+        self.assertEqual(len(C.MODELS), 14)
         ap = build_parser()
         for k, m in C.MODELS.items():
             with self.subTest(model=k):

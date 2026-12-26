@@ -107,6 +107,8 @@ const SERVEUR_FR = [
    () => "Un mélange d'experts\u00a0: 512\u00a0experts dans chacune de ses 48\u00a0couches, lecture des images\u00a0; les experts qui ne tiennent pas sur les cartes sont lus dans la RAM."],
   [/^badtheorylabs' fine-tune of the Flash-Next for terminal work, built here from its GGUF files and the Flash-Next pack\.$/,
    () => "Le Flash-Next affiné par badtheorylabs pour le travail au terminal, construit ici à partir de ses fichiers GGUF et du paquet du Flash-Next."],
+  [/^Mistral's mixture of experts: 95 billion parameters, 7 billion active, with thinking and tools, image input\.$/,
+   () => "Le mélange d'experts de Mistral\u00a0: 95\u00a0milliards de paramètres, 7\u00a0milliards actifs, avec réflexion et outils, lecture des images."],
   [/^Tencent's mixture of experts: 220 billion parameters, 12 billion active, image input\.$/,
    () => "Le mélange d'experts de Tencent\u00a0: 220\u00a0milliards de paramètres, 12\u00a0milliards actifs, lecture des images."],
   [/^It was measured on (one|two) 32 GB V100s?; this server sees (no|one|two|\d+) such cards?\.$/,
