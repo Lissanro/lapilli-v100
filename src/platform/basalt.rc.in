@@ -1,6 +1,6 @@
 // src/platform/basalt.rc.in - the version block and icon every program in bin/ carries on Windows, configured per
 // program by basalt_ship_to_bin() in cmake/platform.cmake. Windows names a process by its FileDescription, so Task
-// Manager and Settings > Power & battery's usage per app show "Basalt" instead of a bare file name.
+// Manager and Settings > Power & battery's usage per app show "Lapilli" instead of a bare file name.
 #include <winver.h>
 
 1 ICON "@BASALT_RC_ICON@"
@@ -18,11 +18,12 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
+            VALUE "Comments", "Basalt @BASALT_RC_ENGINE@ for NVIDIA V100 cards"
             VALUE "FileDescription", "@BASALT_RC_DESCRIPTION@"
             VALUE "FileVersion", "@BASALT_RC_VERSION@"
             VALUE "InternalName", "@BASALT_RC_NAME@"
             VALUE "OriginalFilename", "@BASALT_RC_NAME@.exe"
-            VALUE "ProductName", "Basalt"
+            VALUE "ProductName", "Lapilli"
             VALUE "ProductVersion", "@BASALT_RC_VERSION@"
         END
     END

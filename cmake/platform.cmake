@@ -95,9 +95,10 @@ function(basalt_ship_to_bin target)
   basalt_version_resource(${target})
 endfunction()
 
-# On Windows a shipped program carries a version block and the Basalt icon (src/platform/basalt.rc.in), so the system
-# names its process "Basalt" (Task Manager, the battery usage per app) rather than by a bare file name. The version is
-# the root project's; the standalone tools/vision configuration has none of its own and reads it from there.
+# On Windows a shipped program carries a version block and an icon (src/platform/basalt.rc.in), so the system names its
+# process (Task Manager, the battery usage per app) rather than show a bare file name. The version is the root project's;
+# the standalone tools/vision configuration has none of its own and reads it from there.
+# (Lapilli) The name, the icon and the number are Lapilli's (LAPILLI_VERSION); the block's comment names the Basalt inside.
 function(basalt_version_resource target)
   if(NOT WIN32 OR NOT CMAKE_RC_COMPILER)
     return()
@@ -111,16 +112,23 @@ function(basalt_version_resource target)
   if(NOT _version MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
     set(_version "0.0.0")
   endif()
+  set(BASALT_RC_ENGINE "${_version}")
+  file(STRINGS "${BASALT_CMAKE_ROOT}/serve/__init__.py" _lapilli REGEX "^LAPILLI_VERSION = \"[0-9]+\\.[0-9]+\\.[0-9]+\"")
+  if(NOT _lapilli MATCHES "\"([0-9.]+)\"")
+    message(FATAL_ERROR "serve/__init__.py does not say LAPILLI_VERSION")
+  endif()
+  set(_version "${CMAKE_MATCH_1}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${BASALT_CMAKE_ROOT}/serve/__init__.py")
   string(REPLACE "." "," BASALT_RC_VERSION_COMMAS "${_version},0")
   set(BASALT_RC_VERSION "${_version}")
   set(BASALT_RC_NAME "${target}")
   string(REGEX REPLACE "^basalt-?" "" _part "${target}")
   if(_part STREQUAL "")
-    set(BASALT_RC_DESCRIPTION "Basalt")
+    set(BASALT_RC_DESCRIPTION "Lapilli")
   else()
-    set(BASALT_RC_DESCRIPTION "Basalt ${_part}")
+    set(BASALT_RC_DESCRIPTION "Lapilli ${_part}")
   endif()
-  set(BASALT_RC_ICON "${BASALT_CMAKE_ROOT}/src/platform/basalt.ico")
+  set(BASALT_RC_ICON "${BASALT_CMAKE_ROOT}/src/platform/lapilli.ico")
   set(_rc "${CMAKE_CURRENT_BINARY_DIR}/generated/${target}.rc")
   configure_file("${BASALT_CMAKE_ROOT}/src/platform/basalt.rc.in" "${_rc}" @ONLY)
   target_sources(${target} PRIVATE "${_rc}")
