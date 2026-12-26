@@ -985,6 +985,7 @@ prefill::PeerShare::Dims ExpertTier::share_dims(const ExpertTierSpec& s) {
     d.sums16 = d.combine && s.share_sums16;
     d.lean = d.sums16 && s.share_sums_plan && !s.share_v70;
     d.acc_fused = d.combine;
+    d.x_first = s.share_x_first;
     return d;
 }
 

@@ -60,6 +60,9 @@ public:
         /// (Lapilli) `sums16` with fewer bytes on the second card: the sums are packed over the layer's activations, in parts, and
         /// the fp16 copy that Layer::v70 reads is left out. For whole runs whose layers are none of those; send_activations sends none
         bool lean = false;
+        /// (Lapilli) The activations leave on a stream of the main card's highest priority. On a default stream, the lowest, each of
+        /// their kernels waits for a pause in the caller's own products, and a caller that holds all of its experts makes none
+        bool x_first = false;
     };
     /// Device bytes on each card, and pinned host bytes, `open` takes.
     static uint64_t main_bytes(const Dims& d);

@@ -255,7 +255,7 @@ key takes the other way (`1` Basalt 0.11.0's, `0` Lapilli 0.17's). The replies d
 - `--exp page_cache_load=1`: a load of 1 GiB or more reads the pack through the system's file cache when 32 GiB of RAM stay free beside it, and
   leaves it there, instead of reading the drive around that cache.
 
-Two are Lapilli's own:
+Three are Lapilli's own:
 
 - `--exp ds_peer_sums=0`: on DeepSeek 4.1 with two cards (`--gpu-mode peer`), the second card sends back an FP32 row for each expert that a
   token of a prompt picked, as Basalt does. By default on a V100 it adds those rows up and sends one FP16 row a token, about six times fewer
@@ -266,6 +266,10 @@ Two are Lapilli's own:
   arena of expert copies. Without it the arena is freed for the prompt and comes back empty. With it, most copies stay: the prompt and the
   first words of its reply find them. The replies can differ in their last bits, as above. `2` also fills the borrowed memory with NaN
   before the prompt uses it: a read that counted on bytes it has not written would show.
+- `--exp ds_x_first=0`: on DeepSeek 4.1 with two cards (`--gpu-mode peer`), a layer's activations leave for the second card on a stream of
+  the main card's lowest priority, as in Basalt: they are turned into bytes 2,048 tokens at a time, and each of those pieces waits for a
+  pause in the main card's own products. There is none when that card holds a copy of every expert it computes, which a prompt's loan makes
+  frequent. By default on a V100 they leave on its highest: two V100s read a prompt of 7,600 tokens 4% faster, and 12% when one phrase fills it. No value changes.
 
 On the models of one card (Qwen3.8-27B, DaisyRose-27B, Qwen3.6-35B-A3B), `BASALT_DENSE_DIRECT=0` does the same as
 `--exp prefill_q8_direct=0`: each matrix turned into fp16 first, and short chunks on MMQ.

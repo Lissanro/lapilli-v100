@@ -325,6 +325,8 @@ core::ExpertTierSpec DsModel::tier_spec(int card) const {
     // (Lapilli) the second card's rows of a prompt cross back summed per token, as FP16 rows, not one a (token, expert) pair: on two V100s
     // the rows were most of what its x4 link carries, and a prompt reads 8% to 24% faster (docs/configuration/diagnostics.md)
     s.share_combine = s.share_sums16 = s.share_sums_plan = core::exp_flag("ds_peer_sums", volta::card() ? 1 : 0) != 0;
+    // (Lapilli) ... and its activations leave ahead of this card's own products (docs/configuration/diagnostics.md)
+    s.share_x_first = core::exp_flag("ds_x_first", volta::card() ? 1 : 0) != 0;
     // EXL3/STQ packs skip MMQ PeerShare and instead run parallel STQ peer prefill when a peer card has headroom.
     bool has_stq_layer = false;
     uint64_t max_stq_blob = 0;

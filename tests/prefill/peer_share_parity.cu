@@ -382,8 +382,8 @@ int main() {
             for (int e = 0; e < E; ++e)
                 ex_few[(size_t) e].n = (int) (std::lower_bound(tok[(size_t) e].begin(), tok[(size_t) e].end(), few) - tok[(size_t) e].begin());
             std::vector<float> one;
-            for (const int way : {0, 4, 1, 2, 3}) {   // one run or four pieces, the sums as FP16 rows or in 10 bits; 4: the lean buffers
-                const bool pieces = way & 1, ten = way & 2, lean = way & 4;
+            for (const int way : {0, 4, 12, 1, 2, 3}) {   // one run or four pieces, the sums as FP16 rows or in 10 bits; 4: the lean buffers
+                const bool pieces = way & 1, ten = way & 2, lean = way & 4, first_out = way & 8;   // 8: the activations leave first
                 const int tokens = pieces ? 600 : T;
                 basalt::prefill::PeerShare::Dims d;
                 d.n_embd = N;
@@ -400,6 +400,7 @@ int main() {
                 (ten ? d.sums10 : d.sums16) = true;
                 d.pieces = pieces ? 4 : 1;
                 d.lean = lean;
+                d.x_first = first_out;
                 basalt::prefill::PeerShare share;
                 std::string err;
                 if (!share.open(0, 1, d, err)) throw std::runtime_error(err);
@@ -438,7 +439,8 @@ int main() {
                 };
                 const double wl = worst(got, T), ws = worst(got_few, few);
                 std::printf("per-token sums, %s: max rel %.3g against the main card's rows, a run of %d tokens %.3g; %.0f us",
-                            way == 0 ? "one run" : lean ? "one run, lean" : way == 1 ? "in 4 pieces" : way == 2 ? "one run, 10 bits" : "in 4 pieces, 10 bits",
+                            way == 0 ? "one run" : first_out ? "one run, lean, activations first" : lean ? "one run, lean"
+                                : way == 1 ? "in 4 pieces" : way == 2 ? "one run, 10 bits" : "in 4 pieces, 10 bits",
                             wl, few, ws, ms * 1e3);
                 if (wl > 2e-2 || ws > 2e-2) ++fail;
                 if (pieces || lean) {

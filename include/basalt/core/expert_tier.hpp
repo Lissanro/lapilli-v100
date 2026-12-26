@@ -165,6 +165,8 @@ struct ExpertTierSpec {
     /// (Lapilli) with `share_combine`, the split of a layer's RAM experts counts what then crosses (prefill::peer_take_sums), and,
     /// with `share_sums16`, the share takes fewer bytes of the second card (Dims::lean). Off: a row back is counted for every pair
     bool share_sums_plan = false;
+    /// (Lapilli) a chunk's activations leave for the second card ahead of the main card's own products (prefill::PeerShare::Dims::x_first)
+    bool share_x_first = false;
     /// --route-tail-skip R and --route-prior LAMBDA (basalt/model/route_flags.hpp; 0 = off): the tier keeps the device
     /// table of the experts the GPUs hold that the model's decode windows route with (ExpertTier::publish_held).
     int route_tail_skip = 0;

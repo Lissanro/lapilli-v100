@@ -540,7 +540,7 @@ bool PeerShare::open(int main_device, int peer_device, const Dims& d, std::strin
         const core::OnDevice od(main_device);
         int lo = 0, hi = 0;
         cudaDeviceGetStreamPriorityRange(&lo, &hi);
-        ok = ok && cudaStreamCreateWithFlags(&m->s_main, cudaStreamNonBlocking) == cudaSuccess &&
+        ok = ok && cudaStreamCreateWithPriority(&m->s_main, cudaStreamNonBlocking, d.x_first ? hi : 0) == cudaSuccess &&   // (0: the default)
              cudaStreamCreateWithPriority(&m->s_rows, cudaStreamNonBlocking, hi) == cudaSuccess &&
              cudaEventCreateWithFlags(&m->ev_x, cudaEventDisableTiming) == cudaSuccess &&
              cudaEventCreateWithFlags(&m->ev_xq, cudaEventDisableTiming) == cudaSuccess &&
