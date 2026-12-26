@@ -288,7 +288,7 @@ same text as without it.
 
 - **Pack**: `Inkling-2-Mini-NVFP4-DQ8.basalt`, 19.7 GB, the official pack at revision `3d27b47c`: the routed experts of its
   last four layers, MXFP8 in the release, hold the same values in Q8_0, which a V100 runs on its dp4a path. The newer `MX8`
-  pack keeps them in MXFP8; it is not tested on V100.
+  pack keeps them in MXFP8, which a V100 does not compute: it is refused at start.
 - **Download**:
   [jesdga/Inkling-2-Mini-Basalt](https://huggingface.co/jesdga/Inkling-2-Mini-Basalt/tree/3d27b47c40f290ecfbf3ae70265bddb65c2635c1)
   · [direct
@@ -1664,7 +1664,7 @@ Q5_K layout (and `auto` turns it on for the other models).
 
 NVLink with peer access on (a user ran it on four 16 GB cards: see their report); the models other than the Flash-Next,
 and the Images tab, on Linux; the voice on a V100 under Linux, and on an iPhone; packs other than those above (and `IQ3_S`, `IQ3_XXS` and fine-tunes of the Flash-Next, run
-by users); the `MX8` pack of Inkling 2 Mini; ERNIE-5.5-Flash and upstream's other models not listed above; NVFP4 packs
+by users); ERNIE-5.5-Flash and upstream's other models not listed above; NVFP4 packs
 of the Flash-Next family; the GDN mixer split between two cards that are not alike; a CPU without AVX2 (the AVX1 path,
 Igorxp5's, run by him on v0.12); a build with CUDA 12.8.
 

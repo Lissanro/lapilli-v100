@@ -297,7 +297,8 @@ Blackwell ; Lapilli lui donne un chemin V100, allumé par défaut, avec le mêm
 
 - **Paquet** : `Inkling-2-Mini-NVFP4-DQ8.basalt`, 19,7 Go, le paquet officiel à la révision `3d27b47c` : les experts routés de
   ses quatre dernières couches, en MXFP8 dans la version publiée, y gardent les mêmes valeurs en Q8_0, qu'une V100 fait tourner
-  sur son chemin dp4a. Le paquet plus récent `MX8` les garde en MXFP8 ; il n'est pas essayé sur V100.
+  sur son chemin dp4a. Le paquet plus récent `MX8` les garde en MXFP8, qu'une V100 ne
+  calcule pas : il est refusé au départ.
 - **Téléchargement** :
   [jesdga/Inkling-2-Mini-Basalt](https://huggingface.co/jesdga/Inkling-2-Mini-Basalt/tree/3d27b47c40f290ecfbf3ae70265bddb65c2635c1)
   · [lien
@@ -1750,7 +1751,7 @@ se comporte mal sur votre carte ; `BASALT_DENSE_HGEMM=0` remet les longs messag
 
 NVLink avec l'accès pair à pair allumé (un utilisateur l'a fait tourner sur quatre cartes de 16 Go : voir son rapport) ;
 les modèles autres que le Flash-Next, et l'onglet Images, sous Linux ; la voix sur une V100 sous Linux, et sur un iPhone ; d'autres paquets que ceux ci-dessus (et `IQ3_S`,
-`IQ3_XXS` et des versions réentraînées du Flash-Next, lancés par des utilisateurs) ; le paquet `MX8` d'Inkling 2 Mini ;
+`IQ3_XXS` et des versions réentraînées du Flash-Next, lancés par des utilisateurs) ;
 ERNIE-5.5-Flash et les autres modèles de l'amont absents ci-dessus ; les paquets NVFP4 de la famille du Flash-Next ; le
 partage du mélangeur GDN entre deux cartes qui ne sont pas pareilles ; un processeur sans AVX2 (le chemin AVX1, celui
 d'Igorxp5, lancé par lui sur la v0.12) ; une compilation avec CUDA 12.8.
