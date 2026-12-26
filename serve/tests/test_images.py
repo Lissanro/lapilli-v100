@@ -92,6 +92,16 @@ class Checks(unittest.TestCase):
                 with self.assertRaisesRegex(ImagesError, "^" + word.replace("[", r"\[").replace("]", r"\]")):
                     check(req)
 
+    def test_a_photo_stored_turned_is_sent_upright(self):
+        """A phone's portrait photo can be stored on its side, a tag telling which way is up: the image engine does not read the tag."""
+        try:
+            from serve.tests.test_exif_orientation import jpeg
+            turned, plain = ("data:image/jpeg;base64," + base64.b64encode(jpeg((64, 32), tag)).decode() for tag in (6, None))
+        except AttributeError:
+            self.skipTest("Pillow is not installed")
+        refs = check({"prompt": "a", "refs": [turned, plain, REF]})["refs"]
+        self.assertEqual((images_mod.image_size(refs[0]), refs[1:]), ((32, 64), [plain, REF]))
+
     def test_the_largest_sizes_of_the_model_card_pass(self):
         for w, h in ((2048, 2048), (2400, 1792), (2752, 1536), (1536, 2752), (2528, 1696)):
             self.assertLessEqual(w * h, AREA_MAX)

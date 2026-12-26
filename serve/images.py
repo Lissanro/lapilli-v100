@@ -32,6 +32,7 @@ from pathlib import Path
 
 from serve.engine import lifeline
 from serve.engine.errors import GpuBusy, QueueFull, QueueTimeout, ServerPaused, ServerStarting
+from serve.engine.vision import Vision
 from serve.images_cards import on_lent_cards
 from serve.images_install import Installer, ffmpeg_path, sd_cli_next_to
 
@@ -245,9 +246,16 @@ def check(req: dict) -> dict:
         if len(raw) * 3 // 4 > REF_MAX_BYTES:
             raise ImagesError(f"refs[{i}]: {REF_MAX_BYTES // (1024 * 1024)} MiB at most")
         try:
-            base64.b64decode(raw, validate=True)
+            data = base64.b64decode(raw, validate=True)
         except (binascii.Error, ValueError):
             raise ImagesError(f"refs[{i}]: the image data is not valid base64") from None
+        if data[:3] == b"\xff\xd8\xff":       # a photo stored on its side (its EXIF Orientation): the image engine does not read the tag
+            try:
+                upright = Vision.normalize(data)
+            except ValueError as e:
+                raise ImagesError(f"refs[{i}]: {e}") from None
+            if upright is not data:
+                r = "data:image/png;base64," + base64.b64encode(upright).decode()
         clean.append(r)
     if clean:
         out["refs"] = clean
