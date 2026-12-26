@@ -2,6 +2,7 @@
 #include "models/mistral5/experts.hpp"
 #include "models/mistral5/experts_learn.hpp"
 
+#include "basalt/core/card_link.hpp"
 #include "basalt/core/window_sync.hpp"
 #include "basalt/kernels/cpu/native_expert.hpp"
 #include "basalt/kernels/cpu/pool.hpp"
@@ -450,7 +451,11 @@ std::unique_ptr<TierExperts> TierExperts::make(const Mistral5Model& m, core::Exp
     if (!tier.peers().empty()) {
         std::string why;
         p.pd = PeerDirect::make(tier, g, why);
-        if (!p.pd) basalt::log::warn("basalt mistral5", "peer exchange through the host: %s", why.c_str());
+        // (Lapilli) between V100s that is by design (card_link.hpp), at every start: said, but not as a warning, which the server repeats
+        int cards = dev + 1;
+        for (const auto& c : tier.peers()) cards = std::max(cards, c->device() + 1);
+        if (!p.pd && core::peer_access_off(cards)) basalt::log::info("basalt mistral5", "peer exchange through the host: %s", why.c_str());
+        else if (!p.pd) basalt::log::warn("basalt mistral5", "peer exchange through the host: %s", why.c_str());
     }
     if (!p.place(nullptr, err) || cudaDeviceSynchronize() != cudaSuccess) {
         if (err.empty()) err = "mistral5: cannot write the expert tables";
