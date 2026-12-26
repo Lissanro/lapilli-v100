@@ -188,7 +188,8 @@ To inspect the engine command before a run, use `bin/basalt-bench --config basal
 
 ## Experiment keys (`--exp`)
 
-`--exp NAME=VALUE[,...]` sets experiment switches. They carry no stability promise and go away with their experiment.
+`--exp NAME=VALUE[,...]` sets experiment switches, on every model (Basalt reads it with a Qwen4 alone). They carry no stability promise and go away
+with their experiment.
 
 - `concur9_logit_hash=1`: print a hash of each accepted row's head logits on stderr.
 - `spec_log=1`: with `--draft-log`, also write each row's target distribution.

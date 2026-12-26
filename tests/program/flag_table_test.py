@@ -60,6 +60,13 @@ CASES = [
     ("-", ["--ple-io", "ram"], 2, "unknown argument: --ple-io"),
     ("-", ["--max-running", "2"], None, "max_running=2"),                             # a flag of every model but two
     ("ernie55", ["--max-running", "2"], 2, "unknown argument: --max-running"),
+    ("-", ["--exp", "a=1,b=2.5"], None, "diag.exp.b=2.5"),                            # (Lapilli) every model's gates
+    ("qwen4exp", ["--exp", "series=1", "--exp", "ar_drain=1"], None, "diag.exp.series=1"),
+    ("hy4flash", ["--exp", "plan_extra=1"], None, "diag.exp.plan_extra=1"),
+    ("deepseek41", ["--exp", "dspark_moe_grouped=1"], None, "diag.exp.dspark_moe_grouped=1"),
+    ("qwen35moe", ["--exp", "gu_rows2=1"], None, "diag.exp.gu_rows2=1"),
+    ("mistral5", ["--exp", "prompt_chunks_v70=2048"], None, "diag.exp.prompt_chunks_v70=2048"),
+    ("-", ["--exp", "series"], 2, "--exp needs NAME=VALUE"),
     ("-", ["--list-flags"], 2, "unknown argument: --list-flags"),                     # read before the flags, alone
     ("-", ["--max-new"], 2, "--max-new needs a value"),
 ]
