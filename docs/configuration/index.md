@@ -44,6 +44,10 @@ A config file is one JSON object. Outside a quoted string, `//` starts a comment
   A wrong block or an unknown name stops the start. `api-key` and `api-key-file` cannot be in a file.
 - The defaults are the fastest settings that need no knowledge of the machine. The keys that change output or memory (8,192 context,
   fp16 KV) are kept for you to set.
+- (Lapilli) The tables below give the engine's own defaults. For two of them the server starts otherwise: without `max-context` it
+  takes 65,536 tokens, or the model's own length when that is shorter, and without `vision` it takes `dynamic` when the model file
+  holds an image encoder. What the page keeps for the model (About, **Engine settings**) comes before these two, and the command line
+  and the config file before the page.
 
 ## Automatic settings
 
@@ -53,7 +57,7 @@ always wins. It prints one `[server] auto` line, where `ram-experts` is the `res
 | Setting | Rule |
 | --- | --- |
 | `peer-exclusive` | Flash-Next only. On only with a peer card, when the full expert set does not fit in free RAM but the set without the peer's share does |
-| `resident` | Flash-Next only. Free RAM above the safety floor, capped at the experts the GPUs do not hold. On Windows and WSL2, when the copy is page-locked, its whole arena (the experts, the adaptive swaps' free places and the prompt path's lend region) is also capped at 45% of the machine's total RAM: the cap packs the hottest experts first, and keeps the lend region when the cap holds the whole set and the experts run on one card (a peer start pins the experts and places alone) |
+| `resident` | Flash-Next only. Free RAM above the safety floor, capped at the experts the GPUs do not hold. On Windows and WSL2, when the copy is page-locked, its whole arena (the experts, the adaptive swaps' free places and the prompt path's lend region) is also capped at 45% of the machine's total RAM: the cap packs the hottest experts first, and keeps the lend region when the cap holds the whole set and the experts run on one card (a peer start pins the experts and places alone; (Lapilli) on V100s it keeps the lend region too) |
 | `pool-affinity` | `auto` |
 | `pool-workers` | physical cores minus the host thread; on hybrid CPUs, P-cores minus one plus the E-cores, and the first decode windows measure that count against the one with half the E-cores and keep the faster of the two (one info line names it; Inkling 2 Mini runs the half-E-core count unmeasured) |
 

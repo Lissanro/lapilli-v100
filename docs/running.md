@@ -4,7 +4,7 @@ Settings: [configuration](configuration/index.md). Diagnostic flags: `bin/basalt
 
 ## Start-up
 
-The page is up at once and the model loads behind it. The model has finished loading when its outline in the top bar turns green. The top bar reads the model name and its state in one line (`· Ready`, `· 42%` while it loads, `· Offline`); choosing a model in the picker loads it, and each model's row there has a power icon to load or unload it and a sleep icon to sleep or wake it; a refused load or unload shows its error in the bar. `/health` and `/metrics`
+The page is up at once and the model loads behind it. (Lapilli) The server's address opens Lapilli's page; the top bar described here is that of Basalt's console, at `/dashboard`. The model has finished loading when its outline in the top bar turns green. The top bar reads the model name and its state in one line (`· Ready`, `· 42%` while it loads, `· Offline`); choosing a model in the picker loads it, and each model's row there has a power icon to load or unload it and a sleep icon to sleep or wake it; a refused load or unload shows its error in the bar. `/health` and `/metrics`
 show the load: `load.percent` and `load.gib`, the GiB placed so far in one figure over every byte the model loads (a card, a second card, RAM, an n-gram table kept in RAM with `ple-io ram`). With [`--health-loading 503`](configuration/index.md), `/health` answers 503 with `progress`, `message` and `Retry-After` while a load runs, for a proxy in front that takes any 200 as ready. A failed start-up load ends the server. Requests wait during a load and get a 503 if it fails.
 
 A start refused for its settings (a KV floor, the context or the slots do not fit) exits with code 78, and the server does not
@@ -186,7 +186,7 @@ read the vision projector inside it.
 
 ## The stats page
 
-The server's address serves a page. Its figures arrive as one combined snapshot over `/api/state/stream`, once per
+(Lapilli) The server's address opens Lapilli's page; the stats page is in Basalt's console, at `/dashboard`. Its figures arrive as one combined snapshot over `/api/state/stream`, once per
 second and on observed request, queue or model state changes (checked every 100 ms); a shared publisher serves all
 clients without per-client snapshot queues, and reconnecting clients receive its latest snapshot. This is a combined
 view, not a transaction across all engine and router state; `/metrics`, `/slots` and `/api/logs` remain JSON endpoints
@@ -507,6 +507,9 @@ last bits of the logits, so a greedy answer can fork after some tokens (`dynamic
 | GPU number | sidecar `bin/basalt-vision` on that card | a slice of its expert cache | GPU encode |
 | `dynamic` | inside the engine, on the main GPU | none at rest (some pinned RAM) | GPU encode |
 | `cpu` | sidecar on the CPU | none | much slower |
+
+(Lapilli) Without `--vision`, the server starts in `dynamic` when the model file holds an image encoder, and `off` when it holds none.
+**Image input**, in About, **Engine settings**, turns it off for a model.
 
 `--vision-exe PATH` (config: `"vision-exe"` in a model entry) names the sidecar executable of a GPU-number or `cpu` mode; the
 default is `basalt-vision` (with the engine's suffix, `.exe` on Windows) beside the engine binary.
