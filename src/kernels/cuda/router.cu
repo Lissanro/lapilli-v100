@@ -714,11 +714,12 @@ router_select_warp_kernel(const float* __restrict__ logits, const float* __restr
     }
 }
 
-// (Lapilli) --exp router_3072=1 or 0: Basalt 0.11.0's launches of a 3,072-wide gate, the same bits. On a V100 the kernel alone takes 15 %
-// less time at 2 rows and 35 % less at 16; not by default there until a whole model is timed with them.
-bool router_3072_on() {
-    static const bool on = basalt::core::exp_flag("router_3072", basalt::volta::card() ? 0 : 1) != 0;
-    return on;
+// (Lapilli) --exp router_3072=1 or 0: Basalt 0.11.0's launches of a 3,072-wide gate, for every call or for none; the same bits. By default a
+// V100 takes them for a window of 2 rows or more (15 % less time at 2, 35 % less at 16) and keeps its own for one row and for a prompt: the
+// first is as fast, a whole model read the second no faster.
+bool router_3072_on(int rows) {
+    static const int asked = (int) basalt::core::exp_flag("router_3072", basalt::volta::card() ? -1 : 1);
+    return asked < 0 ? rows >= 2 && rows < kRowsMinTok : asked != 0;
 }
 
 template <typename W>
@@ -735,7 +736,7 @@ void router_logits_impl(const float* x, const W* gate, int n_tokens, const Route
     constexpr int kXregBigMinTok = 4096;  // from which the 16-token blocks still fill the card (a block takes all experts)
     const bool xreg3 = a.n_embd == 4 * 3 * kLogitThreads;
     const bool xreg5 = a.n_embd == 4 * 5 * kLogitThreads;
-    const bool new_3072 = xreg3 && router_3072_on();
+    const bool new_3072 = xreg3 && router_3072_on(n_tokens);
     const bool rows2_2304 = n_tokens >= 2 && a.n_embd == 2304 && a.n_expert % 2 == 0;
     for (int t0 = 0; t0 < n_tokens; t0 += kLaunchTok) {
         const int nt = n_tokens - t0 < kLaunchTok ? n_tokens - t0 : kLaunchTok;
