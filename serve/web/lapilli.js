@@ -2228,7 +2228,7 @@ $("convs-liste").addEventListener("click", (e) => {
 });
 function choisirConv(id) {
   if (Partage.actif() && (convs.find((x) => x.id === id) || {}).partielle) { Partage.ouvrir(id); return; }   // its messages first
-  if (enCours) { annonce("alerte", tr("Lapilli is still writing", "Lapilli écrit encore"), tr("Stop the response before switching conversations.", "Arrête la réponse avant de changer de conversation."), 4000); return; }
+  if (enCours || compactage) { annonce("alerte", tr("Lapilli is still writing", "Lapilli écrit encore"), tr("Stop the response before switching conversations.", "Arrête la réponse avant de changer de conversation."), 4000); return; }
   courante = id;
   memoire.ecrire("courante", courante);
   dessinerConvs(); dessinerFil();
@@ -2237,7 +2237,7 @@ function choisirConv(id) {
   if (!estTactile()) $("saisie").focus();
 }
 function nouvelleConv() {
-  if (enCours) { annonce("alerte", tr("Lapilli is still writing", "Lapilli écrit encore"), tr("Stop the response before starting a new conversation.", "Arrête la réponse avant de commencer une nouvelle conversation."), 4000); return; }
+  if (enCours || compactage) { annonce("alerte", tr("Lapilli is still writing", "Lapilli écrit encore"), tr("Stop the response before starting a new conversation.", "Arrête la réponse avant de commencer une nouvelle conversation."), 4000); return; }
   courante = null;
   memoire.ecrire("courante", null);
   pieces = []; dessinerPieces();
@@ -2246,7 +2246,7 @@ function nouvelleConv() {
   $("saisie").focus();
 }
 function supprimerConv(id) {
-  if (enCours && enCours.c.id === id) { annonce("alerte", tr("Lapilli is still writing", "Lapilli écrit encore"), tr("Stop the response before deleting this conversation.", "Arrête la réponse avant de supprimer cette conversation."), 4000); return; }
+  if (((enCours || compactage || {}).c || {}).id === id) { annonce("alerte", tr("Lapilli is still writing", "Lapilli écrit encore"), tr("Stop the response before deleting this conversation.", "Arrête la réponse avant de supprimer cette conversation."), 4000); return; }
   if (Partage.actif()) { Partage.supprimer(id); return; }   // deleted on the server, for every device
   const i = convs.findIndex((c) => c.id === id);
   if (i < 0) return;
@@ -3641,7 +3641,7 @@ async function demander(c, rattrapage = false, suite = null) {
   } else c.messages.push(m);
   c.modifie = Date.now();
   garderConvs(); dessinerConvs(); dessinerFil();
-  const el = elements.get(m);
+  const el = elements.get(m) || elementMessage(m, 0);   // out of the thread when another conversation is open (a deletion undone meanwhile)
   const controleur = new AbortController();
   enCours = {controleur, c, m, el, suite: !!suite, idClient: `lapilli-${nouvelId()}`, debut: performance.now(), premier: null, debutRefl: null, finRefl: null,
              morceaux: 0, pensees: 0, phase: "envoi", maintenantDemande: false, jauge: null, plancher: 0};
