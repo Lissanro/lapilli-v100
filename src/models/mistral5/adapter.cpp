@@ -1,7 +1,6 @@
 // Mistral 5 adapter: registers the architecture, validates and describes the file from its `mistral5.*` metadata, and
 // loads the pack into a Mistral5Model.
 #include "basalt/artifact/gguf_reader.hpp"
-#include "basalt/core/cuda_cc.hpp"   // (Lapilli) kCudaCC
 #include "basalt/kernels/window_segs.hpp"
 #include "basalt/model/flag_table.hpp"
 #include "basalt/model/flags.hpp"
@@ -91,8 +90,7 @@ public:
     std::optional<int> finish_flags(program::CommonOptions& o) const override {
         if (const auto code = model::check_kv(kv_formats(), o.kv, "basalt mistral5")) return code;
         // the MTP block drafts its depth of tokens after the anchor unless --spec caps it
-        // (Lapilli) on a V100 it drafts when --spec asks for it, until its gain is measured there
-        if (!o.spec_given) o.spec = basalt::core::kCudaCC == 70 ? 0 : 4;
+        if (!o.spec_given) o.spec = 4;
         return std::nullopt;
     }
     // </s> ends a reply, [INST] opens a user turn, runs of [IMG] hold a picture's rows.
