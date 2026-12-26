@@ -20,6 +20,15 @@ namespace basalt::models::mistral5 {
 
 namespace {
 constexpr int kStopEvery = 4;   // blocks between looks for a stop inside a pass
+
+// A read's stop test, held in the session for the passes and withdrawn at the read's end.
+struct StopScope {
+    const std::function<bool()>*& held;
+    StopScope(const std::function<bool()>*& h, const std::function<bool()>& stop) : held(h) { held = stop ? &stop : nullptr; }
+    ~StopScope() { held = nullptr; }
+    StopScope(const StopScope&) = delete;
+    StopScope& operator=(const StopScope&) = delete;
+};
 }
 
 // Up to `rows` rows at pos0 through the prompt path (tokens, or picture rows `embeds` on the host), as many as a pass of
@@ -155,11 +164,7 @@ model::Result Session::prefill_chunk(const model::PrefillRequest& r) {
         if (!prefill_tp2(r, err)) return {model::Status::Error, "mistral5: " + err};
         return {};
     }
-    struct StopScope {
-        const std::function<bool()>*& p;
-        ~StopScope() { p = nullptr; }
-    } stop_scope{stop_};
-    stop_ = r.stop ? &r.stop : nullptr;
+    const StopScope stop_scope(stop_, r.stop);
     if (!settle(r.pos, err)) return {model::Status::Error, "mistral5: " + err};
     hist_.resize((size_t) std::min<int64_t>(r.pos, (int64_t) hist_.size()));
     m_.draft_ctx(r.tokens, r.n_tokens, -1, stream_);   // the prompt's tokens the draft vocabulary lacks
@@ -266,9 +271,10 @@ model::Result Session::encode_image(const uint8_t* data, size_t bytes, std::vect
     return {};
 }
 
-// The picture's rows read as a prompt's tokens are: chunks, a short block in windows.
+// The picture's rows read as a prompt's tokens are: chunks, a short block in windows. (Lapilli) A stop ends them as it ends a
+// prompt's: a V100 reads a picture 16 rows at a time, up to 4,096 of them, seconds that a request given up would hold the card.
 model::Result Session::prefill_embeddings(const float* rows, int n_rows, int64_t pos, model::ImageGrid,
-                                          const model::PrefillCallbacks&) {
+                                          const model::PrefillCallbacks& callbacks) {
     if (m_.tp2()) return {model::Status::NotImplemented, "mistral5: --gpu-mode tensor reads no picture rows"};
     if (stale_ && pos > 0) return stale();
     if (n_rows < 1) return {model::Status::Error, "mistral5: a picture of no rows"};
@@ -280,19 +286,27 @@ model::Result Session::prefill_embeddings(const float* rows, int n_rows, int64_t
     hist_.resize((size_t) std::min<int64_t>(pos, (int64_t) hist_.size()));
     const int E = g_.n_embd;
     bool windows = false;
+    const StopScope stop_scope(stop_, callbacks.stop);
     prompt_->ride(0);   // a picture's rows are chunks of their own
-    for (int t0 = 0; t0 < n_rows;) {
+    int t0 = 0;
+    while (t0 < n_rows) {
+        if (callbacks.stop && callbacks.stop()) break;
         int n = std::min(PromptPath::kMaxChunk, n_rows - t0);
         if (t0 > 0 && !settle(pos + t0, err)) return {model::Status::Error, "mistral5: " + err};
         if (!prefill_step(nullptr, rows + (size_t) t0 * E, n, pos + t0, windows, err))
             return {model::Status::Error, "mistral5: " + err};
+        if (n == 0) break;   // a stop inside the pass: its rows are not in
         hist_.insert(hist_.end(), (size_t) n, g_.img_token);
         t0 += n;
-        core::progress_beat();   // (Lapilli) as in prefill_chunk: up to 4,096 rows, 16 at a time
+        core::progress_beat();   // (Lapilli) as in prefill_chunk
+        if (callbacks.progress && t0 < n_rows && (n > kRows || t0 % (64 * kRows) == 0)) {   // the caller tells the block's end
+            cudaStreamSynchronize(stream_);
+            callbacks.progress(t0);
+        }
     }
     head_rows_ = 0;
     if (cudaStreamSynchronize(stream_) != cudaSuccess) return {model::Status::Error, "mistral5: the picture failed"};
-    stale_ = false;
+    if (t0 == n_rows) stale_ = false;
     return {};
 }
 
