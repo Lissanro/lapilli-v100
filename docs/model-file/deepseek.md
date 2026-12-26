@@ -16,6 +16,8 @@ python3 tools/convert/convert.py --dspark DRAFTER.gguf --into PACK.basalt --undo
 
 ## DeepSeek native pack
 
+(Lapilli) A V100 refuses this pack at start: it does not compute MXFP8.
+
 From DeepSeek's release ([deepseek-ai/DeepSeek-V4.1-Flash-1214](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214),
 or `-1017`) alone, with `--checkpoint`. Every tensor holds the released values exactly:
 

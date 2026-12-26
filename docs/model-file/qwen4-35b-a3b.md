@@ -26,6 +26,10 @@ python3 tools/convert/convert.py --checkpoint Qwen4-35B-A3B --splice I8.basalt -
 python3 tools/convert/convert.py --one-copy --splice HEAD.basalt --out Qwen4-35B-A3B-NVFP4.basalt
 ```
 
+(Lapilli) A V100 refuses the pack of these five steps at start: it does not read the int8 rows and the FP8 hyper-connections that
+steps 3 and 4 write. Convert without `--dense-i8`, `--head-i8` and `--hc-fp8`, or take a pack of the
+[README](../../README.md#qwen4-35b-a3b-on-one-v100), which also says how to build the GPTQ one.
+
 To omit the checkpoint’s embedded MTP drafter, add `--no-checkpoint-mtp` to the standalone conversion in step 2.
 The pack’s `meta.sources` omits a separate draft-only file such as `draft.safetensors` and keeps any model shard
 that also supplies target weights.
@@ -55,6 +59,8 @@ For a new conversion, `meta.mtp.source_sha256` hashes the source tensor bytes an
 MTP manifest. Older checkpoint builds recorded a digest of the tensor layout.
 
 ## The 8-bit pack
+
+(Lapilli) A V100 refuses this pack too, for its int8 head.
 
 For cards with the VRAM for it (a 96 GB card holds every expert), one command builds the 8-bit pack straight from the BF16
 checkpoint and the DFlash 2 drafter (CPU only; the routed experts take most of the time):

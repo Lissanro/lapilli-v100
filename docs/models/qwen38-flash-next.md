@@ -13,6 +13,10 @@ Packs on [Hugging Face](https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt)
 - Unsloth's `UD-IQ1_S` GGUF converts as shipped (70.4 GB). One of its layers has IQ2_S gate and IQ2_XXS up rows; every layer runs
   the same fast kernels as the other UD packs.
 
+(Lapilli) On a V100, take a pack in GGUF types: `UD-Q4_K_XL` is the one measured on two V100s
+([README](../../README.md#qwen38-flash-next-on-two-v100s)). The NVFP4 packs of this model are made for FP4 tensor cores and have not
+been tested on a V100.
+
 EXL3 packs are converted locally from ExLlamaV3's EXL3 quants and not published: [model file](../model-file/qwen38-flash-next.md#flash-next-exl3-pack), [precision](../precision/exl3.md).
 
 Sizes are on the card. The layout, and how to build a pack: [model file](../model-file.md).
