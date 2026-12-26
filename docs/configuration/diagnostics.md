@@ -238,6 +238,8 @@ key takes the other way (`1` Basalt 0.11.0's, `0` Lapilli 0.17's). The replies d
 - `--exp df2_solo_graph=1`: under Windows, a lone conversation's DFlash 2 draft is launched as one recorded graph.
 - `--exp ple_async=1`: a lone conversation's window whose experts are not all on the main card has its n-gram rows collected by a thread of
   their own, beside the first layer's experts, instead of before them.
+- `--exp ar_drain=1`: with every expert on the main card, a lone conversation's window waits for the end of the previous window's commit instead
+  of taking what is left of it.
 
 On the models of one card (Qwen3.8-27B, DaisyRose-27B, Qwen3.6-35B-A3B), `BASALT_DENSE_DIRECT=0` does the same as
 `--exp prefill_q8_direct=0`: each matrix turned into fp16 first, and short chunks on MMQ.

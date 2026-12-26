@@ -320,7 +320,11 @@ bool Verifier::run_begin(int T, const int32_t* tokens, int64_t pos0, std::string
     // device then knows the epoch); if that does not happen within moments, the window follows the commit on the device
     // A host-planned window has no lazy node. A small graph also cannot claim the remaining
     // work of a wider commit. In either case drain it on the commit stream before this window.
-    if (!tail || last_keep_ > std::max(solo_max_t(), T)) order_after_commit(false);
+    // (Lapilli) The zero-doorbell graph defers no layer and starts with the finisher (record_inputs.cpp), sized for any solo commit: on a
+    // V100 its windows take the rest of a running commit, as in v0.17, instead of waiting for its end. --exp ar_drain=1 or 0 sets it.
+    static const bool ar_drain = basalt::core::exp_flag("ar_drain", basalt::volta::card() ? 0 : 1) != 0;
+    const bool takes_rest = tail || (ar_on() && !ar_drain);
+    if (!takes_rest || last_keep_ > std::max(solo_max_t(), T)) order_after_commit(false);
     else if (!finisher_on() || (commit_pending_ && !commit_begun()))
         order_after_commit(true);
     if (after != nullptr) cudaStreamWaitEvent(cs_, after, 0);   // behind another verifier's work on the same state
