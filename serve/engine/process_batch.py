@@ -42,7 +42,7 @@ class EngineBatch:
         held = {"handle": handle, "gen": self.gen}      # the prompt on this engine process (a restart loses it)
         try:
             if isinstance(ids, PromptText):     # counted: an over-long prompt is refused here, before the stream starts
-                max_new = ids.settle(n, int(max_new), self.max_context)
+                max_new = ids.settle(n, int(max_new), self.max_context or self.known_ctx)   # 0 while it starts again (Lapilli)
                 yield None
             yield from self._generate_batched(ids, held, n, max_new, sampling, cancel, embeddings, session, stop_soon,
                                               pin_session=pin_session, stamps=stamps)

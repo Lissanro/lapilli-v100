@@ -7,6 +7,7 @@ from unittest import mock
 
 from serve.frontend import ChatTemplate
 from serve.engine.mock import MockEngine
+from serve.engine.process import ProcessEngine
 from serve.engine.process_lines import request_err
 from serve.handler import serve
 from serve.prompt import CTX_SLACK, PromptText
@@ -135,6 +136,18 @@ class ContextOverflow(unittest.TestCase):
                     status, _, body = self.post(path, key, CTX - CTX_SLACK, 16, stream, fit=True)
                     self.assertEqual(status, 400, (stream, body))
                     self.assertIn("no room to answer", body["error"]["message"])
+
+class RestartedMeanwhile(unittest.TestCase):
+    def test_a_window_not_known_yet_refuses_nothing(self):
+        """(Lapilli) The engine counts a text and dies; another request starts it again, and its window reads 0 while it loads: this one was
+        refused as too long for a context of 0 tokens, a 400 that a client does not send again."""
+        engine, text = ProcessEngine.__new__(ProcessEngine), PromptText(ByteTokenizer(), "hi")
+        engine.known_ctx, engine.max_context, engine.gen = CTX, 0, 1
+        done = dict.fromkeys(("_reset_read", "_reset_windows", "_send"), lambda *a: None)
+        with mock.patch.multiple(engine, alive=lambda: True, _hold_prompt=lambda ids, images: (7, 12), _generate_batched=lambda *a, **k: iter(()),
+                                 create=True, **done):
+            self.assertEqual((list(engine.generate_batched(text, 16, {}, None)), text.n), ([None], 12))
+
 
 if __name__ == "__main__":
     unittest.main()
