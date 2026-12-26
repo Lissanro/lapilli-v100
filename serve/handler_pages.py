@@ -18,6 +18,13 @@ CONTROL_BODY_MAX = 64 << 10                 # the body limit for control routes 
 CAPABILITIES = ["answer_now", "logprobs", "documents"]
 
 
+def _why(answer: dict) -> dict:
+    """(Lapilli) What keeps the console from a save, as it says it. "remote" promises one to a browser with a key or on this machine:
+    while no page saves (security.CONFIG_SAVES), it is "read-only", the server that does not write the file."""
+    said = {k: "read-only" for k in ("why", "paste") if answer.get(k) == "remote" and not security.CONFIG_SAVES}
+    return {**answer, **said}
+
+
 def page_routes(router, shared):
     """The mixin over make_handler's router and shared."""
     class PageRoutes:
@@ -203,7 +210,7 @@ def page_routes(router, shared):
                 return self._json(403, {"error": {"message": "the config can be changed only from the server's own page"}})
             local = may_save(self.client_address, self.headers, shared.api_key, shared.host_names)
             if not save:
-                return self._json(200, editor.propose(target, changes, local, remove))
+                return self._json(200, _why(editor.propose(target, changes, local, remove)))
             if not local:
                 return self._json(403, {"error": {"message": security.CONFIG_SAVES_OFF if not security.CONFIG_SAVES else  # (Lapilli)
                                                   "without an API key the config can be changed only from a "
@@ -237,7 +244,7 @@ def page_routes(router, shared):
             here = on_this_machine(self.client_address, self.headers)
             local = may_save(self.client_address, self.headers, shared.api_key, shared.host_names)
             if what == "read":
-                return self._json(200, editor.read(req.get("revision"), local))
+                return self._json(200, _why(editor.read(req.get("revision"), local)))
             if what == "check" and "target" in req:
                 return self._json(200, editor.preview(req["target"], req.get("changes"), req.get("remove") is True, local))
             if what == "check":

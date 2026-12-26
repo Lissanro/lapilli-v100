@@ -456,7 +456,7 @@ class Changes(unittest.TestCase):
         with mock.patch.object(security, "CONFIG_SAVES", False):
             self.start()
             code, body = self.refused()
-            self.assertEqual(code, 200)
+            self.assertEqual((code, body["paste"]), (200, "read-only"))          # not "remote": no key and no other browser may save
             got = self.post("/api/salty/save", {**CHANGE, "revision": self.revision()})
             self.assertEqual((got[0], got[1]["error"]["message"]), (403, security.CONFIG_SAVES_OFF))
             from serve.config_text import ConfigText
@@ -464,6 +464,7 @@ class Changes(unittest.TestCase):
             shared.config_text = ConfigText(shared.config_editor)
             got = self.post("/api/config/save", {"text": CONFIG, "revision": "x"})
             self.assertEqual((got[0], got[1]["error"]["message"]), (403, security.CONFIG_SAVES_OFF))
+            self.assertEqual(self.post("/api/config/read", {})[1]["why"], "read-only")
             self.assertEqual(self.path.read_text(), CONFIG)
 
     def test_the_page_on_this_machine(self):
