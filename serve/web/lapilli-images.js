@@ -739,9 +739,9 @@ const Imagier = (() => {
     }
   }
   async function supprimer(id) {
-    if (distant) return supprimerG(id);
     const i = galerie.findIndex((g) => g.id === id);
     if (i < 0) return;
+    if (distant && !galerie[i].seule) return supprimerG(id);   // (v0.18) one the server could not keep is in this page only
     const [f] = galerie.splice(i, 1);
     if (base) { try { await requete("readwrite", (s) => s.delete(id)); } catch (e) { /* stays in the base: it comes back at the next visit */ } }
     const url = vignettes.get(id);

@@ -134,10 +134,10 @@ class PageGallery:
         with self._lock:
             if not self.switch.shared:
                 return 0
+            if items:                                        # first: a full disk may take some of them only, and the pages read the list again
+                self._bump()
             for meta, files in items:
                 self._store({k: v for k, v in meta.items() if v is not None}, files)
-            if items:
-                self._bump()
         return len(items)
 
     # ---- the routes (from the server's own page)

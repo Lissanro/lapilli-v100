@@ -202,6 +202,21 @@ class GalleryTest(unittest.TestCase):
         self.assertEqual(sorted(f.name for f in (self.root / "galerie").glob("img-9-*")), [])
         self.assertEqual(self.g.list()["items"], [])
 
+    def test_a_disk_that_fills_up_in_the_middle_of_a_job(self):
+        """(v0.18) The images that went in are in every page's list: the revision moves for them too."""
+        self.sw.share(True)
+        rev, vrai = self.g.view()["rev"], G._write
+
+        def second_refused(path, body):
+            if path.name.startswith("img-3-1764540000-1"):
+                raise OSError(28, "No space left on device")
+            return vrai(path, body)
+        with mock.patch.object(G, "_write", second_refused):
+            self.assertIn("could not be written", self.refused(500, self.g.add_job, image_job()))
+        self.assertGreater(self.g.view()["rev"], rev)
+        self.assertEqual([i["id"] for i in self.g.list()["items"]], ["img-3-1764540000-0"])
+
+
 class ImagesHookTest(unittest.TestCase):
     """Images._finish: a completed job goes to on_completed before it is seen finished; a failure there never fails it."""
 

@@ -67,19 +67,29 @@ NOT_KEPT = r"""
             created: 1, finished: finished ? 3 : null, now: 4}));
         }
         else if (/jobs\/job1$/.test(d.url)) Object.assign(d, {status: 200, response: body({images: MADE.map(btoa)})}).onload();
+        else if (/galerie\/delete/.test(d.url)) d.ok({ok: false, status: 500, json: async () => ({error: {message: WHY}})});     // its disk is still full
       }
       await wait(5);
     }
     return /\d+ images?/.exec(elements["im-galerie-note"].innerHTML.replace(/<[^>]*>/g, ""))[0];
   };
-  ctx.annonce = (...x) => { said.push(x.slice(0, 3)); return annonce(...x); };
+  let undo = null;
+  ctx.annonce = (...x) => { said.push(x.slice(0, 3)); undo = x[4] || undo; return annonce(...x); };
+  const remove = {dataset: {a: "supprimer"}};                                // the button under the last image
+  elements["im-scene"].querySelectorAll = (what) => (what === "[data-a]" ? [remove] : []);
   document.hidden = false; await wait(60);
   run(`Partage.mesures({shared: true, period: "p1", rev: 1})`);
   const before = await serve(false);
   await wait(600);                                                          // the page asks for its job twice a second
   const made = await serve();
   rev = 2; run(`Imagier.mesures({galerie: {rev: 2}})`);                       // the gallery moved: the page reads its list again
-  return {before, made, later: await serve(), said: said.filter((x) => /ept/.test(x[1]))};
+  const later = await serve(), kept = said.filter((x) => /ept/.test(x[1]));
+  if (!GESTURE) return {before, made, later, said: kept};
+  said.length = 0;
+  remove.onclick();
+  const removed = await serve(), told = said.map((x) => x[1]);
+  if (removed !== later) { undo.faire(); await wait(); rev = 3; run(`Imagier.mesures({galerie: {rev: 3}})`); }
+  return {before, removed, told, back: await serve()};
 """
 
 
@@ -87,8 +97,9 @@ NOT_KEPT = r"""
 class AnImageTheServerCouldNotKeep(unittest.TestCase):
     """The server keeps the gallery, and its disk is full: the image showed as kept by the server, then was gone at the gallery's next change."""
 
-    def go(self, why: str | None, made: int, kept: list) -> dict:
+    def go(self, why: str | None, made: int, kept: list, then_delete=False) -> dict:
         script = NOT_KEPT.replace("WHY", json.dumps(why)).replace("MADE", json.dumps(["a picture"] * made)).replace("KEPT", json.dumps(kept))
+        script = script.replace("GESTURE", json.dumps(then_delete))
         got = play(script, {"partage-actif": True, "partage-periode": "p1", "images.travail": {"id": "job1"}}, ("lapilli-images.js",))
         self.assertEqual((got.pop("broken"), got.pop("before")), ([], "1 image"))
         return got
@@ -100,6 +111,11 @@ class AnImageTheServerCouldNotKeep(unittest.TestCase):
         # two images, and room for the first one only: shown once
         self.assertEqual(self.go(why, 2, ["job1"]),
                          {"made": "3 images", "later": "3 images", "said": [["alerte", "Not kept by the server", said % "them"]]})
+
+    def test_it_is_deleted_without_the_server_and_comes_back_with_undo(self):
+        """The server never had it, and its full disk takes no deletion either."""
+        why = "the gallery's state could not be written: [Errno 28] No space left on device"
+        self.assertEqual(self.go(why, 1, [], then_delete=True), {"removed": "1 image", "told": ["Image deleted"], "back": "2 images"})
 
     def test_one_that_was_kept_then_deleted_elsewhere_goes(self):
         self.assertEqual(self.go(None, 1, []), {"made": "2 images", "later": "1 image", "said": []})
