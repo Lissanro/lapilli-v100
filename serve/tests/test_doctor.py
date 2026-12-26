@@ -100,6 +100,13 @@ class Packages(unittest.TestCase):
         self.assertIn("system's package manager", line)
         self.assertNotIn("uv sync", line)
 
+    def test_a_folder_without_its_lock_sends_to_lapilli(self):
+        # Basalt's own archives hold no kernels for a V100
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(doctor, "ROOT", Path(d)):
+            [line] = doctor.environment_problems()
+        self.assertIn("uv.lock cannot be read", line)
+        self.assertTrue(line.endswith("download Lapilli again"), line)
+
     def test_a_virtual_environment_is_not_externally_managed(self):
         with mock.patch.object(doctor.sys, "prefix", "/somewhere/.venv"), \
              mock.patch.object(doctor.sys, "base_prefix", "/usr"):
