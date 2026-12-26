@@ -41,6 +41,17 @@ class WakeSentinelGuardTest(unittest.TestCase):
         self.assertEqual(got, ["OK 3 640 480 12", "OK 2 320 240 9"])   # line[4:]: the OK prefix stays
         self.assertEqual(eng.sent, ["ENC /img /out"])
 
+    def test_a_lora_command_skips_a_stray_wake(self):
+        """(Lapilli) It died on it with its command sent: the answer stayed in the queue, the next command took it for its
+        own, and from there each request read the lines of the one before it: another conversation's reply."""
+        eng = self._engine([_WAKE, "LORA 1 rank=16 bytes=4096 fingerprint=00ff note=2 tables left out", _WAKE,
+                            "LORA 1 dropped"])
+        self.assertEqual(eng.lora("LORA LOAD 1 0 a.gguf", 5.0),
+                         {"number": 1, "rank": 16, "bytes": 4096, "fingerprint": "00ff", "note": "2 tables left out"})
+        self.assertEqual(eng.lora("LORA DROP 1", 5.0), {"number": 1, "dropped": True})
+        self.assertEqual(eng.sent, ["LORA LOAD 1 0 a.gguf", "LORA DROP 1"])
+        self.assertTrue(eng.lines.empty())
+
     def test_the_detach_race_leaves_the_stray_the_guard_exists_for(self):
         """Reproduces the detach-race interleaving deterministically: set() copies the callback list under the
         lock, the consumer returns and detaches before the copy invokes, and the fire lands post-detach."""

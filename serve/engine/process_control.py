@@ -331,6 +331,8 @@ class EngineControl:
             except queue.Empty:
                 self._retire("the LORA command timed out")
                 raise EngineDied("the engine did not answer the LORA command") from None
+            if line is _WAKE:                           # left by a cancel that raced the end of its request
+                continue
             if line is None:
                 raise EngineDied("the engine ended")
             line = line.strip()
