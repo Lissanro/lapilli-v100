@@ -94,6 +94,8 @@ __device__ int drawn_pick(const int* ids, Prob prob, int n, const SamplerParams&
 // |shifted score| and keeps the smallest set holding typical_p of the original mass (sampler_typical): that set
 // is not a prefix of the list, so its tokens are moved to the front of x / ids, in their list order.
 // xtc is not here: koboldcpp runs it after the temperature step, on that step's probabilities.
+// A row with fewer than k tokens to pick from (a grammar's mask) ends in sentinels, probability 0: here and in the two
+// stages below they add nothing to an entropy, keep their -inf, and are never the token xtc leaves.
 __device__ __forceinline__ int tail_list_filters(float* x, int* ids, int k, int n_keep, const SamplerParams& p,
                                                  double* scr) {
     const int lane = (int) (threadIdx.x & 31);
@@ -140,7 +142,8 @@ __device__ __forceinline__ int tail_list_filters(float* x, int* ids, int k, int 
         softmax_into(n_keep);
         if (lane == 0) {
             double entropy = 0.0;
-            for (int i = 0; i < n_keep; ++i) entropy += -(double) scr[i] * ::log((double) scr[i]);
+            for (int i = 0; i < n_keep; ++i)
+                if (scr[i] > 0.0) entropy += -(double) scr[i] * ::log((double) scr[i]);
             float score[64];
             int idx[64];
             for (int i = 0; i < n_keep; ++i) {
@@ -196,7 +199,7 @@ __device__ __forceinline__ int tail_xtc(float* x, int* ids, int n_keep, const Sa
     if (lane == 0) {
         int pos_last = 0;
         for (int i = 0; i < n_keep; ++i)
-            if ((float) scr[i] >= p.xtc_thresh) pos_last = i; else break;
+            if (scr[i] > 0.0 && (float) scr[i] >= p.xtc_thresh) pos_last = i; else break;
         if (n_keep - pos_last >= p.min_keep && pos_last > 0) {
             for (int i = 0; i < n_keep - pos_last; ++i) { x[i] = x[i + pos_last]; ids[i] = ids[i + pos_last]; }
             n_keep -= pos_last;
@@ -230,7 +233,7 @@ __device__ __forceinline__ void tail_temp_stage(float* x, int n_keep, const Samp
         if (lane == 0)
             for (int i = 0; i < n_keep; ++i) {
                 const double q = scr[i] / sum;
-                entropy -= q * ::log(q);
+                if (q > 0.0) entropy -= q * ::log(q);
             }
         entropy = __shfl_sync(kFullMask, entropy, 0);
         __syncwarp();
@@ -249,7 +252,7 @@ __device__ __forceinline__ void tail_temp_stage(float* x, int n_keep, const Samp
         __syncwarp();
         for (int i = lane; i < n_keep; i += 32) {
             const float d = x[i] - h;
-            x[i] = -(kq * p.smooth_factor * d * d) + (sq * p.smooth_factor * d * d * d) + h;
+            if (d > __int_as_float(0xff800000)) x[i] = -(kq * p.smooth_factor * d * d) + (sq * p.smooth_factor * d * d * d) + h;
         }
         __syncwarp();
     }

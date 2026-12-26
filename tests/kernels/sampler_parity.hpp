@@ -126,5 +126,6 @@ int dist_loop();
 int drawn_parity();
 void selftest_a(int& bad);
 void selftest_b(int& bad);
+int masked_list_parity();
 
 }  // namespace sampler_parity_test

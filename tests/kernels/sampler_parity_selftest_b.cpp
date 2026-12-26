@@ -644,6 +644,56 @@ void selftest_b(int& bad) {
                     wrong ? "*** WRONG ***" : "matches", wrong, draws);
         bad += wrong;
     }
+    bad += masked_list_parity();
+}
+
+// 20. A grammar's mask that leaves fewer tokens than top_k: the list ends in empty entries (-inf, id 0), which no filter or
+//     temperature stage may weigh or pick.  Each draw is then the one of top_k = the tokens left, a list with no empty entry.
+//     The dynamic temperature divides by the log of the list's length: its range is put to the same scale.
+int masked_list_parity() {
+    using Params = basalt::kernels::SamplerParams;
+    struct Case { const char* name; void (*set)(Params&); };
+    const Case cases[] = {
+        {"no filter", [](Params&) {}},
+        {"smoothing", [](Params& p) { p.smooth_factor = 0.3f; }},
+        {"smoothing, curve 4", [](Params& p) { p.smooth_factor = 0.3f; p.smooth_curve = 4.0f; }},
+        {"dynatemp", [](Params& p) { p.dyna_low = 0.5f; p.dyna_high = 1.5f; }},
+        {"typical", [](Params& p) { p.typical_p = 0.3f; }},
+        {"xtc, threshold 0", [](Params& p) { p.xtc_prob = 1.0f; p.xtc_thresh = 0.0f; }},
+    };
+    const int nv = 4099, T = 32, left = 6;
+    std::mt19937 rng(2020);
+    std::normal_distribution<float> g(0.0f, 1.0f);
+    std::vector<float> l((size_t) nv * T);
+    for (float& v : l) v = g(rng);
+    std::vector<uint32_t> mask(((size_t) nv + 31u) / 32u, 0u);
+    for (int i = 0; i < left; ++i) mask[(size_t) (7 + 811 * i) >> 5] |= 1u << ((7 + 811 * i) & 31);   // 7 .. 4062, not id 0
+    uint32_t* d_mask = nullptr;
+    check(cudaMalloc(&d_mask, mask.size() * sizeof(uint32_t)), "fixture 20 mask");
+    check(cudaMemcpy(d_mask, mask.data(), mask.size() * sizeof(uint32_t), cudaMemcpyHostToDevice), "fixture 20 mask h2d");
+    int bad = 0;
+    {
+        DeviceRows rows(l, T, {}, 0);
+        for (const Case& c : cases) {
+            int wrong = 0, draws = 0;
+            for (int k : {20, 40}) {   // the sorted split, the fused one
+                Params p;
+                p.top_p = 1.0f; p.seed = 20; p.counter = (uint64_t) k; p.allow_mask = d_mask;
+                c.set(p);
+                Params full = p;
+                p.top_k = k;
+                full.top_k = left;
+                full.dyna_high = p.dyna_low + (p.dyna_high - p.dyna_low) * (std::log((float) left) / std::log((float) k));
+                const std::vector<int> got = rows.sample(p, nullptr), want = rows.sample(full, nullptr);
+                for (int t = 0; t < T; ++t, ++draws) wrong += got[(size_t) t] != want[(size_t) t];
+            }
+            const std::string name = std::string("masked list: ") + c.name;
+            std::printf("  %-34s %s (%d of %d draws differ)\n", name.c_str(), wrong ? "*** WRONG ***" : "matches", wrong, draws);
+            bad += wrong;
+        }
+    }
+    cudaFree(d_mask);
+    return bad;
 }
 
 }  // namespace sampler_parity_test
