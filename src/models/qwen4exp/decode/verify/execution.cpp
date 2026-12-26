@@ -11,6 +11,7 @@
 #include "basalt/kernels/cpu/pool.hpp"
 #include "basalt/models/qwen4exp/geometry.hpp"
 #include "basalt/kernels/pdl.hpp"
+#include "basalt/kernels/volta_card.hpp"   // (Lapilli) basalt::volta::card
 #include "basalt/models/qwen4exp/kernels/kv_disk.hpp"
 #include "basalt/models/qwen4exp/kernels/ngram.hpp"
 #include "basalt/models/qwen4exp/kernels/qsa.hpp"
@@ -427,8 +428,22 @@ bool Verifier::run_begin(int T, const int32_t* tokens, int64_t pos0, std::string
     } else {
     // the side branch of layer 1's PLE projections (and a stage starting at layer 1) waits for the rows alone
     const bool ple_early = (ple_side_[ar_off_ ? 1 : 0][T] || lb_ == 1) && do_ple;
-    if (ple_early) {
+    // (Lapilli) On a V100 this thread collects the rows before it serves the first ring, as in v0.17. Basalt 0.11.0's thread for them
+    // sleeps until the reads end instead of spinning, and Windows wakes it late beside the expert pool. --exp ple_async=1 or 0 sets it.
+    static const bool threaded = basalt::core::exp_flag("ple_async", basalt::volta::card() ? 0 : 1) != 0;
+    if (ple_early && threaded) {
         ple_async_start(ss.ple.table, ple_rows, (size_t) T);
+    } else if (ple_early) {
+        const Clock::time_point tp = Clock::now();
+        if (!ss.ple.table->gather_batch(ple_rows, (size_t) T, h_ple_, err)) {
+            release_gpu_waits(5000);
+            (void) peer_released();
+            return false;
+        }
+        std::atomic_thread_fence(std::memory_order_seq_cst);
+        basalt::platform::store_fence();
+        *(volatile uint32_t*) (h_flag_ + 8) = 1;
+        ms_host += ms_since(tp);
     }
     fl_.ple_early = ple_early;
     }
