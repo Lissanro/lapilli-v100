@@ -49,12 +49,26 @@ BUTTON = r"""
   return {made, words_changed: changes.length > 4, while_it_thinks: seen.slice(1, 7), at_the_answer: seen[7]};
 """
 
+PRESS = r"""
+  const pressed = (name) => {                                               // the pointers a press on this button of the conversation holds
+    const held = [], button = {setPointerCapture(id) { held.push(id); }};
+    ctx.heard.pointerdown({pointerId: 7, target: {closest: (what) => (what.includes(`[${name}]`) ? button : null)}});
+    return held;
+  };
+  return {answer_now: pressed("data-repondre-maintenant"), copy_the_code: pressed("data-copier-code"), regenerate: pressed("data-regenerer")};
+"""
+
 
 @unittest.skipUnless(NODE, "node runs the page")
 class TheThinking(unittest.TestCase):
     def test_the_button_that_ends_it_stays_while_its_count_grows(self):
         """Drawn again with every token, it was another button at the release of a click than at its press: the click went nowhere."""
         self.assertEqual(play(BUTTON), {"made": 1, "words_changed": True, "while_it_thinks": [True] * 6, "at_the_answer": False, "broken": []})
+
+    def test_a_click_on_that_button_counts_wherever_it_has_gone(self):
+        """A line more of thinking takes it 23 px down between the press and the release: the mouse let go beside it, and nothing happened."""
+        got = play(PRESS, before="c.heard = {}; document.getElementById('fil').addEventListener = (k, f) => { c.heard[k] = f; };")
+        self.assertEqual(got, {"answer_now": [7], "copy_the_code": [7], "regenerate": [], "broken": []})      # a press on the others can still be let go
 
     def test_it_closes_when_the_answer_starts(self):
         """An answer that came and ended between two paintings of the page (one word: 40 ms) left it open."""

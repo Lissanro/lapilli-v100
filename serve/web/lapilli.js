@@ -3028,14 +3028,17 @@ filDefile.addEventListener("scroll", () => {     // back near the end, it follow
 }, {passive: true});
 $("vers-bas").onclick = () => { suivre = true; filDefile.scrollTo({top: filDefile.scrollHeight, behavior: "smooth"}); };
 
+// what is written above them moves them while they are pressed: the click goes to the button pressed, wherever it is by the release
+$("fil").addEventListener("pointerdown", (e) => {
+  const b = e.target.closest("[data-repondre-maintenant], [data-copier-code]"); if (b) b.setPointerCapture(e.pointerId);
+});
 $("fil").addEventListener("click", (e) => {
   const cc = e.target.closest("[data-copier-code]");
   if (cc) { copier(cc.closest(".code-bloc").querySelector("pre").textContent, cc); return; }
   const cm = e.target.closest("[data-copier-msg]");
   if (cm) {
     const c = convCourante(), m = c && c.messages[+cm.closest(".msg").dataset.i];
-    if (m) copier(m.texte || "", cm);
-    return;
+    if (m) copier(m.texte || "", cm); return;
   }
   if (e.target.closest("[data-regenerer]")) { regenerer(); return; }
   const rc = e.target.closest("[data-retirer-compaction]");
@@ -3043,8 +3046,7 @@ $("fil").addEventListener("click", (e) => {
   if (e.target.closest("[data-compacter-reessayer]")) { compacterEtReessayer(); return; }
   if (e.target.closest("[data-compacter-poursuivre]")) {   // compact, then the response goes on
     const c = convCourante(), m = c && c.messages[dernierVrai(c)];
-    if (m) compacterEtPoursuivre(c, m);
-    return;
+    if (m) compacterEtPoursuivre(c, m); return;
   }
   if (e.target.closest("[data-poursuivre]")) {             // llama.cpp's Continue: the response goes on
     const c = convCourante(), m = c && c.messages[dernierVrai(c)];
@@ -3052,9 +3054,7 @@ $("fil").addEventListener("click", (e) => {
     return;
   }
   if (e.target.closest("[data-vers-moteur]")) {    // About, Engine settings: the context's length glows
-    e.preventDefault();
-    Apropos.ouvrir("reglages", {cible: "m-contexte"});
-    return;
+    e.preventDefault(); Apropos.ouvrir("reglages", {cible: "m-contexte"}); return;
   }
   if (e.target.closest("[data-repondre-maintenant]")) { repondreMaintenant(); return; }
   if (e.target.closest("[data-ouvrir-reglages]")) { ouvrirTiroir(true); return; }
