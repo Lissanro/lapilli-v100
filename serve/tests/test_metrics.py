@@ -3,6 +3,7 @@ import collections
 import ctypes
 import json
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -10,6 +11,7 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -236,6 +238,16 @@ class Http(unittest.TestCase):
         body = pages["/dashboard"]
         for part in (b"web/app.js", b"web/monitor.js", b"web/shell.js", b'id="view-console"', b'id="view-requests"'):
             self.assertIn(part, body)
+
+    def test_the_consoles_own_links_open_the_console(self):
+        # (Lapilli) "/" is the Lapilli page: a link there leaves the console on a reload and in a new tab
+        with urllib.request.urlopen(self.base + "/web/topbar.js", timeout=10) as r:
+            links = re.findall(r'<a [^>]*href="([^"]*)" data-view="console"', r.read().decode("utf-8"))
+        self.assertGreaterEqual(len(links), 2)
+        for page in ("/dashboard", "/api-monitor"):
+            for href in links:
+                with urllib.request.urlopen(urllib.parse.urljoin(self.base + page, href), timeout=10) as r:
+                    self.assertIn(b'id="view-console"', r.read(), f"{page}: {href}")
 
     def test_api_monitor_shell_and_empty_trace(self):
         with urllib.request.urlopen(self.base + "/api-monitor", timeout=10) as r:
