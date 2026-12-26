@@ -415,9 +415,12 @@ struct Format<GGML_TYPE_MXFP4> {   // {E8M0 scale; 32 E2M1 codes, the low nibble
     static constexpr int BLOCK = 17, VALUES = 32, WORDS = 5;
     static constexpr float SCALE = 64.0f;
     static V70_FN void load(const uint8_t* p, unsigned (&r)[WORDS], int i) { words<5>(p + i * BLOCK - (i & 3), r, 0); }
+    // NORMAL: a block whose scale is under 2^-19 reads as zeros. Some of its values would be subnormal in fp16, and what the tensor cores do
+    // with those is not specified (PTX ISA, mma).
+    template <bool NORMAL = false>
     static V70_FN void emit(const unsigned (&r)[WORDS], int i, uint4 (&o)[4]) {
         const int n = 8 * (i & 3), e = (int) ((r[0] >> n) & 0xFFu) - 107;   // 64 2^(scale - 128): the fp16 of exponent e
-        const unsigned s = (e >= 31 ? 0x7BFFu : e > 0 ? (unsigned) e << 10 : e > -10 ? 0x400u >> (1 - e) : 0u) * 0x00010001u;
+        const unsigned s = (e >= 31 ? 0x7BFFu : e > 0 ? (unsigned) e << 10 : !NORMAL && e > -10 ? 0x400u >> (1 - e) : 0u) * 0x00010001u;
         V70_UNROLL
         for (int h = 0; h < 2; ++h) {
             const uint2 a = fp4_codes(shift(r[2 * h], r[2 * h + 1], n + 8)), b = fp4_codes(shift(r[2 * h + 1], r[2 * h + 2], n + 8));
@@ -631,15 +634,18 @@ struct Format<GGML_TYPE_IQ1_M> {   // 4 bytes of entries a step, 2 of {3 high bi
     X(GGML_TYPE_IQ2_XXS) X(GGML_TYPE_IQ2_XS) X(GGML_TYPE_IQ2_S) X(GGML_TYPE_IQ3_XXS) X(GGML_TYPE_IQ3_S) X(GGML_TYPE_IQ1_S)        \
     X(GGML_TYPE_IQ1_M)
 
-/// A lane's weight row: 32 values of K a step. `give` hands `put` the four chunks of step i.
-template <int TY>
+/// A lane's weight row: 32 values of K a step. `give` hands `put` the four chunks of step i. NORMAL: MXFP4 without subnormal values.
+template <int TY, bool NORMAL = false>
 struct Row {
     using F = rows::Format<TY>;
     static constexpr int BLOCK = F::BLOCK;
     const uint8_t* p;
     unsigned r[F::WORDS];
     V70_FN void load(int i) { F::load(p, r, i); }
-    V70_FN void emit(int i, uint4 (&o)[4]) const { F::emit(r, i, o); }
+    V70_FN void emit(int i, uint4 (&o)[4]) const {
+        if constexpr (NORMAL) F::template emit<true>(r, i, o);
+        else F::emit(r, i, o);
+    }
     template <class Put>
     V70_FN void give(int i, Put&& put) const {
         uint4 o[4];

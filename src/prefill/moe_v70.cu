@@ -32,6 +32,8 @@ constexpr float HIDDEN = 0.015625f;
 // Those of experts without a gate are squares, cap^2 = 256 at most for the one model that has them: carried 128 times larger, to
 // keep the small ones.
 constexpr float HIDDEN_ALONE = 128.0f;
+// The up matrices of that model hold whole rows of next to nothing: 1.5 % of their blocks have a scale under 2^-19 (down to 2^-66), where
+// the others' are 2^-8 to 2^-5. They read as zeros (Row's NORMAL): what they would give is squared, 2^-24 of another row's at most.
 
 void ck(const char* what) {
     if (const cudaError_t e = cudaGetLastError(); e != cudaSuccess) {
@@ -95,7 +97,7 @@ __global__ void __launch_bounds__(TILE, 2) moe_v70_kernel(Args a) {
     const int r0 = a.row[q] + in, h0 = a.hrow[q] + in;
     const int nc = min(4, max(0, ((n + 7) / 8 - w + 3) / 4));   // the warp's column blocks w, w + 4, w + 8, w + 12 that hold rows
 
-    Row<TY> wr;   // the tile's rows: 128 of down, or of up alone; 64 of gate, then 64 of up
+    Row<TY, ALONE> wr;   // the tile's rows: 128 of down, or of up alone; 64 of gate, then 64 of up
     const int wl = row_of(lane);
     if constexpr (DOWN || ALONE) wr.p = a.blob[q] + a.at[0] + (size_t) (TILE * wt + 32 * w + wl) * a.stride[0];
     else wr.p = a.blob[q] + a.at[w >> 1] + (size_t) (TILE / 2 * wt + 32 * (w & 1) + wl) * a.stride[w >> 1];

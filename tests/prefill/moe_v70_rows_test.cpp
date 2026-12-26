@@ -138,6 +138,21 @@ void check_format(std::mt19937& rng) {
         for (int b = 0; b < 36 * 4; ++b)
             for (int j = 0; j < 17; ++j) m.data()[b * 17 + j] = (uint8_t) (j == 0 ? 98 + b / 4 : 0x10 * ((j + b) & 15) + ((3 * j + b) & 15));
         check_matrix<TY>(36, 128, m, worst);
+        // an expert without a gate: the same values down to 2^-19, zeros under it, and no subnormal one whatever the scale
+        for (int s = 0; s < 255; ++s) {
+            Matrix one(4 * 17);
+            for (int b = 0; b < 4; ++b)
+                for (int j = 0; j < 17; ++j) one.data()[b * 17 + j] = (uint8_t) (j == 0 ? s : 0x10 * ((j + b) & 15) + ((3 * j + b) & 15));
+            Row<TY> all;
+            Row<TY, true> normal;
+            all.p = normal.p = one.data();
+            const std::vector<unsigned> a = decode(all, 128), n = decode(normal, 128);
+            for (int k = 0; k < 128; ++k) {
+                const double v = rows::value_of(n[(size_t) k]);
+                CHECK(s >= 108 ? n[(size_t) k] == a[(size_t) k] : v == 0.0, "MXFP4 scale %d value %d without subnormal ones: %g\n", s, k, v);
+                CHECK(v == 0.0 || std::fabs(v) >= std::ldexp(1.0, -14), "MXFP4 scale %d value %d is subnormal: %g\n", s, k, v);
+            }
+        }
     }
     CHECK(sizes >= 3, "%s: %d row sizes\n", mmq_test::name_of(t), sizes);
     if (worst.share > 0) std::printf("%-7s %8lld values, the worst at %.2f of its bound\n", mmq_test::name_of(t), worst.n, worst.share);
