@@ -250,6 +250,11 @@ int main() {
     // a conversation parked with one --kv is read again, not mounted, under the other: the cells have the same size, not the same number
     same("a cell's row in FP8 and INT8", kv_row_bytes(KvFmt::Fp8), kv_row_bytes(KvFmt::Int8));
     count("parked cells name their format", cell_format(KvFmt::Fp8) != cell_format(KvFmt::Int8), 1);
+    // the refusal of a context that does not fit counts the reserve in what is missing and sends nobody to a --kv that frees nothing
+    count("the refusal of one slot", context_refusal(262144, 27000 * kMiB, 2560 * kMiB, 28000 * kMiB, 1) ==
+          "--max-context 262144 needs 29560 MiB (2560 MiB of it VRAM reserve), 28000 MiB available; lower --max-context", 1);
+    count("the refusal of four slots", context_refusal(262144, 27000 * kMiB, 2560 * kMiB, 28000 * kMiB, 4) ==
+          "--max-context 262144 needs 29560 MiB (2560 MiB of it VRAM reserve), 28000 MiB available; lower --max-context or --max-running", 1);
     std::printf("%s (%d checks, %d failed)\n", g_fail ? "FAILURES" : "ok", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

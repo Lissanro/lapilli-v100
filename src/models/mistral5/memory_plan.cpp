@@ -423,8 +423,7 @@ void plan_memory(const model::MemoryAsk& ask, model::MemoryPlan& p) {
         p.why = "mistral5: out of device memory for " + std::to_string(c.weights >> 20) + " MiB of weights, " +
                 std::to_string(c.free >> 20) + " MiB are free";
     } else if (sz.need + c.reserve > free_b) {
-        p.why = "--max-context " + std::to_string(want) + " needs " + std::to_string(sz.need >> 20) + " MiB, " + std::to_string(free_b >> 20) +
-                " MiB available; lower --max-context or use --kv int8";
+        p.why = context_refusal(want, sz.need, c.reserve, free_b, sz.slots);
     }
     // what the start backs on the card beside the tier: the shared scratch and the slots' state, which come out of `need`
     // (the tier keeps it free), and the pool's first pages

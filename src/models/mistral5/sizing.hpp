@@ -1,10 +1,13 @@
 // src/models/mistral5/sizing.hpp - (Lapilli, V100) size_start (model.hpp) told whether the main card has the driver's virtual memory
 // management, so that a CPU test reads both answers on any machine. The start and its dry run ask the card (core::vmm::supported).
 // tier_reserve and share_prompt likewise: told whether the cards are V100s, or asking them. chunk_idle: what the start and its dry run keep there
-// for a picture.
+// for a picture. context_refusal: their words when the context does not fit.
 #pragma once
 
 #include "models/mistral5/model.hpp"
+
+#include <cstdint>
+#include <string>
 
 namespace basalt::models::mistral5 {
 
@@ -31,6 +34,15 @@ uint64_t chunk_idle(const Geometry& g, int64_t context, bool images);
 /// The device bytes an encode of the largest picture takes: ImageEncoder::region_bytes for the dry run, which stages no encoder. The start
 /// checks that they agree.
 uint64_t encoder_bytes(const Geometry& g);
+
+/// The refusal of a context the main card cannot hold, the same words for the start and its dry run: `need` bytes and the VRAM `reserve` to
+/// keep free, against the `free` ones the weights leave. Its way out names no other --kv: a position takes as many bytes in int8 as in fp8
+/// (kv_row_bytes).
+inline std::string context_refusal(int64_t context, uint64_t need, uint64_t reserve, uint64_t free, int slots) {
+    return "--max-context " + std::to_string(context) + " needs " + std::to_string((need + reserve) >> 20) + " MiB (" +
+           std::to_string(reserve >> 20) + " MiB of it VRAM reserve), " + std::to_string(free >> 20) + " MiB available; lower --max-context" +
+           (slots > 1 ? " or --max-running" : "");
+}
 
 /// On two V100s in gpu-mode peer, each card computes the rows of a prompt chunk that choose its own experts: fills `s` with what the
 /// tier opens the second card's share by (its `share_` fields, and the experts' shape: core::ExpertTier::share_dims). On any other
