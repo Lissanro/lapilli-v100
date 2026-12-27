@@ -1010,11 +1010,10 @@ async function verifierPage() {
   verifEnVol = false; if (premiere && empreintePage !== null) verifierPage();
 }
 function montrerAvisPage() {                       // (not while a response is written: at its end)
-  if (!empreinteNeuve || empreinteNeuve === empreinteFermee || (avisPage && avisPage.isConnected) || enCours || compactage) return;
-  const vue = empreinteNeuve, gardees = Partage.actif() || Partage.attente()
-    ? tr("Your conversations are kept by the server.", "Tes conversations sont gardées par le serveur.")
-    : memoire.rechargee();
-  avisPage = annonce("info", tr("This page was updated", "Cette page a été mise à jour"), `${tr("Reload to use the new version.", "Recharge la page pour avoir la nouvelle version.")} ${gardees}`, 0,
+  if (!empreinteNeuve || empreinteNeuve === empreinteFermee || enCours || compactage) return;
+  const vue = empreinteNeuve, t = `${tr("Reload to use the new version.", "Recharge la page pour avoir la nouvelle version.")} ${memoire.rechargee(Partage)}`;
+  if (avisPage && avisPage.isConnected) { dire(avisPage.querySelector(".annonce__texte"), t); return; }   // as things are now
+  avisPage = annonce("info", tr("This page was updated", "Cette page a été mise à jour"), t, 0,
                      {libelle: tr("Reload", "Recharger"), dessous: true, faire: () => location.reload()});
   avisPage.querySelector(".annonce__actions .btn--icone").addEventListener("click", () => { empreinteFermee = vue; });   // its cross: until yet another version
 }
@@ -2042,8 +2041,9 @@ const Partage = (() => {
     } finally { occupe = false; }
   }
   return {
-    actif: () => actif,
-    attente: () => attente,
+    actif: () => actif, attente: () => attente,
+    // changed here since the server's copy, and no send on its way that could still succeed
+    manque: () => actif && convs.some((c) => !c.partielle && (echec || !envois.has(c.id)) && c.modifie > ((tenus.get(c.id) || {}).modifie || 0)),
     // each reading of /metrics: the mode follows the server's switch; a revision that moved reads the list again
     mesures(e) {
       // a reading older than what this page knows is dropped: a view drawn again from its last reading (montrerVue), or a

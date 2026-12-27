@@ -41,8 +41,11 @@ const memoire = {
     return this.bloquee ? tr("Only until this page closes: this browser blocks storage.",
       "Jusqu'à la fermeture de la page seulement\u00a0: ce navigateur bloque le stockage.") : phrase;
   },
-  /** What a reload does to the conversations. */
-  rechargee() {
+  /** What a reload does to the conversations. `serveur`: what the server keeps of them (lapilli.js's Partage). */
+  rechargee(serveur) {
+    if (serveur.manque()) return tr("Your last changes are not on the server: reloading loses them.",
+      "Tes derniers changements ne sont pas sur le serveur\u00a0: en rechargeant, tu les perds.");
+    if (serveur.actif() || serveur.attente()) return tr("Your conversations are kept by the server.", "Tes conversations sont gardées par le serveur.");
     return this.pleine ? tr("Browser storage is full: reloading loses what it could not keep.",
       "Stockage du navigateur plein\u00a0: en rechargeant, tu perds ce qu'il n'a pas pu garder.")
       : this.bloquee ? tr("This browser blocks storage: reloading loses the conversations of this page.",

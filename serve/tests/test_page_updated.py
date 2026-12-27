@@ -38,6 +38,40 @@ KEPT_WHERE = [({}, "", "Your conversations stay in this browser."),
               ({}, "c.localStorage.setItem = () => { throw new Error('full'); };",
                "Browser storage is full: reloading loses what it could not keep.")]
 
+# the server keeps them, and is away while a message goes: what the notice says when it is back with a newer page, then once that
+# conversation has gone on
+AWAY = r"""
+  const texts = [], files = {"./": "page", "web/lapilli.js": "script", "web/lapilli-refus.js": "refusals"}, words = {textContent: ""};
+  const notice = {isConnected: true, querySelector: () => words}, held = new Map();
+  let there = true, rev = 11;
+  Object.assign(words, {addEventListener() {}});
+  ctx.show = (text) => { words.textContent = text; return notice; };
+  run("{ const other = annonce; annonce = (...x) => (x[1] === 'This page was updated' ? show(x[2]) : other(...x)); }");
+  const serve = async () => {
+    for (let k = 0; k < 6; k++) {
+      await wait(10);
+      for (const d of asked.splice(0)) {
+        if (!there) d.ok({ok: false, status: 502, text: async () => "", json: async () => ({})});
+        else if (d.url in files) d.ok({ok: true, status: 200, text: async () => files[d.url]});
+        else if (/conversations\/list/.test(d.url)) d.ok(json({shared: true, period: "p1", rev, deleted: [], conversations: [...held.values()]}));
+        else if (/conversations\/put/.test(d.url)) {
+          const {id, titre, modifie} = d.body.conversation, empreinte = String(++rev);
+          held.set(id, {id, titre, modifie, empreinte}); d.ok(json({kept: "page", rev, empreinte}));
+        }
+        else if (/chat\/completions/.test(d.url)) d.ok(answer("Yes."));
+      }
+    }
+  };
+  const reading = async () => { run(`Partage.mesures({shared: true, period: "p1", rev: ${rev}})`); await serve(); };
+  run(`sante = {model: "m", max_context: 8192}; santeLue = true;`);
+  await serve(); await reading();
+  there = !AWAY; await send("hello"); await serve();
+  there = true; files["web/lapilli.js"] = "newer"; rev += 100;
+  run("verifierPage()"); await reading(); texts.push(words.textContent);
+  await send("and now?"); await serve(); texts.push(words.textContent);
+  return {texts};
+"""
+
 
 @unittest.skipUnless(NODE, "node is not installed")
 class ThePageWasUpdated(unittest.TestCase):
@@ -63,6 +97,12 @@ class ThePageWasUpdated(unittest.TestCase):
         for stock, browser, where in KEPT_WHERE:
             r = play(READ.replace("NOW", '{"web/lapilli.js": "newer"}').replace("KEPT", "{}"), stock, before=FILES + browser)
             self.assertEqual((r["text"], r["broken"]), (f"Reload to use the new version. {where}", []))
+
+    def test_it_says_when_the_server_does_not_have_the_last_message(self):
+        kept, lost = KEPT_WHERE[1][2], "Your last changes are not on the server: reloading loses them."
+        for away, first in (("false", kept), ("true", lost)):
+            r = play(AWAY.replace("AWAY", away), {"partage-actif": True, "partage-periode": "p1"}, before=FILES)
+            self.assertEqual(r, {"texts": [f"Reload to use the new version. {t}" for t in (first, kept)], "broken": []})
 
 
 if __name__ == "__main__":
