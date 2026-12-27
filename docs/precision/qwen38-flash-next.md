@@ -268,8 +268,9 @@ The wide cases in `dec_gdn_parity` check bitwise agreement across window widths 
 
 ## Request grammar
 
-- **Grammar** is checked after each window. The first refused token is redrawn under the grammar mask, and the window ends there. The
-  prompt is not constrained. Tool-call grammars start at the call opener. Relaxed drafting is off for a request with a grammar.
+- **Grammar** is checked after each window. The first refused token is redrawn under the grammar mask, and the window ends there, unless
+  its next draft is that very token (greedy requests and lookup drafts). The prompt is not constrained. Tool-call grammars start at the
+  call opener.
 
 ## Relaxed drafting
 
