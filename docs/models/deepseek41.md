@@ -117,8 +117,8 @@ has been tested on V100s.
   a few MiB, a 1M context about 0.97 GiB) into the memory the tier leaves free ((Lapilli) not on a V100 under Windows, where
   each slot holds its whole context from the start: [platforms](../platforms.md#windows-limitations)). A value past the maximum, or whose caches need more
   than half the free memory, is refused; a quarter or more gives a warning.
-- **VRAM:** the tier is sized once, at the start, and its size does not change while serving: a prompt borrows slots inside that
-  total and gives the same number back. `--expert-cache` is a count per all layers (divided by the layer count): honoured exactly,
+- **VRAM:** the tier is sized once, at the start, and does not grow while serving: a prompt borrows slots inside that total and
+  gives them back ([long prompts](#long-prompts)). `--expert-cache` is a count per all layers (divided by the layer count): honoured exactly,
   or the start is refused with one line (what fits, the free VRAM, the reserve); `auto` takes what fits. `--vram-reserve-mib` or
   `POST /v1/vram` sets what stays free and plans the size again once, from the free memory then. The caches, prompts and images
   take the tier's copies first (homes stay) and halve their chunks to fit above the reserve.
@@ -156,7 +156,8 @@ modes it runs. (Lapilli) Every card must be a V100, and several cards named with
 - Chunks are 16,384 tokens, halved down to 256 to fit memory.
 - A read of more than 2,048 tokens gives back the copies the main card holds beside the short-prompt workspaces; from 4,096 tokens,
   a main card without homes gives back all its slots. Afterwards the same number of slots reopens, empty, and refills from routing
-  order; if the card can no longer hold them, that is an error, not a smaller tier.
+  order. If the card can no longer hold them all, the number that fits reopens, with the warning
+  `VRAM expert tier takes back N of its M slots per layer`, until a later read leaves room for the rest.
 - (Lapilli) On a V100 under Windows, where that arena is one allocation, a prompt borrows its end and the copies used last stay in front: of the
   Coder's 2,680 on the main card, 2,489 for a prompt of 300 tokens, 2,465 for 1,000, 2,293 for 4,000, 2,105 for 8,000 and 1,501 for 16,000.
   The slots at the end then refill from routing order. It takes 1 GiB free beside the arena; with less, the whole arena goes as above, and the
