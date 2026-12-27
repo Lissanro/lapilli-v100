@@ -5,7 +5,9 @@ What the `qwen4exp` pack of Qwen4-35B-A3B costs against the BF16 model. Where ea
 [quality suite](quality-suite.md).
 
 (Lapilli) The scores and speeds of this page are Basalt's, measured on Blackwell cards. A V100 runs these steps on its own kernels
-([V100](../v100.md)); its scores are in the [README](../../README.md#the-models). It does not take `--kv nvfp4` or `k8v5`.
+([V100](../v100.md)); its scores are in the [README](../../README.md#the-models). It refuses at start the published pack that this page describes,
+for its int8 dense rows, int8 head and FP8 hyper-connections: [the revision it reads](../models/qwen4-35b-a3b.md#pack) has none of them. It does
+not take `--kv nvfp4` or `k8v5`.
 
 - **Drafting:** greedy output with either drafter on is bitwise identical to plain decoding. The DFlash 2 drafter with
   the pack's draft vocabulary proposes only the listed and context-row tokens: their scores are the whole head's, so only
