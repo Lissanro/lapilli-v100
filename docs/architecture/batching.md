@@ -205,8 +205,8 @@ Every model batches through the shared driver and the shared rounds: no separate
 - **Gemma 4** (`src/models/gemma4`) is on the driver. A window holds 16 rows a slot (`kRows`) up to 64 (`kBatchRows`); a pack with
   experts keeps 16 without the KV pool or with experts off the card; the attention runs a window's rows in groups of 16 (its split scratch), each group with its rows'
   segments (`KvSegs`).
-- **Qwen3.8-Flash-Next** (`src/models/qwen4exp`) keeps its own serving runtime (prompt split, elastic KV arena, peer
-  expert tier, conversation cache); its slots batch through the shared rounds and driver (see Retrofits).
+- **Qwen3.8-Flash-Next** (`src/models/qwen4exp`) keeps its own engine behind its sessions (prompt split, elastic KV arena, peer
+  expert tier); its slots batch through the shared rounds and driver (see Retrofits).
 
 ## Retrofits
 
