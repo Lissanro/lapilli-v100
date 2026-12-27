@@ -1058,7 +1058,7 @@ suivants (la v0.14 tournait sur Basalt 0.6.2 et son `main` du 5 décembre). Chaq
   avec une réponse à la fois (le réglage par défaut), les experts que la lecture avait écartés reviennent
   à côté des premiers mots, là où la v0.14 les rendait pendant la lecture. La qualité est la même : KLD 0,0495 contre 0,0496 pour le Flash-Next ; 0,0892 contre 0,0894 sur les 417
   conversations de la suite du Qwen4. Ce qui a changé, pas à pas : [How Lapilli runs on a V100](docs/v100.md#what-v016-changed-on-a-v100) (en anglais).
-- **Les cartes en file lisent les longs messages 1,8 à 2,1 fois plus vite** (`--gpu-mode split`) : le message est découpé pour qu'aucune carte n'attende les autres. Qwen4-35B-A3B sur deux V100 avec le contexte
+- **Les cartes en file lisent les messages 1,7 à 2,1 fois plus vite** (`--gpu-mode split`) : le message est découpé pour qu'aucune carte n'attende les autres. Qwen4-35B-A3B sur deux V100 avec le contexte
   en INT8 : 807 jetons en 244 ms au lieu de 509, 25 635 en 3,69 s au lieu de 6,19 ; avec `basalt-bench`, un message de 4 096 / 16 384 / 32 768 jetons se lit à 5 618 / 6 836 / 7 206 jetons/s
   au lieu de 2 968 / 3 913 / 4 352. La question venait de BumBee-dev, avec trois V100 (n° 13).
 - **Sur une seule V100, Qwen4-35B-A3B lit 1,6 à 2,3 fois plus vite** : 360 jetons en 148 ms au lieu de 342, 2 802 en 0,66 s au lieu de 1,14, 15 212 en 2,9 s au lieu de 4,7.

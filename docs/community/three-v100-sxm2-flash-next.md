@@ -28,9 +28,10 @@ One request at a time, temperature 0, a new text each time, so that nothing come
 | 27,111 | 1,440 | 18.8 s | 2,929 | 9.3 s |
 | 91,382 | 2,352 | 38.9 s | 3,546 | 25.8 s |
 
-The report asked why. Since v0.16, a prompt is cut so that no card waits for the others, and cards in line read long
-prompts 1.8 to 2.1 times as fast, measured on our two V100s
-([What's new in v0.16](../../README.md#whats-new-in-v016)). The figures above are v0.11's.
+The report asked why. Since v0.16, a prompt is cut so that no card waits for the others. With Qwen4-35B-A3B on our two
+V100s, cards in line read prompts 1.7 to 2.1 times as fast, 1.7 at 26,000 tokens
+([What's new in v0.16](../../README.md#whats-new-in-v016)). We have not measured the Flash-Next in line, nor three cards.
+The figures above are v0.11's.
 
 ## Writing
 

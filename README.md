@@ -1020,7 +1020,7 @@ Basalt 0.6.2 and its `main` of December 5). Every figure below is v0.16 against 
   whereas v0.14 gave them back within the read. The quality is the same: KLD 0.0495 against 0.0496 for
   the Flash-Next; 0.0892 against 0.0894 over the 417 conversations of the Qwen4's suite. What changed, step by step:
   [How Lapilli runs on a V100](docs/v100.md#what-v016-changed-on-a-v100).
-- **Cards in line read long prompts 1.8 to 2.1 times as fast** (`--gpu-mode split`): the prompt is cut so that no card waits for the others. Qwen4-35B-A3B on two
+- **Cards in line read prompts 1.7 to 2.1 times as fast** (`--gpu-mode split`): the prompt is cut so that no card waits for the others. Qwen4-35B-A3B on two
   V100s with INT8 K/V: 807 tokens in 244 ms instead of 509, 25,635 in 3.69 s instead of 6.19; with `basalt-bench`, a prompt of 4,096 / 16,384 / 32,768 tokens is read at 5,618 / 6,836 / 7,206 tokens/s instead of
   2,968 / 3,913 / 4,352. The question was BumBee-dev's, with three V100s (#13).
 - **On one V100, Qwen4-35B-A3B reads 1.6 to 2.3 times as fast**: 360 tokens in 148 ms instead of 342, 2,802 in 0.66 s instead of 1.14, 15,212 in 2.9 s instead of 4.7.
