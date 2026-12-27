@@ -20,6 +20,8 @@ Back to the [README](../README.md). Every option in one table: [configuration](c
     `lora: this adapter changes the routed experts (ffn_down_exps, 30 layers): not supported on this model yet`.
   - The drafter's layer takes no adapter: its drafts are checked by the model with the adapter, so the words are the same,
     only fewer drafts may be kept.
+  - nebod99 checked it on a PCIe V100 under Linux: the right answers, nothing lost with an adapter loaded and not used, 5 to 8%
+    of the writing speed with one in use ([README](../README.md#tested-by-the-community)).
 - **Qwen4-35B-A3B, the Flash-Next and Tinfield-1**, on the output head alone (`output.weight` in a GGUF adapter, `lm_head` in a
   PEFT one): the matrix that gives each word of the vocabulary its score. Such an adapter changes which words come out:
   [the one this was written for](https://huggingface.co/LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA) keeps stray Chinese words
