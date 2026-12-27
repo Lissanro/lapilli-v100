@@ -45,6 +45,14 @@ class TheStatusOfAPhone(unittest.TestCase):
                     self.assertEqual(self.said(gesture, False, french), wide[french])
                     self.assertEqual(self.said(gesture, True, french), short[french])
 
+    def test_the_about_window_opens_on_the_whole_phrase(self):
+        """On a phone too: it said "Unreachable" until the next reading, then "Server unreachable"."""
+        opened = """const said = []; ctx.Apropos.ouvert = () => true; ctx.Apropos.identite = (x) => said.push(x.texte); run("identiteApropos()");"""
+        for french, whole in ((False, "Server unreachable"), (True, "Serveur injoignable")):
+            with self.subTest(state=whole):
+                got = play(f"{PILL}{SILENT}\n{opened}\nreturn {{said}};", before=PHONE + (FRENCH if french else ""))
+                self.assertEqual(got, {"said": [whole], "broken": []})
+
     def test_the_other_states_say_the_same_everywhere(self):
         for live, english in (({"state": "idle"}, "Idle"), ({"state": "loading", "load": {"percent": 42}}, "Loading · 42%"),
                               ({"state": "generating", "tok_s": 88.4}, "Writing · 88.4 tokens/s"), ({"state": "asleep"}, "Asleep")):

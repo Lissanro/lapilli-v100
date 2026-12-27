@@ -303,7 +303,7 @@ div.outil__cle { margin: 0 0 6px; }
 .fin { display: flex; flex-direction: column; gap: 8px; }
 
 .activite { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 34px; font-size: 13px; color: var(--encre-douce); }
-.activite__texte { display: inline-flex; flex-wrap: wrap; align-items: center; row-gap: 2px; font-variant-numeric: tabular-nums; }
+.activite__texte { display: inline-flex; align-items: baseline; min-width: 0; font-variant-numeric: tabular-nums; }
 .activite__point { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--encre-douce); margin-right: 9px; animation: pouls 1.4s ease-in-out infinite; }
 .activite[data-phase="lecture"] .activite__point { background: var(--lecture); }
 .activite[data-phase="reflexion"] .activite__point { background: var(--reflexion); }

@@ -1375,7 +1375,7 @@ async function relever() {
 document.addEventListener("visibilitychange", () => { if (!document.hidden) relever(); });
 
 function poserPastille(etat, texte, court = texte) {
-  $("pastille").dataset.etat = etat;
+  Object.assign($("pastille").dataset, {etat, dit: texte});     // the whole phrase, for the About window that opens later
   identiteApropos(etat, texte);
   // its first word in a piece of its own that does not shrink: on a narrow header the rest gives way ("Thinking ·…"),
   // never the word ("Thinki…"). A no-break space joins two words into one ("Au repos" in French: never "Au…"). `court`: what a
@@ -1410,7 +1410,7 @@ function etatDe(live) {
 }
 /** (v0.16) Who answers, at the top of the About window's column: the header's pill as it is (its state and its words), the model's
  *  name and Lapilli's version. */
-function identiteApropos(etat = $("pastille").dataset.etat, texte = $("pastille-texte").textContent) {
+function identiteApropos(etat = $("pastille").dataset.etat, texte = $("pastille").dataset.dit || $("pastille-texte").textContent) {
   if (!Apropos.ouvert()) return;
   const eng = (mesures && mesures.engine) || {};
   Apropos.identite({version: eng.lapilli || "", modele: eng.model || (santeLue ? sante.model : ""), etat, texte});
@@ -3602,7 +3602,7 @@ function activite() {
   box.dataset.phase = phase;
   const cle = JSON.stringify([phase, txt, barreLue == null ? null : Math.round(barreLue * 100), bouton ? 1 : 0]);
   if (box._cle === cle) return;
-  const mots = `<span class="activite__texte"><span class="activite__point"></span>${morceaux(txt)}</span>` +
+  const mots = `<span class="activite__texte"><span class="activite__point"></span><span class="morceaux--propres">${morceaux(txt)}</span></span>` +
     (barreLue != null ? `<span class="activite__barre"><i style="width:${(barreLue * 100).toFixed(1)}%"></i></span>` : "");
   // the words change with every token, the button stays: a click needs the same one from the press to the release
   const b = box._bouton === bouton && box.querySelector("[data-repondre-maintenant]");
