@@ -174,7 +174,8 @@ If the Wi-Fi stalls in the middle of a sentence, the page says **Reconnecting…
   and each answer is read by a voice of its own language.
 - **How you talk**: **Hands free**, or **Push to talk**: hold the orb, or the space bar, while you speak. In a noisy place, this is the surest.
 - **Patience**: how long it waits when your sentence sounds unfinished, 2 seconds at first. More if it cuts you off, less if it keeps you waiting.
-- **Think before a spoken answer**: off, it answers at once. On, the model thinks first, in silence.
+- **Think before a spoken answer**: off, it answers sooner; a model that always thinks, like Mistral 5 Nano, still thinks a little. On, the
+  model thinks first, in silence.
 
 **More settings** shows which ear and which voice are in use, where they run, and why:
 

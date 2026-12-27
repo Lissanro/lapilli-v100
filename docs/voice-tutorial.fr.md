@@ -181,7 +181,8 @@ Si le Wi-Fi se fige au milieu d'une phrase, la page dit **Je me reconnecte…**,
   endroit bruyant, c'est le plus sûr.
 - **Patience** : combien de temps il attend quand votre phrase semble inachevée, 2 secondes au départ. Plus s'il vous coupe, moins s'il vous fait
   attendre.
-- **Réfléchir avant de répondre à voix haute** : éteint, il répond tout de suite. Allumé, le modèle réfléchit d'abord, en silence.
+- **Réfléchir avant de répondre à voix haute** : éteint, il répond plus vite ; un modèle qui réfléchit toujours, comme Mistral 5 Nano,
+  réfléchit encore un peu. Allumé, le modèle réfléchit d'abord, en silence.
 
 **Plus de réglages** montre quelle oreille et quelle voix sont en service, où elles tournent, et pourquoi :
 
