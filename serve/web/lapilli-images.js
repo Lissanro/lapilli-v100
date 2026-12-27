@@ -1288,8 +1288,8 @@ const Imagier = (() => {
     $("im-inst-taille").textContent = gb(plan.download);
     $("im-inst-infos").innerHTML = morceaux([tr(`${nf(plan.files)} ${plan.files > 1 ? "files" : "file"}`, `${nf(plan.files)}\u00a0${plan.files > 1 ? "fichiers" : "fichier"}`),
       tr(`${gb(plan.disk)} needed on the disk`, `${gb(plan.disk)} nécessaires sur le disque`), tr(`${gb(plan.free)} free`, `${gb(plan.free)} libres`)]);
-    $("im-inst-licences").innerHTML = `<span class="im-installer__lib">${tr("Licenses:", "Licences\u00a0:")}</span>` + (plan.licenses || []).map((x) =>
-      `<span class="morceau"><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(trServeur(x.name))}</a></span>`).join("");
+    $("im-inst-licences").innerHTML = `<span class="im-installer__lib">${tr("Licenses:", "Licences\u00a0:")}</span><span class="morceaux--propres">` + (plan.licenses || []).map((x) =>
+      `<span class="morceau"><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(trServeur(x.name))}</a></span>`).join("") + "</span>";
     note.hidden = !plan.blocked && !plan.convert;
     note.dataset.ton = plan.blocked ? "alerte" : "";
     note.textContent = trServeur(plan.blocked) || tr("Its file is made here from the release's BF16 file, in about 2 min.", "Son fichier est créé ici à partir du fichier BF16 d'origine, en 2\u00a0min environ.");

@@ -2717,8 +2717,8 @@ function elementCompaction(m, i) {
   const el = document.createElement("div");
   el.className = "msg msg--compaction";
   el.dataset.i = i;
-  el.innerHTML = `<details class="compaction"><summary>${ic("compacter", "ic ic--p")}<span class="compaction__titre"></span>${ic("chevron", "ic ic--p chevron")}</summary>` +
-    `<div class="compaction__corps"><div class="reponse md"></div><div class="msg__meta"><span class="meta-texte"></span><span class="meta-actions">` +
+  el.innerHTML = `<details class="compaction"><summary>${ic("compacter", "ic ic--p")}<span class="compaction__titre morceaux--propres"></span>${ic("chevron", "ic ic--p chevron")}</summary>` +
+    `<div class="compaction__corps"><div class="reponse md"></div><div class="msg__meta"><span class="meta-texte morceaux--propres"></span><span class="meta-actions">` +
     `<button type="button" class="btn btn--icone" data-copier-msg title="${tr("Copy summary", "Copier le résumé")}" aria-label="${tr("Copy summary", "Copier le résumé")}">${ic("copier")}</button>` +
     `<button type="button" class="btn btn--icone" data-retirer-compaction title="${tr("Remove this compaction", "Retirer cette compaction")}" aria-label="${tr("Remove this compaction", "Retirer cette compaction")}">${ic("corbeille")}</button>` +
     `</span></div></div></details>`;
@@ -2894,7 +2894,7 @@ function elementMessage(m, i) {
     `<details class="reflexion" hidden><summary>${ic("reflexion", "ic ic--p")}<span class="reflexion__titre"></span>${ic("chevron", "ic ic--p chevron")}</summary>` +
     `<div class="reflexion__corps"></div></details>` +
     `<div class="reponse md"></div><div class="outils" hidden></div><div class="activite" hidden></div><div class="fin" hidden></div>` +
-    `<div class="msg__meta"><span class="meta-texte"></span><span class="meta-actions">` +
+    `<div class="msg__meta"><span class="meta-texte morceaux--propres"></span><span class="meta-actions">` +
     `<button type="button" class="btn btn--icone" data-copier-msg title="${tr("Copy response", "Copier la réponse")}" aria-label="${tr("Copy response", "Copier la réponse")}">${ic("copier")}</button>` +
     `<button type="button" class="btn btn--icone" data-regenerer title="${tr("Regenerate response", "Régénérer la réponse")}" aria-label="${tr("Regenerate response", "Régénérer la réponse")}">${ic("regenerer")}</button>` +
     `</span></div></div>`;

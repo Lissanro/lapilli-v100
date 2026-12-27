@@ -166,7 +166,7 @@
             <div class="im-installer__tete"><span class="im-installer__titre" id="im-inst-titre"></span>
               <span class="im-installer__taille" id="im-inst-taille"></span></div>
             <div class="barre barre--fine" id="im-inst-barre" hidden><div class="barre__plein" id="im-inst-plein"></div></div>
-            <div class="im-installer__infos" id="im-inst-infos"></div>
+            <div class="im-installer__infos morceaux--propres" id="im-inst-infos"></div>
             <div class="im-installer__licences" id="im-inst-licences"></div>
             <label class="im-installer__accord" id="im-inst-accord-ligne"><input type="checkbox" id="im-inst-accord">
               <span data-fr="J&#x27;accepte ces licences">I accept these licenses</span></label>
@@ -242,7 +242,7 @@
       <div class="im-droite">
         <div class="carte im-scene" id="im-scene"></div>
         <div class="carte">
-          <div class="carte__tete"><span class="carte__titre" data-fr="Galerie">Gallery</span><span class="doux petit im-galerie-note" id="im-galerie-note"></span></div>
+          <div class="carte__tete"><span class="carte__titre" data-fr="Galerie">Gallery</span><span class="doux petit im-galerie-note morceaux--propres" id="im-galerie-note"></span></div>
           <div class="im-galerie" id="im-galerie"></div>
           <div><button class="btn btn--doux btn--petit" id="im-plus" type="button" hidden data-fr="Voir plus">Show more</button></div>
         </div>
@@ -277,7 +277,7 @@
               <span class="badge badge--attente" data-b="attente" data-fr="En attente">Waiting</span>
             </span>
           </div>
-          <div class="etat-carte__detail" id="etat-detail">&nbsp;</div>
+          <div class="etat-carte__detail morceaux--propres" id="etat-detail">&nbsp;</div>
           <div class="barre" id="etat-barre"><div class="barre__plein" id="etat-plein"></div></div>
         </div>
 
@@ -285,13 +285,13 @@
           <div class="carte vitesse-carte">
             <div class="carte__tete"><span class="carte__titre" data-fr="Écriture">Writing</span><span class="doux petit" id="vc-ecr-note"></span></div>
             <div class="vitesse__chiffre"><span class="vitesse__valeur" id="vv-ecr">–</span><span class="vitesse__unite" id="vu-ecr" data-fr="jetons/s">tokens/s</span></div>
-            <div class="vitesse__sous" id="vs-ecr"></div>
+            <div class="vitesse__sous morceaux--propres" id="vs-ecr"></div>
             <div class="graphe" id="g-ecr"></div>
           </div>
           <div class="carte vitesse-carte">
             <div class="carte__tete"><span class="carte__titre" data-fr="Lecture">Reading</span><span class="doux petit" id="vc-lec-note"></span></div>
             <div class="vitesse__chiffre"><span class="vitesse__valeur vitesse__valeur--lecture" id="vv-lec">–</span><span class="vitesse__unite" id="vu-lec" data-fr="jetons/s">tokens/s</span></div>
-            <div class="vitesse__sous" id="vs-lec"></div>
+            <div class="vitesse__sous morceaux--propres" id="vs-lec"></div>
             <div class="graphe" id="g-lec"></div>
           </div>
         </div>
@@ -363,7 +363,7 @@
       <div class="sous-vue" id="sv-materiel" role="tabpanel" aria-labelledby="so-materiel" hidden>
         <div class="materiel" id="materiel-cartes"></div>
         <div class="materiel-machine" id="materiel-machine"></div>
-        <p class="doux petit materiel__pied" id="materiel-pied"></p>
+        <p class="doux petit materiel__pied morceaux--propres" id="materiel-pied"></p>
       </div>
 
       <!-- Logs -->
@@ -394,7 +394,7 @@
     <div class="moniteur experts">
       <div class="carte experts-tete">
         <div class="experts-tete__haut">
-          <div class="experts-tete__titre"><span class="carte__titre">Experts</span><p class="doux" id="ex-resume">&nbsp;</p></div>
+          <div class="experts-tete__titre"><span class="carte__titre">Experts</span><p class="doux morceaux--propres" id="ex-resume">&nbsp;</p></div>
           <span class="badge" id="ex-etat"></span>
         </div>
         <div class="kpis" id="ex-kpis"></div>

@@ -252,7 +252,7 @@ const Moniteur = (() => {
         <div class="tuile__tete">${ic(t.icone, "ic ic--p")}<span id="tt-${t.id}">${esc(t.titre)}</span>${t.id === "experts"
           ? `<a class="tuile__lien" href="#experts">${tr("Open the map", "Ouvrir le plan")}</a>` : ""}</div>
         <div class="tuile__valeurs"><span class="tuile__valeur" id="tv-${t.id}">–</span></div>
-        <div class="tuile__sous" id="ts-${t.id}"></div>
+        <div class="tuile__sous morceaux--propres" id="ts-${t.id}"></div>
         ${t.id === "ram" ? `<div class="barre" id="tb-ram"><div class="barre__plein"></div></div>`
           : t.id === "experts" ? `<div class="repartition repartition--fine" id="tb-experts" aria-hidden="true"></div>`
           : `<div class="graphe graphe--mini" id="tg-${t.id}"></div>`}
@@ -582,7 +582,7 @@ const Moniteur = (() => {
         <div class="carte creneau" id="cr-${i}">
           <div class="carte__tete"><span class="carte__titre">${tr(`Slot ${i + 1}`, `Créneau ${i + 1}`)}</span><span class="badge" id="cr-etat-${i}"></span></div>
           <div class="vitesse__chiffre"><span class="vitesse__valeur vitesse__valeur--petit" id="cr-v-${i}">–</span><span class="vitesse__unite" id="cr-u-${i}">${tr("tokens/s", "jetons/s")}</span></div>
-          <div class="vitesse__sous" id="cr-s-${i}"></div>
+          <div class="vitesse__sous morceaux--propres" id="cr-s-${i}"></div>
           <div class="ligne-barre"><span>${tr("Context used", "Contexte utilisé")}</span><span class="doux" id="cr-ctx-t-${i}"></span></div>
           <div class="barre" id="cr-ctx-${i}"><div class="barre__plein"></div></div>
           <div class="faits-ligne" id="cr-f-${i}"></div>
@@ -701,13 +701,13 @@ const Moniteur = (() => {
       mach.innerHTML = `
         <div class="carte machine"><div class="carte__tete"><span class="carte__titre">${tr("CPU", "Processeur")}</span><span class="doux petit" id="mc-nom"></span></div>
           <div class="vitesse__chiffre"><span class="vitesse__valeur vitesse__valeur--petit" id="mc-v">–</span><span class="vitesse__unite" id="mc-u">${tr("% load", "% de charge")}</span></div>
-          <div class="vitesse__sous" id="mc-s"></div><div class="graphe graphe--petit" id="mc-g"></div></div>
+          <div class="vitesse__sous morceaux--propres" id="mc-s"></div><div class="graphe graphe--petit" id="mc-g"></div></div>
         <div class="carte machine"><div class="carte__tete"><span class="carte__titre">RAM</span><span class="doux petit" id="mr-note"></span></div>
           <div class="vitesse__chiffre"><span class="vitesse__valeur vitesse__valeur--petit" id="mr-v">–</span><span class="vitesse__unite" id="mr-u"></span></div>
           <div class="repartition repartition--memoire" id="mr-b" aria-hidden="true"></div><div class="repartition-legende" id="mr-l"></div></div>
         <div class="carte machine"><div class="carte__tete"><span class="carte__titre">${tr("Disk", "Disque")}</span><span class="legende" id="md-l"></span></div>
           <div class="vitesse__chiffre"><span class="vitesse__valeur vitesse__valeur--petit" id="md-v">–</span><span class="vitesse__unite" id="md-u">${tr("MB/s read", "Mo/s en lecture")}</span></div>
-          <div class="vitesse__sous" id="md-s"></div><div class="graphe graphe--petit" id="md-g"></div></div>`;
+          <div class="vitesse__sous morceaux--propres" id="md-s"></div><div class="graphe graphe--petit" id="md-g"></div></div>`;
     }
     $("mc-nom").textContent = nomProcesseur(st) || "";
     chiffre("mc-v", "mc-u", hw.cpu == null ? null : nf(hw.cpu));
@@ -867,7 +867,7 @@ const Moniteur = (() => {
     const source = ex.parts ? "maintenant" : parts ? "derniere" : null;   // a key; texteSource is what the page writes
     const texteSource = source === "maintenant" ? tr("now", "maintenant") : source ? tr("last response", "dernière réponse") : null;
     const kpi = (nom, valeur, unite, sous2, c) => `<div class="kpi">${c ? `<span class="kpi__cle" style="--c:${c}"></span>` : ""}<span class="kpi__nom">${esc(nom)}</span>` +
-      `<span class="kpi__valeur${valeur === "–" ? " est-vide" : ""}">${esc(valeur)}${unite && valeur !== "–" ? `<small>${esc(unite)}</small>` : ""}</span><span class="kpi__sous">${sous2 || "&nbsp;"}</span></div>`;
+      `<span class="kpi__valeur${valeur === "–" ? " est-vide" : ""}">${esc(valeur)}${unite && valeur !== "–" ? `<small>${esc(unite)}</small>` : ""}</span><span class="kpi__sous morceaux--propres">${sous2 || "&nbsp;"}</span></div>`;
     const homes = ex.homes;
     // now (the map): GPU 1 = the experts it keeps, RAM = the CPU or a PCIe copy; the last response (DONE): GPU 1 and PCIe
     // together, the CPU alone
@@ -1128,7 +1128,7 @@ const Moniteur = (() => {
     const ligne = (nom, c, tier, detail, mot = "experts") => `<div class="occ"><div class="occ__tete"><span class="cle" style="--c:${c}">${esc(nom)}</span>` +
       `<span class="occ__chiffre"><b>${nf(tier.experts)}</b> ${mots[mot](tier.experts)}<span class="doux"> · ${tr(`${go(tier.bytes)} GB`, `${go(tier.bytes)}\u00a0Go`)}</span></span></div>` +
       `<div class="barre barre--fine"><div class="barre__plein" style="width:${Math.min(100, (100 * tier.experts) / total).toFixed(1)}%;background:${c}"></div></div>` +
-      `<div class="occ__detail doux">${morceaux(detail)}</div></div>`;
+      `<div class="occ__detail doux morceaux--propres">${morceaux(detail)}</div></div>`;
     boite.innerHTML =
       // with copies, a place swapped for another expert is free at once and counts again once the copy has arrived
       (ti.pool

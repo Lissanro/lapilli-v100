@@ -872,7 +872,7 @@ div.outil__cle { margin: 0 0 6px; }
 .gpu__graphes > div { min-width: 0; display: flex; flex-direction: column; }
 .gpu__graphes > div > .graphe { margin-top: auto; }
 .materiel-machine { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
-.materiel__pied { margin: 0 2px; display: flex; flex-wrap: wrap; row-gap: 2px; }
+.materiel__pied { margin: 0 2px 0 -12px; display: flex; flex-wrap: wrap; row-gap: 2px; }
 
 /* Logs */
 .journal-carte { position: relative; gap: 12px; }
@@ -901,7 +901,7 @@ div.outil__cle { margin: 0 0 6px; }
 /* ------------------------------------------------------------------ Experts */
 .experts-tete__haut { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px 20px; flex-wrap: wrap; }
 .experts-tete__titre { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.experts-tete__titre p { margin: 0; font-size: 14px; display: flex; flex-wrap: wrap; row-gap: 2px; }
+.experts-tete__titre p { margin: 0 0 0 -14px; font-size: 14px; display: flex; flex-wrap: wrap; row-gap: 2px; }
 .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .kpi { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 14px 16px 13px; border-radius: var(--r-g);
        background: var(--surface-2); border: 1px solid var(--ligne-douce); overflow: hidden; }
