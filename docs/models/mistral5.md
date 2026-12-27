@@ -194,7 +194,7 @@ A peer trades activations with the main card over PCIe on every token, so its li
 both cards on PCIe 5.0 x8, where the peer adds about 7% to conversation decode, and a [community run](../community.md) with the
 peer on PCIe 4.0 x4 (6.8 GB/s) decoded 17% slower than the main card alone.
 (Lapilli) Every card must be a V100, and several cards named without `gpu-mode` run `peer`. What the two cards trade crosses the RAM: peer access
-between V100s stays off. In a prompt chunk the second card computes its experts' rows and gives back one sum a token.
+between V100s is off by default. In a prompt chunk the second card computes its experts' rows and gives back one sum a token.
 
 `--gpu 0,1 --gpu-mode tensor` splits every layer between two cards ([tensor mode](../configuration/gpus.md#tensor-mode)): half
 the DeltaProduct heads and half the sparse attention's query heads on each (the KV and indexer rows whole on both), half the
