@@ -29,7 +29,7 @@ A model of several slots runs one request at a time unless `--max-running N` (co
 slots (64): vLLM's `max_num_seqs`. `--max-running 1` is the same as leaving it out; (Lapilli) on a V100 under Windows, without
 the driver's virtual memory, `1` given keeps one batch slot and leaving it out runs the solo session, one request at a time
 either way. (Lapilli) The page sets it too:
-About (the ⓘ button at the end of the tabs), Engine settings, "Requests served at once" offers the counts measured for the model (up to 8 on one card, 4 for the Qwen4 family, 2 for DeepSeek and Hy4),
+About (the ⓘ button at the end of the tabs), Engine settings, "Requests served at once" offers the counts measured for the model (up to 8 on one card, 4 for the Qwen4 family and Mistral 5 Nano, 2 for DeepSeek and Hy4),
 kept for the model and applied by restarting the engine; `--max-running` on the command line or in the config wins. It makes the N slots from its KV pool while the pool still holds one conversation of the whole
 `--max-context`, on one card or several alike, and admits a request when the pool backs its prompt; further requests wait by `priority`, then in arrival
 order. A start pays for the N it is given: the batch windows and the slots' shared buffers are sized for N slots' rows, so 8 slots

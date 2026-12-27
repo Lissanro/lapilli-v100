@@ -12,18 +12,18 @@ from serve.engine import settings as page
 from serve.tests import test_engine_settings as base
 
 SLOTS = page.CHOICES["slots"]
-OURS = ("deepseek41", "gemma4", "hy4flash", "inkling2", "qwen35", "qwen35moe", "qwen4exp")
+OURS = ("deepseek41", "gemma4", "hy4flash", "inkling2", "mistral5", "qwen35", "qwen35moe", "qwen4exp")
 
 
 class Offered(unittest.TestCase):
-    def test_the_seven_families_and_no_other(self):
+    def test_the_eight_families_and_no_other(self):
         """The counts measured on V100s (v016/vitesses/groupes-073b) for every family that batches: up to eight on one card (27B,
-        DaisyRose, Qwen3.6, Gemma 4, Inkling), four for the Qwen4 family, two for DeepSeek and Hy4 (two cards and the CPU)."""
+        DaisyRose, Qwen3.6, Gemma 4, Inkling), four for the Qwen4 family and Mistral 5, two for DeepSeek and Hy4 (two cards and the CPU)."""
         self.assertEqual(SLOTS.flag, "--max-running")
         self.assertEqual(sorted(SLOTS.values), sorted(OURS))
         for arch in ("qwen35", "qwen35moe", "gemma4", "inkling2"):
             self.assertEqual(SLOTS.values[arch], ("1", "2", "4", "8"))
-        self.assertEqual(SLOTS.values["qwen4exp"], ("1", "2", "4"))
+        self.assertEqual((SLOTS.values["qwen4exp"], SLOTS.values["mistral5"]), (("1", "2", "4"), ("1", "2", "4")))
         self.assertEqual((SLOTS.values["deepseek41"], SLOTS.values["hy4flash"]), (("1", "2"), ("1", "2")))
         for one_slot in ("ernie55", "glm5next", None):
             self.assertNotIn(one_slot, SLOTS.values)
