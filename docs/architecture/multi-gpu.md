@@ -14,7 +14,7 @@ server config (`serve/config.py` `MODEL_OPTIONS`), so each model in a config set
 | Setting | Values | Default | Meaning |
 | --- | --- | --- | --- |
 | `gpu` | `0`, `0,1`, `1,0,2`, ..., `all` | GPU 0 alone, with one warning that names the other visible cards | The cards, numbered as `nvidia-smi` numbers them. The first card listed is the main card. `all` is every visible card in order, so GPU 0 is the main card. |
-| `gpu-mode` | `peer`, `split` (`tensor` parses, but no model runs it) | none | Required when `gpu` names two or more cards; an error with one card. |
+| `gpu-mode` | `peer`, `split` (`tensor` parses; (Lapilli) no model runs it on a V100) | none | Required when `gpu` names two or more cards ((Lapilli) without it, a model whose `GpuModes::peer_default` is set runs `peer`); an error with one card. |
 | `gpu-share` | positive numbers, one per card, such as `3,1` | see [shares](#shares) | Relative shares in the order of `gpu`; an error with one card. |
 
 - **peer:** the main card runs every layer and the others help: experts and prompt stages in a mixture-of-experts model, prompt
@@ -89,7 +89,7 @@ given `gpu-share` is used for every use; otherwise the default depends on what i
 | split | each card's bytes: its layers' weights plus their KV and state at the context and slots, and what the card holds whatever its layers; the cut is the layer boundary nearest the shares. Without `gpu-share`, a part that does not fit moves layers onto a card with room. With `gpu-share`, a part that does not fit is refused | free VRAM at start; a model whose `GpuModes::split_main_first` is set (Muse Glimmer) fills the main card first and gives each later card what the cards before it cannot hold, and its start line names no shares |
 | peer, experts | the experts outside the main card, dealt hottest first to the peers by share; the main card always fills first | the peers' measured host links when the model gives one for every peer, otherwise their free VRAM |
 | peer, prompt stages | the layers of a long prompt's chunk: the main card reads the first part, each stage card the next part by share | memory bandwidth (a slow card must not take a large part of a chunk's layers); with two cards the cut then moves toward the main card by what long reads show (`model::StageTuner`) |
-| peer, the main card's hot share | only when `gpu-share` is given (Flash-Next): the hottest experts are interleaved between the main card and a peer by share | off: the main card keeps the hottest |
+| peer, the main card's hot share | two cards (Flash-Next): the hottest experts are interleaved between the main card and the peer by share | (Lapilli) 0.45 for a peer whose memory is as fast as the main card's (within 10 %); a slower one: off, the main card keeps the hottest |
 | tensor | heads per card (reserved) | equal |
 
 ## The shared layer
