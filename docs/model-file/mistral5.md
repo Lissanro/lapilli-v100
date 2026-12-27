@@ -23,7 +23,8 @@ python3 tools/convert/convert.py --checkpoint Mistral-5-Nano-Preview \
 ```
 
 `--no-vision` leaves the image encoder out; `--name` sets the name the API reports. The conversion reads the release once,
-holds no tensor whole, and takes a few minutes on a machine with enough cores and a fast disk.
+streams the experts and the MXFP8 tensors, keeps the BF16 and F32 ones in memory until it writes them, and takes a few minutes
+on a machine with enough cores and a fast disk.
 
 ## What the file holds
 
