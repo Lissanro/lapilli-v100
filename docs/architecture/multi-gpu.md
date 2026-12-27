@@ -187,14 +187,15 @@ The most cards each mode takes, from each adapter's `gpu_modes()`. A model also 
 | GLM-5.3-Flash | 2 cards: experts by layer block, computed in every expert block; no prompt share | refused | refused |
 | Mistral 5 Nano | 6 cards: experts by layer block | refused | refused |
 
-`peer_ada` is set for Flash-Next and GLM-5.3-Flash. The block-deal models (DeepSeek, Hy4, ERNIE, GLM, Mistral 5) share `core::ExpertTier`,
-which is their `PeerHooks`. Flash-Next's peer is `TierPeers` and its split `LayerSplit` (`src/models/qwen4exp/load`); the 27B's `Loaded`
-and Inkling's `InklingModel` derive both hooks.
+`peer_ada` is set for Flash-Next, DeepSeek, Hy4-flash, GLM-5.3-Flash and Mistral 5 Nano; (Lapilli) `peer_default` for all of them but GLM, and
+for ERNIE. The block-deal models (DeepSeek, Hy4, ERNIE, GLM, Mistral 5) share `core::ExpertTier`, which is their `PeerHooks`. Flash-Next's
+peer is `TierPeers` and its split `LayerSplit` (`src/models/qwen4exp/load`); the 27B's `Loaded` and Inkling's `InklingModel` derive both hooks.
 
 Model-specific peer behaviour worth knowing when extending:
 
 - **Flash-Next** takes its prompt stage cuts over layers 2..n and splits a part into stages only while no other slot decodes; a
-  peer takes a prompt chunk's routed-only rows up to `kPeerSlowRows`. `--diag-main-card-bits` makes a stage on another card compute
+  peer takes a prompt chunk's routed-only rows up to `kPeerSlowRows` ((Lapilli) of every chunk when it is as fast as the main card, as a
+  second V100 is). `--diag-main-card-bits` makes a stage on another card compute
   the main card's bits (its cuBLAS algorithms and the main card's SM count in kernel planning) so a peer or split is comparable
   bitwise against one card.
 - **27B** peer: the prompt stage reads within the last layers of the model (`stage_lo`); a peer that would read nothing
