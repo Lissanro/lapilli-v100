@@ -998,9 +998,9 @@ async function verifierPage() {
   verifEnVol = true;
   verifPage = Date.now();
   try {
-    const textes = await Promise.all(FICHIERS_PAGE.map(async (f) => {
-      const r = await fetch(f, {cache: "no-store"});
-      if (!r.ok) throw new Error(`${f}: ${r.status}`);
+    const textes = await Promise.all(FICHIERS_PAGE.map(async (f, i) => {
+      const r = await fetch(f, {cache: "no-store"});     // (a file gone while the page itself is there: another version too)
+      if (!r.ok && !(i && r.status === 404)) throw new Error(`${f}: ${r.status}`);
       return r.text();
     }));
     const e = empreinte(textes.join("\n|\n"));
