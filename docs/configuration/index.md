@@ -226,7 +226,7 @@ namespace, supply its `namespace` alongside its `name`. The server offers only t
 
 ## Drafting
 
-Unless `relaxed-drafting` is on, output is exactly plain decoding's.
+Output is exactly plain decoding's: `relaxed-drafting` has no effect today ([why](../precision/qwen38-flash-next.md#relaxed-drafting)).
 
 (Lapilli) One model starts otherwise than the table says: Hy4-flash starts without prompt lookup (`suffix-draft` 0, and so `spec` 6),
 which made it slower on V100s. `--suffix-draft 3` turns it on.

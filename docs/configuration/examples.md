@@ -35,5 +35,4 @@ The whole model sits on the card; the context takes what the weights leave ([gui
 Like the first, with `"max-context": 65536`, `"kv": "nvfp4"` and `"vram-reserve-mib": 1024`. (Lapilli) On a V100 keep
 `"kv": "int8"`: Flash-Next, Qwen4-35B-A3B and Inkling 2 Mini refuse `nvfp4` at start there.
 
-Several models: [models and the router](models.md). `"relaxed-drafting": 0.5` in an entry trades exactness under sampling for speed
-([precision](../precision/qwen38-flash-next.md#relaxed-drafting)).
+Several models: [models and the router](models.md).

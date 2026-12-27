@@ -13,7 +13,7 @@ not take `--kv nvfp4` or `k8v5`.
   the pack's draft vocabulary proposes only the listed and context-row tokens: their scores are the whole head's, so only
   the drafts change, never what verify keeps; the same holds for the MTP drafter and for a list `--draft-vocab` gives
   (under exact verification: greedy text is identical, sampled text keeps its distribution but a seeded reply can
-  differ; `--relaxed-drafting` gives no such guarantee). When a request starts from another slot's checkpoint, DFlash 2 leaves out the draft history that was not copied; a
+  differ). When a request starts from another slot's checkpoint, DFlash 2 leaves out the draft history that was not copied; a
   prompt chunk that commits only its tail moves that floor past the gap. One-slot serving keeps the usual draft window
   for checkpoint resumes and conversation restores.
   On one GPU with DFlash 2 and GPU KV, `--spec 32` lets a lone request verify repeating sequences in windows of

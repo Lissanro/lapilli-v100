@@ -13,7 +13,7 @@ build. Geometry: 2560 hidden, 4 hyper-connection streams, 48 layers (36 GDN, 12 
 
 ## Summary
 
-- **Drafting does not change output** unless `--relaxed-drafting` is set. With the tiers pinned, 275 of 275 greedy prompts gave
+- **Drafting does not change output.** With the tiers pinned, 275 of 275 greedy prompts gave
   identical tokens on both packs tested (IQ3_XXS and IQ3_S), and every full-vocabulary logit row matched bit for bit.
 - **Lossy flags are opt-in:** `--relaxed-drafting`, `--route-prior`, `--route-tail-skip`. Each is named in one start warning,
   which `basalt-bench` shows too; it marks such a run LOSSY, and a community run refuses them.
@@ -271,6 +271,10 @@ The wide cases in `dec_gdn_parity` check bitwise agreement across window widths 
   prompt is not constrained. Tool-call grammars start at the call opener. Relaxed drafting is off for a request with a grammar.
 
 ## Relaxed drafting
+
+Not in effect today: the shared server that runs Flash-Next keeps a draft only when it is the target's own pick, so `--relaxed-drafting` and a
+request's `relaxed_drafting` change neither the text nor the speed (the start still names the flag in its lossy warning). The rule and its
+figures, on Basalt's earlier server:
 
 Under sampling, a draft with target probability P or more is kept even when the target's own draw would differ. At that row the output
 is then greedy: total-variation distance from the model's distribution is 1 - p(d), and 0 elsewhere. Greedy, `logit_bias`, JSON
