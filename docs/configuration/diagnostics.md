@@ -300,15 +300,16 @@ On the models of one card (Qwen3.8-27B, DaisyRose-27B, Qwen3.6-35B-A3B), `BASALT
 
 ## `basalt-plan`
 
-`bin/basalt-plan` (built with the `qwen4exp` model) prints how the expert tier is sized: the slots the VRAM holds after the fixed costs. It starts no engine.
+`basalt-plan`, in the build folder (built with the `qwen4exp` model), prints how Flash-Next's expert tier is sized: the slots the VRAM holds
+after the fixed costs. It starts no engine and reads no card.
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| `--max-context N` | the engine's | Context to plan for. |
-| `--vram BYTES` | the free VRAM | VRAM to plan within. |
-| `--dense B`, `--embd B`, `--workspace B` | the model's | Bytes of dense weights, embedding and workspace. |
+| `--max-context N` | 20480 | Context to plan for. |
+| `--vram BYTES` | 12,000,000,000 | VRAM to plan within. |
+| `--dense B`, `--embd B`, `--workspace B` | 0 | Bytes of dense weights, embedding and workspace. |
 | `--state B` | the geometry's own recurrent state and convolution history | Bytes of non-evictable state. |
-| `--pool B` | the budget after the fixed costs | Set the expert budget directly. |
+| `--pool B` | `--vram`'s | The same budget as `--vram`, and wins over it. |
 
 ## Console colors
 
