@@ -410,6 +410,7 @@ class ServiceCore:
         # (Lapilli) the page's Engine settings (serve/engine/settings.py): queued like a resize, applied by a restart
         self.page_settings: dict | None = None          # set by the server: kept file, the model's length, sources
         self.settings_queued: dict | None = None        # {"context": N, "vision": "on" | "off"} not yet applied
+        self.settings_taken: dict | None = None         # (v0.18) the last one whose restart began: another in settings_queued waits
         self.settings_state: dict = {"status": "idle"}  # pending, applying, ok, failed (with its error)
         self.settings_worker: threading.Thread | None = None
         self.stopping = threading.Event()               # set at shutdown: nothing starts the engine again

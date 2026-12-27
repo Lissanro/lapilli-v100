@@ -308,7 +308,7 @@ class ServiceTurn:
         if not job:
             raise ValueError("nothing to change: give context, vision and/or drafts")
         with self.vram_cv:
-            if self.settings_queued is not None and self.settings_state.get("status") == "pending":
+            if self.settings_queued is not None and self.settings_queued is not self.settings_taken:
                 job = {**self.settings_queued, **job}    # (v0.18) the one that waits already was accepted too: both are applied
             for s in self.pool_others:                   # (v0.18) --gpu-mode pool: new requests wait at each engine of the model
                 with s.vram_cv:
@@ -499,6 +499,7 @@ class ServiceTurn:
             with self.vram_cv:
                 if self.settings_queued is not job:      # replaced meanwhile: the worker takes the newer one
                     return None
+                self.settings_taken = job
                 self.settings_state = {"status": "applying", "at": int(time.time()), **job}
             plans = [(s, s._settings_args(job), s.lora) for s in engines]
             if "lora" in job:                            # (v0.16) the page's adapters, then the API's, and their room; never a pool's

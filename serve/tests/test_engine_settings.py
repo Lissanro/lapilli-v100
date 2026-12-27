@@ -357,6 +357,51 @@ class Waits(unittest.TestCase):
         self.assertEqual(len(self.engine.starts), 1)                    # one restart for both
         self.assertEqual(page.load(self.svc.page_settings["path"]), {"max_context": 65536, "drafts": "off"})
 
+    def test_a_change_that_waits_behind_a_restart_is_kept_by_the_next_one(self):
+        """(v0.18) Sent during the restart for a first change, it waits while something else has the engine's turn (an image, a load): the
+        state is then the first one's, "ok", and a third change put the second away."""
+        self.svc.page_settings["drafts_window"] = 4
+        self.engine.ends.set()
+        begun, ends, restart = threading.Event(), threading.Event(), self.engine.restart
+        self.engine.restart = lambda tries=None: (begun.set(), ends.wait(10), restart(tries))
+        self.request("/api/engine-settings", {"context": 16384})
+        self.assertTrue(begun.wait(10))
+        self.assertEqual(self.request("/api/engine-settings", {"drafts": "off"})[1]["status"], "pending")
+        other = threading.Thread(target=self.svc.fifo.acquire, kwargs={"place": (-1, 0)})
+        other.start()
+        while not self.svc.fifo._line:                                  # it is in line for the turn, before the second change
+            time.sleep(0.01)
+        ends.set()
+        other.join(10)
+        self.assertEqual((self.wait_state("ok")["context"], self.engine.max_context), (16384, 16384))       # and the second waits
+        code, body = self.request("/api/engine-settings", {"context": 65536})
+        self.assertEqual((code, body["context"], body.get("drafts")), (202, 65536, "off"))
+        self.svc.fifo.release()
+        deadline = time.time() + 10
+        while self.svc.settings_queued is not None and time.time() < deadline:
+            time.sleep(0.02)
+        self.assertEqual((page.context_of(self.engine.spawn[1]), page.spec_of(self.engine.spawn[1])), (65536, 0))
+        self.assertEqual(len(self.engine.starts), 2)
+
+    def test_a_change_that_failed_is_not_asked_again_by_the_next_one(self):
+        """(v0.18) Sent during its restart, the next one is applied alone."""
+        self.svc.page_settings["drafts_window"] = 4
+        self.engine.fits = 16384                                        # neither the new context nor the one that runs starts again
+        self.engine.ends.set()
+        begun, ends, restart = threading.Event(), threading.Event(), self.engine.restart
+        self.engine.restart = lambda tries=None: (begun.set(), ends.wait(10), restart(tries))
+        self.request("/api/engine-settings", {"context": 65536})
+        self.assertTrue(begun.wait(10))
+        self.engine.fits = 32768
+        code, body = self.request("/api/engine-settings", {"drafts": "off"})
+        self.assertEqual((code, body["status"], "context" in body), (202, "pending", False))
+        ends.set()
+        deadline = time.time() + 10
+        while self.svc.settings_queued is not None and time.time() < deadline:
+            time.sleep(0.02)
+        self.assertEqual((page.context_of(self.engine.spawn[1]), page.spec_of(self.engine.spawn[1])), (32768, 0))
+        self.assertEqual(self.wait_state("ok", "failed")["status"], "ok")
+
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
 class WaitSaid(unittest.TestCase):
