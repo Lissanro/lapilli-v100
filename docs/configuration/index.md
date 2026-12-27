@@ -334,8 +334,9 @@ A split or a peer's prompt stage keeps it on every card: each stage applies the 
 ## Adapters
 
 LoRA adapters beside the model, chosen by each request (llama.cpp's `lora` field) or by a model name of their own: [LoRA
-adapters](../lora.md). Gemma 4 only, on every matrix of a layer but its experts (q, k, v and the attention's output; gate, up
-and down of the dense MLP). In a config file, paths are relative to the file.
+adapters](../lora.md). Gemma 4, on every matrix of a layer but its experts (q, k, v and the attention's output; gate, up
+and down of the dense MLP); Qwen4-35B-A3B, the Flash-Next and Tinfield-1, on the output head alone. In a config file, paths are
+relative to the file.
 
 <!-- flag rows: server engine -->
 | Setting | Where | Type, values | Default | What it does |

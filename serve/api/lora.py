@@ -54,7 +54,7 @@ def cannot_apply(info) -> str | None:
     if places is None:
         return "lora: this engine cannot apply adapters"
     if places <= 0:
-        return "lora: this model takes no adapters: Lapilli applies them to Gemma 4 for now"
+        return "lora: this model takes no adapters: Lapilli applies them to Gemma 4, Qwen4, Flash-Next and Tinfield-1 for now"
     return None
 
 

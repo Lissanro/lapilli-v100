@@ -333,8 +333,8 @@ const copieLora = (b) => JSON.parse(JSON.stringify(b));
 const nomParDefaut = (f) => String(f || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop().replace(/\.(gguf|safetensors)$/i, "");
 const sansLora = (t) => String(t || "").replace(/^lora: /, "");
 // the server's judgment in the page's language: the two sentences of serve/api/lora.py cannot_apply (another one as the server wrote it)
-const PHRASES_LORA = {"lora: this model takes no adapters: Lapilli applies them to Gemma 4 for now":
-                        ["this model takes no adapters: Lapilli applies them to Gemma 4 for now", "ce modèle ne prend pas d'adaptateurs\u00a0: Lapilli les applique à Gemma 4 pour l'instant"],
+const PHRASES_LORA = {"lora: this model takes no adapters: Lapilli applies them to Gemma 4, Qwen4, Flash-Next and Tinfield-1 for now":
+                        ["this model takes no adapters: Lapilli applies them to Gemma 4, Qwen4, Flash-Next and Tinfield-1 for now", "ce modèle ne prend pas d'adaptateurs\u00a0: Lapilli les applique à Gemma 4, Qwen4, Flash-Next et Tinfield-1 pour l'instant"],
                       "lora: this engine cannot apply adapters": ["this engine cannot apply adapters", "ce moteur ne sait pas appliquer d'adaptateurs"]};
 const pourquoiPasLora = (t) => (PHRASES_LORA[t] ? tr(...PHRASES_LORA[t]) : sansLora(t));
 let loraOuvertPose = false;                            // the block opens once by itself, for a model that has adapters

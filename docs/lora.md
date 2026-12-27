@@ -20,7 +20,19 @@ Back to the [README](../README.md). Every option in one table: [configuration](c
     `lora: this adapter changes the routed experts (ffn_down_exps, 30 layers): not supported on this model yet`.
   - The drafter's layer takes no adapter: its drafts are checked by the model with the adapter, so the words are the same,
     only fewer drafts may be kept.
-- Other models refuse adapters: `lora: this model takes no adapters: Lapilli applies them to Gemma 4 for now`.
+- **Qwen4-35B-A3B, the Flash-Next and Tinfield-1**, on the output head alone (`output.weight` in a GGUF adapter, `lm_head` in a
+  PEFT one): the matrix that gives each word of the vocabulary its score. Such an adapter changes which words come out:
+  [the one this was written for](https://huggingface.co/LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA) keeps stray Chinese words
+  out of answers in other languages. Written by duan78
+  ([pull request 50](https://github.com/chris83-dev/lapilli-v100/pull/50)).
+  - An adapter that changes any other matrix of these models is refused whole:
+    `lora: blk.0.attn_q.weight is not a matrix of this model that an adapter can change`.
+  - While an adapter is loaded, the head scores the whole vocabulary for every request; without one, it scores in full only the
+    words that can still win. Measured on one V100 with the adapter above, Qwen4-35B-A3B: 126 tokens/s for an answer that uses
+    it, 131 for one that does not, 133 with no adapter loaded.
+  - The drafter takes no adapter here either.
+- Other models refuse adapters:
+  `lora: this model takes no adapters: Lapilli applies them to Gemma 4, Qwen4, Flash-Next and Tinfield-1 for now`.
 - **Two formats, as they come**: a GGUF adapter (llama.cpp's `convert_lora_to_gguf.py` writes them), or a PEFT folder
   (`adapter_config.json` beside `adapter_model.safetensors`, what Hugging Face's PEFT saves). rsLoRA is taken.
 - **Never a pickle file** (`.bin`, `.pt`, `.ckpt`): they can run code. Use the safetensors or GGUF form of the adapter.
@@ -29,6 +41,8 @@ Back to the [README](../README.md). Every option in one table: [configuration](c
   applied, and a start line says what was left out.
 - Nothing is skipped in silence: a matrix that does not fit, a setting Lapilli does not run (DoRA, for one), a value that is not
   a finite number: the adapter is refused, and the sentence says why.
+- The server applies them; `basalt-bench --lora FILE` measures a model with one ([quality
+  suite](precision/quality-suite.md#with-a-lora-adapter)). `basalt generate` takes no adapter.
 
 ## Start with an adapter
 

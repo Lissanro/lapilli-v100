@@ -266,8 +266,8 @@ class Placement(unittest.TestCase):
 
     def test_an_engine_that_cannot_stops_the_start(self):
         for info, said in ((False, "lora: this engine cannot apply adapters"),
-                           (0, "lora: this model takes no adapters: Lapilli applies them to Gemma 4 for now"),
-                           ("0", "lora: this model takes no adapters: Lapilli applies them to Gemma 4 for now")):
+                           (0, "lora: this model takes no adapters: Lapilli applies them to Gemma 4, Qwen4, Flash-Next and Tinfield-1 for now"),
+                           ("0", "lora: this model takes no adapters: Lapilli applies them to Gemma 4, Qwen4, Flash-Next and Tinfield-1 for now")):
             with self.subTest(info=info):
                 e = LoraEngine(ByteTokenizer(), "ok", lora=info)
                 with self.assertRaises(EngineStartError) as got:
@@ -427,8 +427,8 @@ class Http(unittest.TestCase):
 
     def test_an_engine_that_cannot_says_so(self):
         for info, said in ((None, "lora: this engine cannot apply adapters"),
-                           (0, "lora: this model takes no adapters: Lapilli applies them to Gemma 4 for now"),
-                           ("0", "lora: this model takes no adapters: Lapilli applies them to Gemma 4 for now")):
+                           (0, "lora: this model takes no adapters: Lapilli applies them to Gemma 4, Qwen4, Flash-Next and Tinfield-1 for now"),
+                           ("0", "lora: this model takes no adapters: Lapilli applies them to Gemma 4, Qwen4, Flash-Next and Tinfield-1 for now")):
             with self.subTest(info=info):
                 if info is None:
                     self.engine.info.pop("lora", None)

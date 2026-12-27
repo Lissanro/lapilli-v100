@@ -181,7 +181,7 @@ class Applied(Route, unittest.TestCase):
         self.assertEqual(view["serving"], {"adapters": [], "names": [], "set_aside_mib": 0, "left_out": []})
 
     def test_a_model_that_takes_no_adapters_says_so_and_offers_nothing(self):
-        for places, said in ((0, "lora: this model takes no adapters: Lapilli applies them to Gemma 4 for now"),
+        for places, said in ((0, "lora: this model takes no adapters: Lapilli applies them to Gemma 4, Qwen4, Flash-Next and Tinfield-1 for now"),
                              (None, "lora: this engine cannot apply adapters")):
             with self.subTest(places=places):
                 self.engine.places = places

@@ -155,7 +155,7 @@ bool LoraBook::command(const std::string& line, basalt::model::LoadedModel& mode
     basalt::lora::Model m;
     model.lora_model(m);
     if (m.sites.empty()) {
-        err = "lora: this model takes no adapters: Lapilli applies them to Gemma 4 for now";
+        err = "lora: this model takes no adapters";
         return false;
     }
     basalt::lora::Names names;
