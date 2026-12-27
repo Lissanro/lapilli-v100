@@ -3,10 +3,19 @@ transfer that failed, asks the server for it again. The page forgot its job as s
 video that takes a minute to come through a slow link was lost by a reload, while the server still had it."""
 from __future__ import annotations
 
+import base64
+import errno
 import json
+import os
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
+from serve import page_conversations as C
+from serve import page_gallery as G
 from serve.tests.page_in_node import NODE, play
+from serve.tests.test_page_header import FRENCH
 
 GESTURES = r"""
   const params = {model: "turbo", prompt: "a cat", width: 64, height: 64, count: 1, seed: 7};
@@ -71,10 +80,10 @@ NOT_KEPT = r"""
       }
       await wait(5);
     }
-    return /\d+ images?/.exec(elements["im-galerie-note"].innerHTML.replace(/<[^>]*>/g, ""))[0];
+    return elements["im-galerie-note"].innerHTML.replace(/<\/span>(?=<)/g, ", ").replace(/<[^>]*>/g, "").replace(/\u00a0/g, " ");
   };
   let undo = null;
-  ctx.annonce = (...x) => { said.push(x.slice(0, 3)); undo = x[4] || undo; return annonce(...x); };
+  ctx.annonce = (...x) => { said.push(x.slice(0, 3).map((t) => t.replace(/\u00a0/g, " "))); undo = x[4] || undo; return annonce(...x); };
   const remove = {dataset: {a: "supprimer"}};                                // the button under the last image
   elements["im-scene"].querySelectorAll = (what) => (what === "[data-a]" ? [remove] : []);
   document.hidden = false; await wait(60);
@@ -83,7 +92,7 @@ NOT_KEPT = r"""
   await wait(600);                                                          // the page asks for its job twice a second
   const made = await serve();
   rev = 2; run(`Imagier.mesures({galerie: {rev: 2}})`);                       // the gallery moved: the page reads its list again
-  const later = await serve(), kept = said.filter((x) => /ept/.test(x[1]));
+  const later = await serve(), kept = said.filter((x) => /ept|gard/.test(x[1]));
   if (!GESTURE) return {before, made, later, said: kept};
   said.length = 0;
   remove.onclick();
@@ -93,32 +102,57 @@ NOT_KEPT = r"""
 """
 
 
+def refused(why: int = errno.ENOSPC, *file) -> str:
+    """What the server's gallery says of an image that it could not write (a full disk, unless told): its own words, and the system's inside."""
+    with tempfile.TemporaryDirectory() as folder, mock.patch.object(G, "_write", side_effect=OSError(why, os.strerror(why), *file)):
+        switch = C.PageConversations(Path(folder))
+        switch.share(True)
+        try:
+            G.PageGallery(Path(folder), switch).put({"id": "a-0", "cree": 1, "prompt": "x"}, {"image": base64.b64encode(b"a picture").decode()})
+        except C.ConversationError as e:
+            return str(e)
+    raise AssertionError("it was written")
+
+
+def note(images: int, but: int = 0) -> str:
+    """The line over the gallery."""
+    return f"{images} image{'s' * (images > 1)}, kept by the server, " + (f"except {but}" if but else "for every device")
+
+
 @unittest.skipUnless(NODE, "node is not installed")
 class AnImageTheServerCouldNotKeep(unittest.TestCase):
     """The server keeps the gallery, and its disk is full: the image showed as kept by the server, then was gone at the gallery's next change."""
 
-    def go(self, why: str | None, made: int, kept: list, then_delete=False) -> dict:
+    def go(self, why: str | None, made: int, kept: list, then_delete=False, french=False) -> dict:
         script = NOT_KEPT.replace("WHY", json.dumps(why)).replace("MADE", json.dumps(["a picture"] * made)).replace("KEPT", json.dumps(kept))
         script = script.replace("GESTURE", json.dumps(then_delete))
-        got = play(script, {"partage-actif": True, "partage-periode": "p1", "images.travail": {"id": "job1"}}, ("lapilli-images.js",))
-        self.assertEqual((got.pop("broken"), got.pop("before")), ([], "1 image"))
+        got = play(script, {"partage-actif": True, "partage-periode": "p1", "images.travail": {"id": "job1"}}, ("lapilli-images.js",),
+                   FRENCH if french else "")
+        before = "1 image, gardée par le serveur, pour tous les appareils" if french else note(1)
+        self.assertEqual((got.pop("broken"), got.pop("before")), ([], before))
         return got
 
     def test_the_page_says_it_and_holds_it(self):
-        why = "the item could not be written: [Errno 28] No space left on device"
-        said = "The item could not be written: [Errno 28] No space left on device. Download %s before you close this page."
-        self.assertEqual(self.go(why, 1, []), {"made": "2 images", "later": "2 images", "said": [["alerte", "Not kept by the server", said % "it"]]})
-        # two images, and room for the first one only: shown once
-        self.assertEqual(self.go(why, 2, ["job1"]),
-                         {"made": "3 images", "later": "3 images", "said": [["alerte", "Not kept by the server", said % "them"]]})
+        said = "The item could not be written: [Errno 28] No space left on device. Download %s before you close the page."
+        one, two = [["alerte", "Not kept by the server", said % them] for them in ("this image", "these images")]
+        self.assertEqual(self.go(refused(), 1, []), {"made": note(2, but=1), "later": note(2, but=1), "said": [one]})
+        # two images, and room for the first one only: shown once, and its next reading of the server's list tells which one is there
+        self.assertEqual(self.go(refused(), 2, ["job1"]), {"made": note(3, but=2), "later": note(3, but=1), "said": [two]})
+
+    def test_all_of_it_in_french(self):
+        line = "2 images, gardées par le serveur, sauf 1"
+        for sentence, why in ((refused(), "le disque est plein"), (refused(errno.EACCES, "a-0.png"), "accès refusé : 'a-0.png'")):
+            with self.subTest(sentence):
+                said = f"L'élément n'a pas pu être écrit : {why}. Télécharge cette image avant de fermer la page."
+                self.assertEqual(self.go(sentence, 1, [], french=True),
+                                 {"made": line, "later": line, "said": [["alerte", "Pas gardée par le serveur", said]]})
 
     def test_it_is_deleted_without_the_server_and_comes_back_with_undo(self):
         """The server never had it, and its full disk takes no deletion either."""
-        why = "the gallery's state could not be written: [Errno 28] No space left on device"
-        self.assertEqual(self.go(why, 1, [], then_delete=True), {"removed": "1 image", "told": ["Image deleted"], "back": "2 images"})
+        self.assertEqual(self.go(refused(), 1, [], then_delete=True), {"removed": note(1), "told": ["Image deleted"], "back": note(2, but=1)})
 
     def test_one_that_was_kept_then_deleted_elsewhere_goes(self):
-        self.assertEqual(self.go(None, 1, []), {"made": "2 images", "later": "1 image", "said": []})
+        self.assertEqual(self.go(None, 1, []), {"made": note(2), "later": note(1), "said": []})
 
 
 # the browser's IndexedDB, with one image of before; what it does of a new one: REFUSED, [the error's name, whether the request says it too]
@@ -174,8 +208,8 @@ class AnImageTheBrowserCouldNotKeep(unittest.TestCase):
         return got
 
     def test_the_page_says_it_and_holds_it(self):
-        full = "The browser's storage is full: delete some images from the gallery. Download it before you close this page."
-        private = "The gallery could not be written (UnknownError). Download it before you close this page."
+        full = "The browser's storage is full: delete some images from the gallery. Download this image before you close the page."
+        private = "The gallery could not be written (UnknownError). Download this image before you close the page."
         for browser, refused, why in (("Chromium, full", ["QuotaExceededError", False], full), ("Firefox, full", ["QuotaExceededError", True], full),
                                       ("Safari's private window", ["UnknownError", True], private)):
             with self.subTest(browser):

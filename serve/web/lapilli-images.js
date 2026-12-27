@@ -723,7 +723,7 @@ const Imagier = (() => {
   async function garderImages(fiches, refus = null) {  // (v0.18) refus: why the server could not keep them
     galerie = fiches.concat(galerie.filter((g) => !fiches.some((f) => f.id === g.id))).sort(ordre);
     if (refus) for (const f of fiches) f.seule = true;  // in this page only: they stay in its list
-    const n = fiches.length > 1, sinon = tr(`Download ${n ? "them" : "it"} before you close this page.`, `Télécharge-${n ? "les" : "la"} avant de fermer cette page.`);
+    const n = fiches.length > 1, quoi = n ? ["these images", "ces images"] : fiches[0].video ? ["this video", "cette vidéo"] : ["this image", "cette image"], sinon = tr(`Download ${quoi[0]} before you close the page.`, `Télécharge ${quoi[1]} avant de fermer la page.`);
     if (refus) annonce("alerte", tr("Not kept by the server", `Pas gardée${n ? "s" : ""} par le serveur`), `${phrase(trServeur(refus))} ${sinon}`, 10000);
     if (distant || attenteG) return;                 // (v0.9) the server kept them as the job finished
     if (!base) return;
@@ -797,10 +797,10 @@ const Imagier = (() => {
     const nv = galerie.filter((g) => g.video).length, ni = n - nv, nr = galerie.filter((g) => g.seule).length;
     // where they are kept, once: an empty gallery's own sentence says it (never twice, never "kept" where it is not); short
     // enough for one line at phone width ("…for this page" made the Images view scroll sideways at 390 px, in French)
-    const ou = !n && !attenteG ? "" : distant || attenteG ? tr("kept by the server, for every device", n === 1 ? "gardée par le serveur, pour tous les appareils" : "gardées par le serveur, pour tous les appareils")
-      : stockage === "absent" ? tr("not kept: this browser blocks storage", `${n === 1 ? "pas gardée" : "pas gardées"}\u00a0: ce navigateur bloque le stockage`)
-      : nr === n ? tr("not kept in this browser", n === 1 ? "pas gardée dans ce navigateur" : "pas gardées dans ce navigateur")
-      : nr ? tr(`kept in this browser, except ${nf(nr)}`, `gardées dans ce navigateur, sauf ${nf(nr)}`) : tr("kept in this browser", n === 1 ? "gardée dans ce navigateur" : "gardées dans ce navigateur");
+    const ici = distant || attenteG ? ["by the server", "par le serveur"] : ["in this browser", "dans ce navigateur"], gardee = n === 1 ? "gardée" : "gardées";
+    const ou = !n && !attenteG ? "" : !distant && !attenteG && stockage === "absent" ? tr("not kept: this browser blocks storage", `pas ${gardee}\u00a0: ce navigateur bloque le stockage`)
+      : nr && nr === n ? tr(`not kept ${ici[0]}`, `pas ${gardee} ${ici[1]}`) : nr ? tr(`kept ${ici[0]}, except ${nf(nr)}`, `gardées ${ici[1]}, sauf ${nf(nr)}`)
+      : distant || attenteG ? tr("kept by the server, for every device", `${gardee} par le serveur, pour tous les appareils`) : tr("kept in this browser", `${gardee} dans ce navigateur`);
     $("im-galerie-note").innerHTML = morceaux([ni ? tr(`${nf(ni)} ${ni > 1 ? "images" : "image"}`, `${nf(ni)}\u00a0${ni > 1 ? "images" : "image"}`) : "", nv ? tr(`${nf(nv)} ${nv > 1 ? "videos" : "video"}`, `${nf(nv)}\u00a0${nv > 1 ? "vidéos" : "vidéo"}`) : "", ou]);
     if (attenteG) {                                  // (v0.9) the server's gallery has not come yet: never this browser's in its place
       boite.innerHTML = `<p class="im-galerie__vide doux">${tr("Reading the gallery…", "Lecture de la galerie…")}</p>`;
