@@ -83,7 +83,8 @@ width from the pack; the GDN and attention kernels are shared with Flash-Next.
 On by default with the published DFlash 2 pack's drafter; `--spec N` caps the window (default 16, at most 16), `--spec 0` turns it off. The block
 drafter runs its block of 8 rows, and a wider block (up to the window) after windows whose drafts were all taken, and offers
 every draft of the block; the draft policy reads each draft's confidence to pick the window. Without it the MTP layer drafts one
-token per step. `--suffix-draft N` (default 3, `0` = off)
+token per step. (Lapilli) On one V100 the pack's MTP layer is loaded beside the block drafter when both fit; in the solo session (one
+request at a time) it drafts where a reply's windows keep few drafts (prose, some languages). `--suffix-draft N` (default 3, `0` = off)
 also fills a window from an earlier repeat of at least N tokens in the context, where the draft policy expects it to pay.
 Output is exactly plain decoding's: a row's arithmetic does not depend on the window's rows, drafted or not, alone or batched.
 A sampled request without a `seed` draws the block drafter's drafts and keeps them by speculative sampling: its tokens follow the
@@ -95,7 +96,8 @@ option ([conversion](../model-file/qwen38-27b.md#ubtree-drafter)). Its trained b
 per depth. The selector builds a tree of 16 verification nodes by default; `--spec` caps that budget, up to 32
 ((Lapilli) up to 16 on a V100, where this drafter has not been tested).
 A tree consisting of one chain uses the ordinary causal verifier; branches use ancestor-masked attention and recurrent
-state updates. Sampled requests use causal chains; narrow lists without a seed use rejection sampling.
+state updates. (Lapilli) By default each tree keeps only its longest path, one such chain; `BASALT_UBTREE_BRANCHES=1` keeps the
+branches. Sampled requests use causal chains; narrow lists without a seed use rejection sampling.
 The draft backbone batches across slots; pending trees verify individually. Tree arithmetic can change rounding and
 greedy output ([precision](../precision/qwen38-27b.md#ubtree-verification)).
 

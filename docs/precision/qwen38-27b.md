@@ -146,7 +146,8 @@ plain rule, which is exact too.
 UBTree uses the same target weights. Its branching verifier computes the recurrent state through ancestor contributions,
 which reorders floating-point operations relative to a linear window. Greedy output can consequently differ from plain
 decoding. A proposal with at least seven eighths of its nodes on one path keeps that path and uses ordinary causal
-verification. Sampled requests use causal chains, keeping random draws indexed by token position. Narrow lists without a
+verification; (Lapilli) every proposal does, unless `BASALT_UBTREE_BRANCHES=1` is set.
+Sampled requests use causal chains, keeping random draws indexed by token position. Narrow lists without a
 seed use the rejection sampler described above, with 64 selector candidates.
 
 On 100 fixed wikitext chunks (25,500 scored rows, int8 KV), T=3 teacher-forced windows routed through the ancestry kernels
