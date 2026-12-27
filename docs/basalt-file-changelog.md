@@ -5,7 +5,7 @@ The version is the `u32` after the magic in the file's header. The engine reads 
 
 ## Version 3
 
-The current version, written for every pack, in one file or in parts. Its sections are version 2's.
+The current version, written for a pack in parts; a pack of one file is written as version 2. Its sections are version 2's.
 
 - **Parts:** a pack may come in files `NAME-01.basalt`, `NAME-02.basalt`, ...; the header's reserved bytes hold the file's
   part number, the number of later parts and the pack id, a section entry names the part that holds it, and part 1's index
@@ -15,7 +15,7 @@ The current version, written for every pack, in one file or in parts. Its sectio
 
 ## Version 2
 
-Still read (a pack of one file). The engine refuses version 1 files and names
+Still written and read (a pack of one file). The engine refuses version 1 files and names
 [tools/migrations/basalt_v1_to_v2.py](../tools/migrations/README.md), which writes a version 2 file from a version 1 file without a
 download or any re-quantizing.
 
