@@ -83,7 +83,7 @@ bool Session::forward(const int32_t* tokens, int rows, int64_t pos0, int head, c
                     embed_streams(m_.embedding(), w_.io, rows, g_.n_embd, w_.streams, stream_);
                     body(w_, rows, head, keys, true, -1, vhead);
                     using Priority = core::CapturedGraph::Priority;
-                    static const bool mixer_first = core::exp_flag("m5_mixer_first", 0) != 0;   // (Lapilli) as the streams' (session.cpp)
+                    static const bool mixer_first = core::exp_flag("m5_mixer_first", 1) != 0;   // (Lapilli) as the streams' (session.cpp)
                     ok = gr.end(stream_, err, ex->peer() && !mixer_first ? Priority::Launch : Priority::Captured) && gr.launch(stream_, err);
                 }
                 if (ok) {
@@ -460,7 +460,7 @@ void Session::body(Work& w, int rows, int head, int64_t keys, bool window, int o
         }
         // After sparse attention the card's experts can finish before the shared MLP. Collect
         // and project the routed rows on their own stream while the mixer writes its update.
-        // (Lapilli) `--exp m5_peer_overlap=1`: beside a second card too, as Basalt has it since 0.11.0 (ab3354e30); to measure on V100s.
+        // (Lapilli) `--exp m5_peer_overlap=1`: beside a second card too, as Basalt has it since 0.11.0 (ab3354e30). Off: two V100s gain nothing by it.
         static const bool beside_peer = core::exp_flag("m5_peer_overlap", 0) != 0;
         const bool overlap = fork && b.moe.layer >= 0 && b.b.kind == Kind::Sdsa && (beside_peer || !m_.experts()->peer());
         const auto finish = [&] {

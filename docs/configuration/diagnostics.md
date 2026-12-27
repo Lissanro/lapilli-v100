@@ -283,10 +283,10 @@ On the models of one card (Qwen3.8-27B, DaisyRose-27B, Qwen3.6-35B-A3B), `BASALT
 - `--exp prompt_chunks_v70=N`: a prompt of more than N tokens (48 by default) is read in chunks of up to 8,192, each V100 computing the
   experts it holds. With 0, or while an expert is on no card, a prompt is read 16 tokens at a time.
 - `--exp prompt_chunk_rows_v70=M`: those chunks have at most M tokens (in steps of 512).
-- `--exp m5_peer_overlap=1`: with two cards, a sparse-attention layer collects its experts while its shared MLP runs, as with one card. Off until
-  it is measured.
-- `--exp m5_mixer_first=1`: with two cards, the mixer's kernels go before the experts' on the first card, as with one card. Off until it is
-  measured.
+- `--exp m5_mixer_first=0`: with two cards, the experts' kernels go before the mixer's on the first card. By default the mixer goes first, as
+  with one card: two V100s write 5% to 6% faster, two replies at once 8% faster, and read a prompt as fast. No value changes.
+- `--exp m5_peer_overlap=1`: with two cards, a sparse-attention layer collects its experts while its shared MLP runs, as with one card. Off: two
+  V100s write structured text 1% slower with it, conversation and prose up to 1% faster.
 - `--exp image_f16_v70=0`: the image encoder's rows and weights stay in BF16, as on other cards. A V100's tensor cores multiply no BF16, so it is
   slower; by default they are FP16 there.
 

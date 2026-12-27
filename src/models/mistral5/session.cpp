@@ -373,12 +373,11 @@ bool Mistral5Model::shared_init(std::string& err) {
     if (tp2_) return shared_init_tp2(err);
     int prio_least = 0, prio_greatest = 0;
     cudaDeviceGetStreamPriorityRange(&prio_least, &prio_greatest);
-    // On one card let the mixer's short kernels run between waves of the routed products.
-    // A peer tier keeps the side stream at high priority for its handoffs.
-    // (Lapilli) `--exp m5_mixer_first=1`: the mixer goes first there too, as Basalt has it since 0.11.0 (c9b9c220e); to measure on V100s.
-    const bool peer = experts_->peer() && core::exp_flag("m5_mixer_first", 0) == 0;
-    if (cudaStreamCreateWithPriority(&stream_[0], cudaStreamNonBlocking, peer ? 0 : prio_greatest) != cudaSuccess ||
-        cudaStreamCreateWithPriority(&side_[0], cudaStreamNonBlocking, peer ? prio_greatest : 0) != cudaSuccess) {
+    // Let the mixer's short kernels run between waves of the routed products.
+    // (Lapilli) `--exp m5_mixer_first=0`: beside a peer tier the side stream goes first instead, for its handoffs.
+    const bool side_first = experts_->peer() && core::exp_flag("m5_mixer_first", 1) == 0;
+    if (cudaStreamCreateWithPriority(&stream_[0], cudaStreamNonBlocking, side_first ? 0 : prio_greatest) != cudaSuccess ||
+        cudaStreamCreateWithPriority(&side_[0], cudaStreamNonBlocking, side_first ? prio_greatest : 0) != cudaSuccess) {
         err = "cannot create a stream";
         return false;
     }
