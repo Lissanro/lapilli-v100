@@ -67,7 +67,8 @@ docker run --rm --runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=all \
 folder per model under `~/.cache/basalt`, where `HOME` points: its engine log and, when the conversation disk tier is on, that
 tier. A pack is read where it lies, so the packs go on `/models` and the config names them by their mount path
 (`/models/<pack>.basalt`); paths in the config are relative to the config file. The entrypoint is
-`basalt serve --config /data/basalt_config.json --host 0.0.0.0` and arguments after the image name follow it (`--api-key KEY`).
+`basalt serve --config /data/basalt_config.json --host 0.0.0.0 --voice-dir /data/voice` and arguments after the image name follow it
+(`--api-key KEY`).
 The served port is `server.port` (8080) and the mapped host port has to match it; `--gpu` names the cards the container sees.
 
 The image also holds [speech.cpp](https://github.com/nyosegawa/speech.cpp), built for sm_70, for [the voice](voice.md): its large ear and
@@ -107,8 +108,8 @@ the release archives do not include them). Linux: the distribution's runtime pac
 on 24.04), found by the system loader. Windows: a shared FFmpeg build (`avformat-62.dll` for 8, `avformat-63.dll` for 9, and the rest, from gyan.dev or BtbN) beside
 `basalt.exe` or in a `PATH` directory; the current directory is never searched. Without them video is off and the server says why.
 `basalt doctor` prints `video input: <release> from <path>` when they load, or a warning with the reason when they do not.
-GPU decoding needs an FFmpeg build with NVDEC (the distribution packages and the gyan.dev and BtbN builds have it); without it
-frames decode on the CPU.
+GPU decoding (`--vision` with a GPU number only) needs an FFmpeg build with NVDEC (the distribution packages and the gyan.dev and BtbN
+builds have it); without it frames decode on the CPU.
 
 ## WSL2
 

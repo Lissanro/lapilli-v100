@@ -110,7 +110,7 @@ the windows' measured times instead (continuous batching's `DraftCost`; `BASALT_
 ## Images and video
 
 `--vision dynamic`, a GPU number or `cpu` ([vision](../running.md#vision---vision)). Video works with images on and FFmpeg on the
-machine; frames decode on the GPU with NVDEC ([video](../running.md#video)).
+machine; with `dynamic` its frames decode on the CPU, with a GPU number on that card ([video](../running.md#video)).
 
 ## Chat, thinking and tools
 
