@@ -166,6 +166,15 @@ class TwoTabs(unittest.TestCase):
           return {kept: kept().map((c) => c.titre), here: list(), said};""")
         self.assertEqual(got, {"kept": ["theirs"], "here": ["theirs", "mine"], "said": []})
 
+    def test_no_room_for_the_images_loses_no_conversation(self):
+        """The two lists were written with the images this browser had already left out, so not at all."""
+        got = self.go("""
+          ctx.localStorage.setItem = full(4000);
+          photos(3, 1300); await ask("look");                                  // the first one stays out of what is kept
+          old([theirs("theirs")]);
+          return {kept: kept().map((c) => c.titre), said};""")
+        self.assertEqual(got, {"kept": ["theirs", "mine"], "said": ["Images removed from the browser"]})
+
     def test_one_deleted_here_does_not_come_back_with_its_list(self):
         got = self.go("""
           const all = [theirs("theirs", 5), theirs("on", 5), theirs("undone", 5), mine], read = () => run("memoire.conversations().liste").map((c) => c.titre);
