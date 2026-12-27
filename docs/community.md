@@ -2,8 +2,8 @@
 
 [basaltllm.com/community](https://basaltllm.com/community/) lists benchmark runs submitted by users, all taken with the same preset so the rows compare. Each run is one file, `docs/community/runs/<model>/<id>.json`, and the preset all of them share is `docs/community/preset.json`. When a run lands on `main`, an action copies the files into the table the page reads, so a merged run shows up within minutes.
 
-(Lapilli) This page is Basalt's, and so is its table. The runs that people shared on their V100s are in the
-[README](../README.md#tested-by-the-community).
+(Lapilli) This page is Basalt's, and so is its table: its check refuses a run made with Lapilli, whose `commit` is not on Basalt's main
+branch. The runs that people shared on their V100s are in the [README](../README.md#tested-by-the-community).
 
 ## Add your run
 
@@ -15,7 +15,13 @@
 
 Release archives omit `docs/community/` and `tools/check_benchmarks.py`. Clone the repository at your release tag and pass `--community-dir CLONE/docs/community` to `basalt-bench --community`. Run the checker and commit the row from that clone, then open a pull request from your fork. The archive alone cannot submit a run.
 
-The row records `engine_version` (the Basalt executable version, such as `0.7.0`, alongside the commit hash), `model` (`Qwen3.8-Flash-Next`, `Qwen3.8-27B`, `Qwen3.6-35B-A3B`, `Qwen4-35B-A3B`, `DeepSeek-V4.1-Flash`, `Hy4-flash`, `Inkling-2-Mini`, `ERNIE-5.5-Flash`, `Gemma-4-26B-A4B`, `Gemma-4-31B` or `Gemma-4-12B`, the name the model's adapter reports for the pack's architecture, not its file name), `quant`, the pack's weight format as the engine reads it - the UD packs, which mix their expert block types, are recorded under the UD tag in their name, e.g. `IQ2_XS` - and `kv`, the KV cache format the run used: the preset passes `--kv int8` to Flash-Next, the 27B, Qwen4-35B-A3B and Inkling 2 Mini and `--kv fp8` to DeepSeek and ERNIE-5.5-Flash, and a model that takes neither runs its own format (Hy4-flash and Gemma 4 run their default, `fp16`). Rows of different models are not comparable.
+The row records `engine_version` (the Basalt executable version, such as `0.7.0`, alongside the commit hash), `model` (`Qwen3.8-Flash-Next`, `Qwen3.8-27B`,
+`Qwen3.6-35B-A3B`, `Qwen4-35B-A3B`, `DeepSeek-V4.1-Flash`, `Hy4-flash`, `Inkling-2-Mini`, `ERNIE-5.5-Flash`, `Gemma-4-26B-A4B`, `Gemma-4-31B`, `Gemma-4-12B`,
+`GLM-5.3-Flash`, `Mistral-5-Nano` or `Muse-Glimmer-1.5-30B`, the name the model's adapter reports for the pack's architecture, not its file name), `quant`,
+the pack's weight format as the engine reads it - the UD packs, which mix their expert block types, are recorded under the UD tag in their name, e.g.
+`IQ2_XS` - and `kv`, the KV cache format the run used: the preset passes `--kv int8` to the models that take it (Flash-Next, the 27B, Qwen3.6-35B-A3B,
+Qwen4-35B-A3B, Inkling 2 Mini, Mistral 5 Nano and Muse Glimmer 1.5) and `--kv fp8` to DeepSeek and ERNIE-5.5-Flash, and the others run their own format
+(Hy4-flash and Gemma 4 their default, `fp16`). Rows of different models are not comparable.
 
 You need enough free RAM that no expert is read from the SSD; the bench checks this and refuses to print a row otherwise. The 27B has no experts: the bench instead refuses a row if any of its weights sit in host RAM; its token embedding, which the engine keeps in page-locked RAM by design, and the `--vision dynamic` encoder, which waits in RAM and loads per request, do not count.
 
