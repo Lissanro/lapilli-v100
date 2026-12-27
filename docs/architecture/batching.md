@@ -17,8 +17,8 @@ own conversation differs:
 
 ## The interface
 
-The interface is `include/basalt/model/adapter.hpp`; the shared serve rounds (`src/program/serve/batch_round.cpp`) drive it,
-from the shared engine (`session_engine.cpp`) and from a model's own serving runtime alike. Every model batches through it:
+The interface is `include/basalt/model/adapter.hpp`; the shared serve rounds (`src/program/serve/batch_round.cpp`) drive it
+from the one serving runtime of every model (`session_engine.cpp`). Every model batches through it:
 one batching path, no model-specific batching mode.
 
 - **Sessions are slots.** A model makes one `ModelSession` per slot (`LoadRequest::sessions`). A session owns its
@@ -279,7 +279,7 @@ How each model sits on the driver: its state, the kernels that read it, its cap 
 ### Qwen3.8-Flash-Next
 
 - **State:** per slot a session state carved like the solo session's (on one card slot 0 is the solo session): the GDN
-  recurrences and convolution histories, the QSA layers' INT8 K/V (elastic: cells backed out of the expert cache's tail on
+  recurrences and convolution histories, the QSA layers' K/V (elastic: cells backed out of the expert cache's tail on
   demand) with the indexer's tails and pooled rows, and the PLE history. The drafter's K/V is the drafter's store of the
   slot.
 - **Kernels:** the verifier's batch window (`Verifier::run_slot_segs`) runs segments of several slots over their own
@@ -290,8 +290,8 @@ How each model sits on the driver: its state, the kernels that read it, its cap 
   follow. `draft_batch` runs the draft chain of each slot that goes on, stopped by its own length rule (`own_window`, so the
   windows take max-min fair shares); when the window holds as many rows as slots, the slots likeliest to use drafts make
   them and the others only advance their draft K/V. Between rounds the runtime backs each slot's next cells (a slot whose
-  cells wait for a prompt read beside it sits the round out, `slot_ready`) and steps the adaptive tier. The runtime's own
-  serving (prompt split, peer tier, conversation cache, the solo loop) stays its own.
+  cells wait for a prompt read beside it sits the round out, `slot_ready`) and steps the adaptive tier. The prompt split, the
+  elastic KV and the expert tiers are its engine's own; the conversation cache and the solo loop are the shared ones.
 - **Cap:** Each slot contributes up to 16 rows (`kSegMaxT`) to a batch. A solo window can take up to 32 rows
   (`kVerifySegMaxT`; (Lapilli) 16 on a V100). A batch holds up to 64 rows with host planning (`kVerifyHostMaxT`) or 256 when every expert
   is resident (`kVerifyMaxT`). The batch identity tool uses `--max-running 1` with `--kv int8` as its reference.
