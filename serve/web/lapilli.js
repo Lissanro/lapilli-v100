@@ -1313,7 +1313,7 @@ async function relever() {
     const r = await fetch(Api.vers(vue === "experts" ? "metrics?experts=full" : "metrics"), {cache: "no-store", headers: entetes(),
       signal: AbortSignal.timeout && AbortSignal.timeout(vue === "experts" ? 60000 : 10000)});   // (v0.18) a frozen machine never answers: "Ready" stayed
     if (r.status === 401) {
-      poserPastille("horsligne", tr("API key required", "Clé d'API requise"));
+      poserPastille("horsligne", tr("API key required", "Clé d'API requise"), tr("Key required", "Clé requise"));
       $("gpus-haut").hidden = true;                  // (v0.16) no reading: no card figure
       $("champ-cle").hidden = false;
       if (!cleAvertie) {
@@ -1363,7 +1363,7 @@ async function relever() {
     }
   } catch (e) {
     if (++echecs === 3) {
-      poserPastille("horsligne", tr("Server unreachable", "Serveur injoignable")); Api.perdue(e);
+      poserPastille("horsligne", tr("Server unreachable", "Serveur injoignable"), tr("Unreachable", "Injoignable")); Api.perdue(e);
       $("gpus-haut").hidden = true;                  // (v0.16) the last readings are no longer the cards' own
       if (enCours) activite();
     }
@@ -1374,13 +1374,13 @@ async function relever() {
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) relever(); });
 
-function poserPastille(etat, texte) {
+function poserPastille(etat, texte, court = texte) {
   $("pastille").dataset.etat = etat;
   identiteApropos(etat, texte);
   // its first word in a piece of its own that does not shrink: on a narrow header the rest gives way ("Thinking ·…"),
-  // never the word ("Thinki…"); the text stays whole for whoever reads it (textContent). A no-break space joins two
-  // words into one ("Au repos" in French: never "Au…")
-  const el = $("pastille-texte"), t = String(texte), i = t.search(/[ ·]/);
+  // never the word ("Thinki…"). A no-break space joins two words into one ("Au repos" in French: never "Au…"). `court`: what a
+  // phone's header says of a state whose first word says nothing alone ("Unreachable", not "Server unrea…")
+  const el = $("pastille-texte"), t = String(matchMedia("(max-width: 560px)").matches ? court : texte), i = t.search(/[ ·]/);
   if (el.textContent === t) return;
   el.textContent = "";
   const mot = document.createElement("span");
@@ -1430,15 +1430,15 @@ function dessinerPastille(m) {
   }
   if (Pause.pastille(m)) return;
   const e = etatDe(live);
-  const pct = (live.load || {}).percent;
-  const lu = partLue(live);
+  const pct = (live.load || {}).percent, lu = partLue(live);
+  const pret = live.state === "unloaded" && m.images && m.images.server === "ready" && (m.images.loaded === "video" ? "video" : "image");
   const textes = {
     chargement: tr(`Loading${pct != null ? ` · ${nf(pct)}%` : ""}`, `Chargement${pct != null ? ` · ${nf(pct)}\u00a0%` : ""}`),
     lecture: tr(`Reading${lu != null ? ` · ${nf(lu * 100)}%` : ""}`, `Lecture${lu != null ? ` · ${nf(lu * 100)}\u00a0%` : ""}`),
     reflexion: tr(`Thinking${live.tok_s ? ` · ${nf(live.tok_s, 1)} tokens/s` : ""}`, `Réflexion${live.tok_s ? ` · ${nf(live.tok_s, 1)}\u00a0jetons/s` : ""}`),
     ecriture: tr(`Writing${live.tok_s ? ` · ${nf(live.tok_s, 1)} tokens/s` : ""}`, `Écriture${live.tok_s ? ` · ${nf(live.tok_s, 1)}\u00a0jetons/s` : ""}`),
-    attente: live.state === "unloaded" ? (m.images && m.images.server === "ready"
-      ? (m.images.loaded === "video" ? tr("Video model loaded", "Modèle vidéo chargé") : tr("Image model loaded", "Modèle d'images chargé")) : tr("Not\u00a0loaded", "Pas\u00a0chargé"))
+    attente: pret ? (pret === "video" ? tr("Video model loaded", "Modèle vidéo chargé") : tr("Image model loaded", "Modèle d'images chargé"))
+      : live.state === "unloaded" ? tr("Not\u00a0loaded", "Pas\u00a0chargé")
       : live.state === "asleep" ? tr("Asleep", "En\u00a0veille") : tr(`Waiting · ${nf(live.queued)}`, `En\u00a0attente · ${nf(live.queued)}`),
     repos: tr("Idle", "Au\u00a0repos"),
   };
@@ -1446,7 +1446,7 @@ function dessinerPastille(m) {
   if (live.queued > 0 && e !== "attente") t += tr(` · ${nf(live.queued)} waiting`, ` · ${nf(live.queued)} en attente`);
   const im = m.images, enAttente = im ? (im.job ? 1 : 0) + (im.queued || 0) : 0;   // images waiting for the GPUs
   if (enAttente) t += tr(` · ${nf(enAttente)} ${enAttente > 1 ? "images" : "image"} waiting`, ` · ${nf(enAttente)} ${enAttente > 1 ? "images" : "image"} en attente`);
-  poserPastille(e, t);
+  poserPastille(e, t, !pret ? t : pret === "video" ? tr("Video model", "Mode vidéo") : tr("Image model", "Mode images"));
 }
 /** (v0.16) Beside the pill, the cards the model runs on: each one's VRAM in use with its bar, its power and its load, from the
  *  reading the page already takes each second (GET /metrics: hardware.gpus, the server's one-second sampler; engine.gpu_indices,

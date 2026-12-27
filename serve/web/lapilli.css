@@ -1395,11 +1395,11 @@ div.outil__cle { margin: 0 0 6px; }
   #btn-arreter .btn__texte { display: none; }
   .reglage-puce { width: 36px; padding: 0; justify-content: center; flex: none; }
   .reglage-puce span { display: none; }
-  .entete { gap: 4px; padding: 0 8px 0 6px; }
-  .onglets { margin-left: 0; gap: 2px; padding: 3px; }
-  /* French is longer: "Chargement" must fit whole in the status pill at 390 px (19 px were missing, measured by the
-     bench): the tabs give 1 px on each side, the empty space of the header its 8 px, the pill 1 px of padding and of gap */
-  .onglet { padding: 0 8px; }
+  .entete { gap: 2px; padding: 0 4px; }
+  .onglets { margin-left: 0; gap: 0; padding: 3px; }
+  /* the status pill says each state in whole words beside five tabs, down to 360 px: "Unreachable", "Mode images", "Chargement"
+     ("Au repos" lost its last letter there): the header gives its gaps, the tabs 2 px on each side, the pill 2 px */
+  .onglet { padding: 0 7px; }
   .entete__espace { min-width: 0; }
   /* the busiest experts in French (GARDÉ SUR, CARTE 0, ACTUEL) were 31 px wider than their card at 390 px, measured:
      its cells give 4 px on each side, on a phone only */
@@ -1410,7 +1410,7 @@ div.outil__cle { margin: 0 0 6px; }
      had with four tabs, and the tabs keep their size for a finger */
   .entete:has(#onglet-images:not([hidden])) .marque { display: none; }
   .marque { padding: 4px 2px; }
-  .pastille { padding: 0 9px; gap: 7px; }
+  .pastille { padding: 0 7px; gap: 6px; }
   .accueil__titre { font-size: 23px; }
 }
 @media (max-width: 560px) {
