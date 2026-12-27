@@ -4,7 +4,7 @@ Where Inkling 2 Mini rounds and how its output compares. Guide: [Inkling 2 Mini]
 Method: the [quality suite](quality-suite.md) (preferred). The KLD, PPL and top-1 figures on this page were measured with [wikitext KLD](quality.md#wikitext-kld).
 
 (Lapilli) The scores and speeds of this page are Basalt's, measured on Blackwell cards. A V100 runs these steps on its own kernels
-([V100](../v100.md)); its scores are in the [README](../../README.md#the-models). It does not take `--kv nvfp4`.
+([V100](../v100.md)); its scores are in the [README](../../README.md#the-models). It takes neither `--kv nvfp4` nor the MX8 pack.
 
 ## Summary
 
@@ -48,7 +48,7 @@ Formats measured for layers 20 to 23 over 20 chunks: native MXFP8 0.00265 KLD, Q
 | Q8_0 projections (`w.proj`, `w.out`), head | Q8_0 (loaded into `q8_planes` for `w.proj`/`w.out`) | q8_1 activations via `native_q8_planes_mmvq` (decode, bitwise `native_q8_0_mmvq`); block-32 Q8_0 2-CTA TMA int8 tensor cores (`prefill::q8`, prompt); fp32 logits, softcap 30 |
 | Router | F32 | fp32 sigmoid, top 8 |
 | Attention-residual mixes, controllers, norms | F32, BF16 weights | fp32 |
-| Attention caches | fp16, int8 (`--kv int8`: signed codes with an FP16 scale per 64 channels), fp8 (E4M3, unit scale), or nvfp4 (`--kv nvfp4`: E2M1 codes with an E4M3 scale per 16 channels and 128-point Hadamard rotation on K/Q for the 8 full visits; fixed sliding-window rings in FP8) | decode: fp32 scores and softmax (a full int8 cache at 32,768 keys and more, and full fp16/fp8/nvfp4 caches: fp16 tensor-core tiles, [below](#attention-caches)); prompt: values dequantized to fp16 tiles, fp32 accumulation |
+| Attention caches | fp16, int8 (`--kv int8`: signed codes with an FP16 scale per 64 channels), fp8 (E4M3, unit scale), or nvfp4 (`--kv nvfp4`: E2M1 codes with an E4M3 scale per 16 channels and 128-point Hadamard rotation on K/Q for the 8 full visits; fixed sliding-window rings in FP8) | decode: fp32 scores and softmax (a full int8 cache at 32,768 keys and more, and full fp16/fp8/nvfp4 caches: fp16 tensor-core tiles, [below](#attention-caches); (Lapilli) on a V100 none of them: fp32 at any depth); prompt: values dequantized to fp16 tiles, fp32 accumulation |
 | Short-convolution state | fp32 | fp32 |
 
 A decode row's arithmetic does not depend on how many rows share its window. Prompt chunks round differently from decoded rows;
@@ -86,9 +86,11 @@ as fast as through MMQ.
   64 slices; at a smaller count, more rows. Moving the slice boundaries changes the fp32 merge order and, in the
   tensor-core reader, the running maximum a tile's probabilities are taken against before they round to fp16, so such a
   row can round differently from a card with another count. On one card, a row's bits do not depend on its window. FP16
-  and FP8 caches take at most 64 slices on every card.
+  and FP8 caches take at most 64 slices on every card, (Lapilli) and INT8 ones on a V100.
 
 ### Cost of the tensor-core INT8 reader
+
+(Lapilli) A V100 does not run this reader: the scalar one reads its INT8 caches at any depth.
 
 The tensor-core reader (full-attention rows of an INT8 cache at 32,768 keys and more) rounds the query and the softmax probabilities to fp16 where the scalar reader keeps fp32, so it is a distinct rounding and costs a little quality. It acts only under `--kv int8`; `--kv fp16` and `--kv fp8` keep their own tensor-core reader and shallower INT8 rows the scalar reader, unchanged.
 
@@ -244,6 +246,7 @@ which of the two moves the output.
 The DFlash 2 drafter's window attention deals a block's 32-cell key chunks over a quarter as many splits as its ring holds
 chunks, the same for every block, alone or batched: a block's rows round the same at any depth, slot count and mix of
 depths, but not as the target-shaped plan of more, shorter splits would round them. This moves only which tokens it drafts.
+(Lapilli) On a V100 a block alone takes the splits of the cells it reads, so fewer in a short context.
 
 With a draft vocabulary (`--draft-vocab`, or the shipped `data/draft-vocab/inkling2-dflash2.txt`), the DFlash 2 drafter
 proposes only listed tokens: its head screens the listed rows in NVFP4, the best of each 4,096-column chunk (up to 64)
@@ -255,7 +258,8 @@ output equals the whole-vocabulary drafter's when the expert placement is the sa
 at 20K context, both builds held to one expert map). The VRAM it
 frees (~370 MiB) goes to experts, so placement moves (at `--max-context 262144` on a 16 GB card, 1,993 experts in RAM
 instead of 2,074): an expert computed on the card instead of the CPU rounds as the card does
-([Where each stage rounds](#where-each-stage-rounds)).
+([Where each stage rounds](#where-each-stage-rounds)). (Lapilli) A V100 leaves the shipped list out: the drafter proposes any token
+there, unless `--draft-vocab` names a file.
 
 The prompt attention and the FP4 experts round a row the same at any chunk width (the parity test checks both, the experts
 in an 8,192-row chunk against a 256-row one); Q8_0 experts through MMQ do not, since MMQ splits K by the chunk. The
