@@ -1,9 +1,10 @@
 # Persistent serving
 
 `Runtime` (`state.hpp`) holds what every model shares: the input, the conversation chain, the slots. `Request`
-(`request.hpp`) runs one request's phases in order. A model answers through their virtual calls, which run per request,
-per command or per batch window; `Request::decode_loop` (`decode_loop.hpp`) is instantiated once per model, so a window
-pays no indirect call. `Flow::next` returns to command dispatch; `Flow::error` ends serving; `Flow::quit` runs shutdown.
+(`request.hpp`) runs one request's phases in order, its windows in `Request::decode_loop` (`decode_loop.hpp`). One pair of
+classes derives from them for every model, `SessionRuntime` and `SessionRequest` (`session_runtime.hpp`): a model answers
+through the virtual calls of its `ModelSession`s, each window included. `Flow::next` returns to command dispatch;
+`Flow::error` ends serving; `Flow::quit` runs shutdown.
 
 | Concern | Implementation |
 | --- | --- |
@@ -19,10 +20,10 @@ pays no indirect call. `Flow::next` returns to command dispatch; `Flow::error` e
 | The window's order | `decode_loop.hpp`, `reply_rows.hpp` |
 | The batch slots' rounds: windows, shared rows, groups, accept, drafts | `batch_round.cpp`, `batch_plan.hpp` |
 | Completion, slot admission and reports | `request_finish.cpp` |
-| A model that offers only sessions | `session_engine.cpp` |
+| Start on a model's sessions, info lines, memory commands | `session_engine.cpp` |
 | The console's figures once the server sends `STATS` (XSLOT, XMAP, INFO cards=) | `console_stats.hpp`, `commands.cpp` |
 
-A model with its own serving derives from both classes in its own folder; see `src/models/qwen4exp/serve/`.
+Qwen4 is served the same way; its own engine, behind its sessions, is in `src/models/qwen4exp/serve/`.
 
 The protocol text and error paths are shared contracts with the Python server and the benchmark client. A structural
 change preserves those contracts and is checked against a frozen engine with fixed expert placement, including batch
