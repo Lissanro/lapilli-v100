@@ -26,9 +26,10 @@ Unloading discards live engine state.
 ## Concurrent requests
 
 A model of several slots runs one request at a time unless `--max-running N` (config `"max-running"`) asks for more, up to its most
-slots (64): vLLM's `max_num_seqs`. `--max-running 1` is the same as leaving it out; (Lapilli) on a V100 under Windows, without
-the driver's virtual memory, `1` given keeps one batch slot and leaving it out runs the solo session, one request at a time
-either way. (Lapilli) The page sets it too:
+slots (64; (Lapilli) 16 for Mistral 5 Nano and Inkling 2 Mini on a V100): vLLM's `max_num_seqs`. `--max-running 1` is the same as
+leaving it out; (Lapilli) on a V100 under Windows, without the driver's virtual memory, `1` given keeps one batch slot and leaving it
+out runs the solo session, one request at a time either way, and there is no KV pool: each of the N slots holds its whole
+`--max-context` from the start. (Lapilli) The page sets it too:
 About (the ⓘ button at the end of the tabs), Engine settings, "Requests served at once" offers the counts measured for the model (up to 8 on one card, 4 for the Qwen4 family and Mistral 5 Nano, 2 for DeepSeek and Hy4),
 kept for the model and applied by restarting the engine; `--max-running` on the command line or in the config wins. It makes the N slots from its KV pool while the pool still holds one conversation of the whole
 `--max-context`, on one card or several alike, and admits a request when the pool backs its prompt; further requests wait by `priority`, then in arrival
@@ -119,8 +120,10 @@ session are not left to share the last ones.
 
 ### Prompts beside decoding slots
 
-A prompt of up to 16,384 tokens is read at once, and the slots wait a few seconds. A longer one is read beside them, on its own thread,
-while the slots keep decoding. A short request that arrives meanwhile goes first at the end of the current chunk.
+Qwen4 and Flash-Next read a prompt of up to 16,384 tokens at once, and the slots wait a few seconds; in a longer one, they decode between
+its chunks of 8,192, as they do between those of DeepSeek and Mistral 5. The other models on one card read a prompt beside the slots, on
+its own thread. The slots wait for the whole read on Hy4-flash, and when a Qwen or Inkling 2 reads it on two cards
+([continuous batching](architecture/continuous.md)). A short request that arrives meanwhile goes first at the end of the current chunk.
 When the card has free memory for the read's buffers, the read keeps them outside the expert cache, which leaves the
 decoding slots' experts where they are, so it does not change their replies. On a card without that room the read
 borrows the cache's last slots, and a reply decoding beside it can then differ by near-ties.
@@ -456,7 +459,8 @@ time (it then clears when it reaches the command).
 
 Basalt refuses settings that would leave the machine without memory, and never shrinks what you asked for:
 
-- `--vram-reserve-mib` below 256 is raised to 256 on Windows and WSL2 (128 on Linux), and the start log says so: less free VRAM makes the driver page GPU memory.
+- On Flash-Next, Qwen4-35B-A3B and Inkling 2 Mini, `--vram-reserve-mib` below 256 is raised to 256 on Windows and WSL2 (128 on Linux),
+  and the start log says so: less free VRAM makes the driver page GPU memory. The other models keep the value given, 0 included.
 - `--ram-reserve-mib` (default 2048) is the RAM left free for the rest of the system. On Linux the full reserve applies
   to host RAM and shared ancestor cgroups. Only the process's own visible cgroup caps its reserve at 2048 MiB.
   The engine allocates its host buffers
