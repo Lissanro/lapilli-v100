@@ -25,10 +25,10 @@ Several models share one server. A request's `model` field picks one, and one is
   limit and DeepSeek overrides it with 4 GiB.
 - `server`: shared by the whole server: `host`, `port`, `listen-fd`, `web-host`, `web-port`, `allowed-host`, `cors-origin`,
   `image-url-host`, `image-dir`, `image-remote-only`, `max-payload-mib`, `model-cache-mib`, `max-loaded-models`, `max-queue`,
-  `queue-timeout`, `lazy`, `open`, `debug`, `request-lines`, `update-check`.
-- An entry takes engine flags and these server options: `gpu`, `vision`, `max-running`, `kv-pool`, `idle-sleep`,
-  `idle-unload`, `min-free-vram-mib`, `fit-max-tokens`, `grammar`, `video-max-tokens`, the reasoning settings and the sampling
-  defaults.
+  `queue-timeout`, `lazy`, `open`, `debug`, `request-lines`, `update-check` and the others marked `server` in [the tables](index.md).
+- An entry takes engine flags and these server options: `gpu`, `vision`, `vision-cache-mib`, `media-cache`, `max-running`,
+  `kv-pool`, `idle-sleep`, `idle-unload`, `min-free-vram-mib`, `fit-max-tokens`, `grammar`, `video-max-tokens`, the reasoning
+  settings and the sampling defaults. (Lapilli) The [`lora`](../lora.md) settings go there too.
 - `version` is `2`. A file in the old shape (no `models`) is refused.
 - The command line wins for every model.
 
@@ -54,9 +54,9 @@ reason, and the others serve. The server exits with status 2 only when no model 
 
 ## Requests and turns
 
-A request's `model` is the alias or the file's name on every API. Any other name is a 404, and so is no name at all while several
-models are configured. With one model configured, a request may leave `model` out or send it as null and that model answers.
-`/v1/models` shows `loaded`, `loading`, `unloaded` or `failed`. A checked model's row also names its context as `context_length`
+A request's `model` is the alias or the file's name on every API. With several models configured, any other name is a 404, and so is
+no name at all in a chat request. With one, that model answers a request with no `model`, a null one or any name but a blank one.
+`/v1/models` shows `starting`, `loaded`, `loading`, `unloaded` or `failed`. A checked model's row also names its context as `context_length`
 (beside `meta.n_ctx`) and the reasoning effort tiers its template takes as `reasoning.supported_efforts`, the two fields following
 OpenRouter's /models shape: the tiers run highest first and `none` (thinking off) last, so a client already parsing OpenRouter's
 listing reads the row as is. The tiers are read from the model's own template: client tiers it renders the same are one level,
