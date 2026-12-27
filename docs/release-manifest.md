@@ -1,5 +1,8 @@
 # Release manifest
 
+(Lapilli) This page is [Basalt](https://github.com/jesdga95/basalt)'s. A release of Lapilli carries one archive and no manifest: the
+SHA-256 of the archive is in the release's notes.
+
 Every release carries `release.json`, a manifest of what was built, and `release.json.minisig`, its [minisign](https://jedisct1.github.io/minisign/)
 signature. A script or program that downloads Basalt can check the signature first and the SHA-256 of each archive
 against the manifest second, so a file that was swapped on the release page or in transit is refused.
