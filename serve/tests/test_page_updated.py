@@ -1,6 +1,7 @@
 """(Lapilli, v0.18) "This page was updated", when it did not come: the server's page has no longer one of the files the open page runs (that
 404 was read as a server out of reach), or the browser gave the tab its old page (Back, a tab put to sleep, the last session opened again).
-And what it says of the conversations: "Your conversations stay in this browser" was said also when the server keeps them, or nobody does."""
+And what it says of the conversations: "Your conversations stay in this browser" was said also when the server keeps them, or nobody does,
+or when the browser's storage is full."""
 from __future__ import annotations
 
 import unittest
@@ -25,13 +26,17 @@ READ = r"""
     return said.splice(0);
   };
   const start = await read();                                               // the page this tab was given
+  run(`sante = {model: "m", max_context: 8192}; santeLue = true;`);
+  await send("hello"); chats()[0].ok(answer("Hi.")); await wait(); texts.length = 0;
   Object.assign(now, NOW); run("verifierPage()");
   return {start, said: await read(), text: texts.join()};
 """
 KEPT_WHERE = [({}, "", "Your conversations stay in this browser."),
               ({"partage-actif": True}, "", "Your conversations are kept by the server."),
               ({}, "const no = () => { throw new Error('blocked'); }; c.localStorage = {getItem: no, setItem: no};",
-               "This browser blocks storage: reloading loses the conversations of this page.")]
+               "This browser blocks storage: reloading loses the conversations of this page."),
+              ({}, "c.localStorage.setItem = () => { throw new Error('full'); };",
+               "Browser storage is full: reloading loses what it could not keep.")]
 
 
 @unittest.skipUnless(NODE, "node is not installed")

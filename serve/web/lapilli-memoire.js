@@ -6,6 +6,7 @@
 
 const memoire = {
   bloquee: null,                                     // a Map, from the first reading such a browser refuses
+  pleine: false,                                     // the last writing of the conversations found no room
   texte(k) {
     try { return localStorage.getItem("lapilli." + k); } catch (e) { return (this.bloquee ??= new Map()).get(k) ?? null; }
   },
@@ -28,17 +29,25 @@ const memoire = {
   },
   /** False when there is no room left. `tri` is JSON.stringify's: what is not written. */
   ecrire(k, v, tri) {
-    let t;
+    let t, place = true;
     try { t = (k === "conversations" ? " " : "") + JSON.stringify(v, tri); localStorage.setItem("lapilli." + k, t); } catch (e) {
-      if (!this.bloquee || t === undefined) return false;
-      this.bloquee.set(k, t);
+      if (this.bloquee && t !== undefined) this.bloquee.set(k, t); else place = false;
     }
-    return true;
+    if (k === "conversations") this.pleine = !place;
+    return place;
   },
   /** Where it is kept: `phrase`, unless this browser blocks storage. */
   dit(phrase) {
     return this.bloquee ? tr("Only until this page closes: this browser blocks storage.",
       "Jusqu'à la fermeture de la page seulement\u00a0: ce navigateur bloque le stockage.") : phrase;
+  },
+  /** What a reload does to the conversations. */
+  rechargee() {
+    return this.pleine ? tr("Browser storage is full: reloading loses what it could not keep.",
+      "Stockage du navigateur plein\u00a0: en rechargeant, tu perds ce qu'il n'a pas pu garder.")
+      : this.bloquee ? tr("This browser blocks storage: reloading loses the conversations of this page.",
+        "Ce navigateur bloque le stockage\u00a0: en rechargeant, tu perds les conversations de cette page.")
+        : tr("Your conversations stay in this browser.", "Tes conversations restent dans ce navigateur.");
   },
 };
 

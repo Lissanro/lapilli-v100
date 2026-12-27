@@ -1011,9 +1011,9 @@ async function verifierPage() {
 }
 function montrerAvisPage() {                       // (not while a response is written: at its end)
   if (!empreinteNeuve || empreinteNeuve === empreinteFermee || (avisPage && avisPage.isConnected) || enCours || compactage) return;
-  const vue = empreinteNeuve, gardees = Partage.actif() || Partage.attente() ? tr("Your conversations are kept by the server.", "Tes conversations sont gardées par le serveur.")
-    : !memoire.bloquee ? tr("Your conversations stay in this browser.", "Tes conversations restent dans ce navigateur.")
-    : tr("This browser blocks storage: reloading loses the conversations of this page.", "Ce navigateur bloque le stockage\u00a0: en rechargeant, tu perds les conversations de cette page.");
+  const vue = empreinteNeuve, gardees = Partage.actif() || Partage.attente()
+    ? tr("Your conversations are kept by the server.", "Tes conversations sont gardées par le serveur.")
+    : memoire.rechargee();
   avisPage = annonce("info", tr("This page was updated", "Cette page a été mise à jour"), `${tr("Reload to use the new version.", "Recharge la page pour avoir la nouvelle version.")} ${gardees}`, 0,
                      {libelle: tr("Reload", "Recharger"), dessous: true, faire: () => location.reload()});
   avisPage.querySelector(".annonce__actions .btn--icone").addEventListener("click", () => { empreinteFermee = vue; });   // its cross: until yet another version
