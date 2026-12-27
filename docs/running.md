@@ -251,9 +251,9 @@ The engine's own figures, which the server asks for with `STATS` once the engine
   `skipped_refills` counts cover refusals during primary-to-peer reassignment and reset with the engine.
 - **Prometheus:** `GET /metrics` returns Prometheus text exposition format (`text/plain; version=0.0.4`) when `Accept` asks for `text/plain` or `application/openmetrics-text`, or with `?format=prometheus` (JSON otherwise, so the stats page is unchanged). Every metric is named `basalt_*` (requests, tokens, latency histograms, draft acceptance overall and per position, expert lookups by tier, conversation cache, engine state, GPU/VRAM parts and RAM parts); a dashboard made for another engine's names can use Prometheus relabeling. [Metrics for sizing a server](metrics.md) lists the queue time, KV refusal, preemption, KV fill and high-water-mark metrics, with ready queries for sizing context against concurrency.
 
-The header word reads `Thinking`, `Answering` or `Tool call` (`live.phase`) while exactly one request runs. The conversation cache
-figures come from the engine's `conversation cache:` lines and clear when the engine unloads, sleeps or restarts; a model that prints
-no line when it parks (DeepSeek) shows them after its first restore, without evictions.
+`live.phase` says what the newest running request does: `reading the prompt`, `thinking`, `answering`, `writing a tool call: NAME` or
+`tool call complete`. The conversation cache figures come from the engine's own `CONV` lines, one after each park, refusal or restore,
+and clear when the engine unloads or restarts.
 
 ## The page on its own port: `--web-port`
 

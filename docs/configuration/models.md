@@ -156,7 +156,7 @@ Later requests can use other free slots, but cannot take that turn's place betwe
 | Metrics | per model (`GET /metrics?model=NAME`) |
 
 `POST /v1/load` with `{"model": NAME}` swaps ahead of a request. `/health` and `/metrics` show the swap's progress. The console prints
-`[server] swap: Flash-Next -> DeepSeek, 2 waiting`.
+`[server] swap Flash-Next -> DeepSeek (2 waiting)`, then `[server] swap: DeepSeek ready in 41.0 s`.
 
 ## On two V100s
 
