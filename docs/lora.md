@@ -44,7 +44,7 @@ Back to the [README](../README.md). Every option in one table: [configuration](c
 - Nothing is skipped in silence: a matrix that does not fit, a setting Lapilli does not run (DoRA, for one), a value that is not
   a finite number: the adapter is refused, and the sentence says why.
 - The server applies them; `basalt-bench --lora FILE` measures a model with one ([quality
-  suite](precision/quality-suite.md#with-a-lora-adapter)). `basalt generate` takes no adapter.
+  suite](precision/quality-suite.md#with-a-lora-adapter)). A `basalt` run without `serve` takes no adapter.
 
 ## Start with an adapter
 
