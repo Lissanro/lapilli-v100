@@ -387,6 +387,8 @@ const Voix = (() => {
       attend.texte = `${attend.texte} ${texte}`;
       c.modifie = Date.now();
       garderConvs(); dessinerFil();
+      while (compactage) await new Promise((f) => moi.attente.push(f));
+      if (s === moi) repos();                        // (stopped by hand: nothing is asked)
       return;
     }
     const i = r && c === r.c ? c.messages.indexOf(r.m) : -1;
@@ -405,6 +407,13 @@ const Voix = (() => {
       await envoyer({texte, coupe: coupe && interrompu(coupe)});
       if (s === moi) repos();                        // (its summary stopped by hand: nothing was sent)
     }
+  }
+
+  /** A message that was being asked again is back with its old answer, its text as it was: what was said meanwhile goes to the input. */
+  function rendre(m, texte) {
+    if (m.texte === texte) return;
+    $("saisie").value = [$("saisie").value, m.texte.slice(texte.length).trim()].filter((x) => x).join(" "); ajusterSaisie();
+    m.texte = texte;
   }
 
   /** An answer cut off: the last words of it that were heard; null when it was heard to its end, or not at all. */
@@ -579,7 +588,7 @@ const Voix = (() => {
     addEventListener("pagehide", () => fermer());    // (v0.18) the Back button may show this page again as it is left: with its keyboard
   }
 
-  return {ouvrir, fermer, releve, brancherPage, commence, ecrit, finit, corps, consigne, consigneDe, finConsigne, empechement, prise, refusMicro,
+  return {ouvrir, fermer, releve, brancherPage, commence, ecrit, finit, corps, consigne, consigneDe, finConsigne, rendre, empechement, prise, refusMicro,
           active: () => !!s, etat: () => (s ? s.etat : null), liens: () => (s ? s.liens : 0), mesures: () => (s ? {...s.mesures} : null), serveur: () => serveur};
 })();
 

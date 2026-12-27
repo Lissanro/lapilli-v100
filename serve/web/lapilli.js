@@ -2702,11 +2702,11 @@ async function compacterEtReessayer() {
   const plan = planReessai(c, c.messages.slice(0, n - 2), coupee);
   if (!plan) return;
   const retires = c.messages.splice(n - 2);          // its message, the response, and a continuation's node if any
-  const fait = await compacter(c, question, plan);
+  const demande = question.texte, fait = await compacter(c, question, plan);
   if (fait !== "ok") {
     const k = c.messages.indexOf(question);
     if (k >= 0) c.messages.splice(k, 1);
-    c.messages.push(...retires);
+    Voix.rendre(question, demande); c.messages.push(...retires);
     c.modifie = Date.now();
     garderConvs(); dessinerFil();
     return;
@@ -3540,10 +3540,10 @@ async function regenerer() {
     const plan = planCompaction(c, "auto", Math.ceil(car / COMPACTION.CAR_PAR_JETON), c.messages.slice(0, -1), dernier.fin === "length" ? placeDe(dernier) || 0 : 0);
     if (plan) {
       c.messages.pop();
-      const fait = await compacter(c, question, plan);
+      const demande = question.texte, fait = await compacter(c, question, plan);
       if (!c.messages.includes(question)) c.messages.push(question);
       if (fait === "arrete") {                       // stopped by hand: the response is back as it was
-        c.messages.push(...retires);
+        Voix.rendre(question, demande); c.messages.push(...retires);
         c.modifie = Date.now();
         garderConvs(); dessinerFil();
         return;

@@ -69,6 +69,24 @@ class Talking(unittest.TestCase):
         """, True)
         self.assertEqual(got, {"input": "And then, in Rome?", "state": "ecoute", "asked": 1, "left": 10})
 
+    def test_words_said_while_an_answer_is_asked_again_come_back_when_its_summary_is_stopped(self):
+        """Regenerate, or "compact and try again", near the end of the context: the words went on in the message, and Stop left them there,
+        above the old answer that had not read them; the orb said "Thinking" with nothing under way."""
+        for again in ("regenerer()", "compacterEtReessayer()"):
+            with self.subTest(again):
+                got = self.go("""
+                    run("for (const m of a.messages) if (m.role === 'user') m.parle = true; a.messages[9].fin = 'length'");
+                    run(`AGAIN`);
+                    await say("in Athens?"); await say("or in Sparta?");
+                    const waits = run("a.messages.at(-1).texte");
+                    elements["btn-arreter"].onclick();
+                    await time();
+                    return {waits, input: elements.saisie.value, state: state(), asked: chats().length,
+                            last: run("a.messages.slice(-2).map((m) => m.texte).join()")};
+                """.replace("AGAIN", again), True)
+                self.assertEqual(got, {"waits": "q5 in Athens? or in Sparta?", "input": "in Athens? or in Sparta?", "state": "ecoute", "asked": 1,
+                                       "last": "q5,a5"})
+
     def test_what_was_heard_of_an_answer_is_said_in_its_conversation_only(self):
         """The model of the other one read, "I interrupted you: I only heard your answer up to", then words it had not said."""
         note = '[I interrupted you: I only heard your answer up to "Rome was not built".]' + chr(10) * 2
