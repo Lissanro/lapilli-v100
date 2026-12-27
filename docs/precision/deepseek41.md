@@ -16,6 +16,7 @@ Test setup: RTX 5090 at 400 W with an RTX 5060 Ti at 180 W, 121 GiB of RAM. Geom
 - **Placement decides rounding.** A GPU expert and a CPU expert differ by about 1% of a layer's routed output, so a different RAM
   tier size can change the text. A fixed prompt on a fixed memory budget repeats exactly.
 - **Drafting does not change output.** With placement fixed, every row of a verify window equals plain decode's, bit for bit.
+  (Lapilli) Not on a V100: there the Q5_K products round by the width of their window, unless `BASALT_MULTI_V70=0` is set.
 - **Against BF16:** the published pack scores KLD 0.2779 and top-1 83.88% ([table](#against-the-bf16-reference)).
 
 ## Where each stage rounds
@@ -38,7 +39,8 @@ The NVFP4 pack differs in four rows: routed experts NVFP4 (E2M1 codes, an E4M3 s
 q8_1 activations on the GPU, Q8_0 on the CPU), attention and shared-expert projections Q8_0 of NVIDIA's FP8 values, the Engram
 table MXFP4 (E2M1 codes, a power-of-two scale per 32 values), the output head Q8_0. It is not scored against BF16.
 
-All activations between stages are fp32. A decode kernel's output does not depend on how many tokens share its launch (bitwise).
+All activations between stages are fp32. A decode kernel's output does not depend on how many tokens share its launch (bitwise;
+(Lapilli) but for the Q5_K products of a V100, [above](#summary)).
 
 With the default `--kv fp8`, the attention caches round as the model's reference does (`act_quant`, `fp4_act_quant`; the code is Project Maya's, by way
 of Strata) and keep the codes and scales: 920 bytes per position instead of 3,200 in fp16. A code times its scale is the
@@ -58,7 +60,10 @@ Logits equal a build that keeps those rounded values in fp16 caches, bit for bit
 - **Repeatable.** Placement moves only at token boundaries and follows routing. A fixed prompt on a fixed memory budget repeats exactly.
   A different RAM tier size can change the text.
 - **Clamped SwiGLU** (routed and shared): gate capped, up clamped to ±limit, `silu(gate) * up` in fp32.
-- **STQ `v8` GPU modes:** Supported on single GPU, two-GPU `--gpu-mode split`, and multi-GPU `--gpu-mode peer` (including `-DPEER_ADA=ON`). Peer decode runs the same `exl3_expert_grouped_v8` float-activation kernel as the main card (bitwise identical per expert); peer prefill runs the same fused (`<= 24` rows) and FP16-dequant + GEMM (`> 24` rows) kernels over peer-homed and rate-balanced RAM experts, matching single-card prefill within FP16 GEMM rounding.
+- **STQ `v8` GPU modes:** Supported on single GPU, two-GPU `--gpu-mode split`, and multi-GPU `--gpu-mode peer` (including
+  `-DPEER_ADA=ON`, which Lapilli's build refuses). Peer decode runs the same `exl3_expert_grouped_v8` float-activation kernel as
+  the main card (bitwise identical per expert); peer prefill runs the same fused (`<= 24` rows) and FP16-dequant + GEMM (`> 24`
+  rows) kernels over peer-homed and rate-balanced RAM experts, matching single-card prefill within FP16 GEMM rounding.
 
 ## Prompt path
 
@@ -110,7 +115,8 @@ read's end (20 × 127 + 128) therefore stops at layer 20's compressor. `--no-pro
 
 `--spec` runs up to 8 rows at once (the default; 6 with `--suffix-draft 0`). With placement fixed (`--diag-tier-frozen --diag-tier-ram 304`), every row's logits equal plain decode's, bit for bit, in windows of 2, 3, 5 and 8 rows, for the drafter too. Sampled text at
 temperature 1 matches plain decode. With tiers moving, rows round as under any placement: forced through the plain text, 15 to 25 prose
-picks and 1 to 6 code picks differ over 800 tokens.
+picks and 1 to 6 code picks differ over 800 tokens. (Lapilli) On a V100 a window's rows round by its width by default
+([above](#summary)).
 
 Where a promotion lands decides which experts the CPU computes later, so it moves the rounding too. Sending one to the second card
 only when what it replaces there has gone unused 1,280 lookups longer than the main card's oldest (rather than any longer) scores
