@@ -141,7 +141,7 @@ indexer selected, in that layer's cache, so its cost does not grow with the cont
 the target checks every draft: output is plain decoding's ([precision](../precision/hy4-flash.md#drafting)). Its projections
 are rounded as they load, the attention's gate and output and the MLP to Q4_0 and the rest to Q8_0. Its drafts pick from the
 target's own Q8_0 head through a 2-bit copy of every row (116 MB): the rows near the copy's best are scored exactly, as the
-target scores them. It works with either `--kv`. The start line:
+target scores them. It reads the target's rows in `--kv fp16` or `fp8`, not in `f32`: there, add `--spec 0`. The start line:
 
 ```
 basalt hy4flash: drafter: 5 layers reading target layers 25..41, 0.66 GiB on the GPU (Q8_0 and Q4_0 projections)
