@@ -97,7 +97,7 @@ pas aidé.
 
 L'onglet **Images** de la page dessine une image d'après une description, retouche vos propres images, et fait des vidéos
 jusqu'à cinq secondes, avec leur son pour LTX-2.3. Il fait tourner le `sd-server` de stable-diffusion.cpp sur une carte, comme
-un second moteur : les cartes ne portent qu'un moteur à la fois, donc une image décharge le modèle de discussion et démarre
+un second moteur : les cartes ne portent par défaut qu'un moteur à la fois, donc une image décharge le modèle de discussion et démarre
 `sd-server`, et le message de discussion suivant l'arrête et recharge le modèle de discussion. Pendant le dessin, la page
 montre un aperçu grossier et le temps restant. Une vidéo revient en MP4, faite par `ffmpeg`, prête à jouer dans la page.
 
@@ -178,7 +178,8 @@ Tout le reste, et les mesures de chaque partie : [docs/voice.md](docs/voice.md)
 ## Modèles recommandés
 
 Les paquets avec lesquels tous les chiffres ci-dessus ont été mesurés, et où les télécharger. Chaque paquet a sa propre
-licence, sur sa page Hugging Face.
+licence, sur sa page Hugging Face. La commande `hf`, plus bas, est l'outil de Hugging Face ; s'il n'est pas installé, écrivez
+`uv tool run --from huggingface-hub hf` à la place de `hf`.
 
 La longueur du contexte, la lecture des images et les réglages que seuls certains modèles ont se règlent dans la page
 (À propos, **Réglages du moteur**) et se gardent pour chaque fichier de modèle : sans choix, 65 536 jetons, et les images allumées
@@ -382,7 +383,7 @@ donne la même réponse, au bit près (mesuré), pour jusqu'à 2 047 jetons re
 DeepSeek-V4.1-Flash est un mélange d'experts : 40 couches de 384 experts, 6 choisis pour chaque jeton plus un expert partagé.
 Le Coder GSQ-RCO d'ISTA-DASLab est une version pour le code qui garde 192 des 384 experts de chaque couche, en IQ2_XXS ; le
 brouillon DSpark d'Unsloth écrit plusieurs jetons à la fois. Il n'existe pas de paquet Basalt tout fait : on le fabrique à
-partir des fichiers GGUF (environ 184 Go à télécharger, 192 Go une fois fabriqué).
+partir des fichiers GGUF (environ 192 Go à télécharger avec le brouillon, et 192 Go une fois fabriqué).
 
 - **Modèle** :
   [ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-Coder-GGUF](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-Coder-GGUF)
@@ -662,7 +663,7 @@ son cache fp16 (par défaut).
 
 Contre son BF16 sur la suite de conversations de l'amont (417 conversations, `--quality`) : KLD 0,03057 ± 0,0015, même 1er
 choix 96,17 % (la v0.14 : 0,03057, 96,17 % ; Basalt sur une RTX 5090 : 0,0293, 96,25 %). Ses produits de fenêtre sont
-vérifiés sur une V100 contre la double précision (`q8_blocks_window_test`), chaque ligne d'une fenêtre de 16 donnant les
+vérifiés sur une V100 contre la double précision (`q8_cols_window_test`), chaque ligne d'une fenêtre de 64 donnant les
 mêmes bits que seule.
 
 </details>
@@ -757,8 +758,8 @@ places sur les deux cartes, dès le départ et sans mouvement, le brouillon ne c
 probabilités, jeton par jeton (mesuré sur la v0.16 et la v0.17 avec `--spec 2`). Par défaut, les experts bougent aussi pendant
 l'écriture ; `--adapt-fixed` rend ces mouvements identiques d'un passage à l'autre, pour les mêmes demandes dans le même ordre.
 De même sur une carte quand ses experts n'y tiennent pas tous, comme le Qwen4 à 1M de contexte (les trois quarts en RAM) : une
-réponse peut alors changer d'un passage à l'autre, même avec la même graine, sauf si la ligne du modèle dans le fichier de
-config porte `"adapt-fixed": true`.
+réponse peut alors changer d'un passage à l'autre, même avec la même graine, sauf si
+**Même texte à chaque fois** est allumé (À propos, **Réglages du moteur**), ou `"adapt-fixed": true` dans la ligne du modèle du fichier de config.
 
 **Conversations reprises** (mesurées avec les v0.8 et v0.9). Par défaut, une conversation reprise de son cache ne lit que
 ses nouveaux jetons, le plus rapide : sa réponse peut différer dans les derniers bits de la même conversation lue depuis son
@@ -775,7 +776,8 @@ et Tinfield-1, et le serveur le dit au démarrage : ils gardent leurs experts l
 les autres sur le processeur ou la deuxième carte, et ce placement suit la conversation ; le processeur n'arrondit pas comme
 les cartes. Figé, ce placement leur coûterait de 13 à 43 % de leur vitesse d'écriture selon le modèle et la tâche (mesuré :
 le Flash-Next -27 % sur une longue réponse, Tinfield-1 -28 %, le DeepSeek Coder et Hy4-flash -43 % sur une sortie
-structurée) : ils le gardent.
+structurée) : ils le gardent. Qwen4-35B-A3B et Mistral 5 Nano n'ont pas cette grille non plus : l'option n'y change rien.
+Qwen3.6-35B-A3B l'a, mais nous ne l'avons pas mesuré.
 
 Depuis la v0.11, le point de reprise d'un tour se pose avant le début de la réponse quand le gabarit du modèle écrit ce
 début autrement une fois la réponse finie (Qwen3.6-35B-A3B laisse la réflexion des réponses passées hors de l'historique,
@@ -979,7 +981,7 @@ ordres, sauf quand la phrase dit autre chose.
   lecture d'un message, choisie selon le coût. Sur une coupe en couches, c'est le MTP qui fait les brouillons (Basalt y prend
   DFlash 2, depuis un chemin de lecture que Lapilli n'utilise pas), et sur une seule V100 le MTP reste le brouillon par défaut
   d'un paquet qui a les deux. Les appels de Basalt qui demandent CUDA 12.8 ou 13 prennent leur équivalent de CUDA 12.6, avec
-  les mêmes octets. L'accès direct entre cartes reste coupé sur une V100, à chaque nouvel endroit où Basalt l'allume. Mistral 5
+  les mêmes octets. L'accès direct entre cartes reste coupé par défaut sur une V100, à chaque nouvel endroit où Basalt l'allume. Mistral 5
   Nano et Muse Glimmer 1.5, nouveaux dans Basalt 0.9.0 et 0.10.0, restent hors de la construction pour V100 : leurs noyaux sont
   écrits pour des cartes plus récentes.
 - **Lapilli 0.17.0** dans À propos et `/metrics`.
@@ -1337,7 +1339,7 @@ suivants (la v0.14 tournait sur Basalt 0.6.2 et son `main` du 5 décembre). Chaq
     fichier du modèle, cette carte, ou la ligne de commande ou le fichier de config du serveur, qui l'emportent toujours. La
     valeur d'une requête l'emporte aussi.
   - **Les brouillons allumés ou éteints** (À propos, **Réglages du moteur**, **Brouillons**) : éteints, le modèle écrit un jeton à la
-    fois, les mêmes réponses, plus lentement.
+    fois, plus lentement, et donne les mêmes réponses (sur deux cartes, elles peuvent changer).
   - **Ce avec quoi le moteur tourne** (À propos, **Réglages du moteur**) : chaque réglage du moteur
     en marche, sa valeur et d'où il vient (le fichier de config, la ligne de commande, la page, le défaut, le choix des
     cartes par le moteur ou le serveur lui-même).
@@ -1441,7 +1443,7 @@ Les versions précédentes, [v0.11.0-v100.1](https://github.com/chris83-dev/lapi
   133 000 jetons, 97 ms au lieu de 57,5 s ; sur Gemma 4, après 16 700 jetons, 112 ms au lieu de 23,9 s en v0.10.
 - **Inkling 2 Mini avec le brouillon DFlash 2** : celui d'incoai, ajouté au paquet officiel en quelques secondes (À propos,
   **Modèles**, *Inkling 2 Mini, DFlash 2*), 149 jetons/s en conversation, 259 en sortie structurée, 139 en prose. Plusieurs
-  demandes à la fois (`--parallel 2`) marchent avec lui comme avec DSpark : les versions d'avant échouaient.
+  demandes à la fois (`--parallel 2`, `--max-running 2` depuis la v0.12) marchent avec lui comme avec DSpark : les versions d'avant échouaient.
 - **Les messages sont lus plus vite** : 1 201 jetons/s à 16K pour le 27B (996), 1 207 pour DaisyRose-27B (834), 2 892 pour
   Inkling 2 Mini (1 566), et un tour court sur un long contexte répond plus tôt : 70 jetons neufs après 133 000 sur le 27B,
   251 ms au lieu de 672 ms.
@@ -1631,7 +1633,7 @@ installez-y un modèle. La voix s'allume dans À propos ([pas à pas](docs/voice
   [Essayé par la communauté](#essayé-par-la-communauté)).
 - Windows 10 ou 11 x64, ou Linux (lancé par des utilisateurs sous Docker avec CUDA 12.6 (une fois sous Linux Mint 22.3), sous
   Ubuntu 22.04, sous Ubuntu 26.04 avec CUDA 12.8 ou 12.9 et sous Debian 13 avec CUDA 12.9 ; les étapes de compilation ci-dessous sont pour Windows).
-- CUDA Toolkit 12.6 à 12.9 (CUDA 13 a abandonné Volta), Visual Studio 2022 Build Tools (C++), CMake 3.24+, et
+- CUDA Toolkit 12.6 à 12.9 (CUDA 13 a abandonné Volta), Visual Studio 2022 Build Tools (C++), CMake 3.24+, Ninja, et
   [uv](https://docs.astral.sh/uv/getting-started/installation/) pour l'environnement Python du serveur (il installe Python 3.12 à 3.14).
 - De la mémoire vive et un SSD rapide pour les experts qui ne tiennent pas dans les cartes. Essayé avec 96 Go de mémoire.
   Le Qwen4, le Flash-Next, Tinfield-1, le DeepSeek Coder et Hy4-flash lisent aussi une table dans le paquet à chaque jeton
@@ -1751,11 +1753,11 @@ se comporte mal sur votre carte ; `BASALT_DENSE_HGEMM=0` remet les longs messag
 ## Pas essayé
 
 NVLink avec l'accès pair à pair allumé (un utilisateur l'a fait tourner sur quatre cartes de 16 Go : voir son rapport) ;
-les modèles autres que le Flash-Next, et l'onglet Images, sous Linux ; la voix sur une V100 sous Linux, et sur un iPhone ; d'autres paquets que ceux ci-dessus (et `IQ3_S`,
+les modèles autres que le Flash-Next, Qwen4-35B-A3B et Gemma 4, et l'onglet Images, sous Linux ; la voix sur une V100 sous Linux, et sur un iPhone ; d'autres paquets que ceux ci-dessus (et `IQ3_S`,
 `IQ3_XXS` et des versions réentraînées du Flash-Next, lancés par des utilisateurs) ;
 ERNIE-5.5-Flash et les autres modèles de l'amont absents ci-dessus ; les paquets NVFP4 de la famille du Flash-Next ; le
 partage du mélangeur GDN entre deux cartes qui ne sont pas pareilles ; un processeur sans AVX2 (le chemin AVX1, celui
-d'Igorxp5, lancé par son auteur sur la v0.12) ; une compilation avec CUDA 12.8.
+d'Igorxp5, lancé par son auteur sur la v0.12) ; une compilation avec CUDA 12.8 (deux utilisateurs l'ont faite, sous Linux).
 
 ## Assistance
 
@@ -1811,7 +1813,7 @@ MIT, comme Basalt ([LICENSE](LICENSE)). Lapilli repose sur le travail d'autres p
 
 Toutes les mentions sont dans [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES). Le README de Basalt, avec ses modèles et sa
 documentation, est sur [github.com/jesdga95/basalt](https://github.com/jesdga95/basalt) ; le dossier `docs/` de ce dépôt est
-la documentation de Basalt, écrite pour Blackwell, avec les pages propres à Lapilli (les bancs, comment il tourne sur une
+la documentation de Basalt, écrite pour Blackwell, où des notes disent ce que fait une V100, avec les pages propres à Lapilli (les bancs, comment il tourne sur une
 V100, l'onglet Images, la voix, les adaptateurs LoRA, les rapports de la communauté).
 
 English: [README.md](README.md).

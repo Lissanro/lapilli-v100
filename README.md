@@ -95,8 +95,8 @@ V100](docs/v100.md)**: what replaces what Blackwell has, what each part brought 
 ## Images and video
 
 The page's **Images** tab draws a picture from a prompt, edits your own pictures, and makes videos of up to five seconds,
-with their sound for LTX-2.3. It runs stable-diffusion.cpp's `sd-server` on one card, as a second engine: the cards hold one
-engine at a time, so a picture unloads the chat model and starts `sd-server`, and the next chat message stops it and loads
+with their sound for LTX-2.3. It runs stable-diffusion.cpp's `sd-server` on one card, as a second engine: by default the cards hold
+one engine at a time, so a picture unloads the chat model and starts `sd-server`, and the next chat message stops it and loads
 the chat model again. While it draws, the page shows a rough preview and the time left. A video comes back as an MP4 made by
 `ffmpeg`, ready to play in the page.
 
@@ -175,7 +175,8 @@ else, and what each part was measured at: [docs/voice.md](docs/voice.md).
 ## Recommended models
 
 The packs every figure above was measured with, and where to download them. Each pack has its own license on its Hugging
-Face page.
+Face page. The `hf` command below is Hugging Face's own tool; where it is not installed, write
+`uv tool run --from huggingface-hub hf` in place of `hf`.
 
 The context length, the image input and the settings that only some models have are set in the page (About, **Engine
 settings**) and kept for each model file: without a choice, 65,536 tokens and images on when the pack carries a vision
@@ -372,7 +373,7 @@ for up to 2,047 tokens read again (1.3 s more in the measured case).
 DeepSeek-V4.1-Flash is a mixture of experts: 40 layers of 384 experts, 6 chosen for each token plus a shared one.
 ISTA-DASLab's GSQ-RCO Coder is a version for code that keeps 192 of the 384 experts of each layer, in IQ2_XXS; Unsloth's DSpark
 drafter writes several tokens at a time. There is no ready-made Basalt pack for it: you build it from the GGUF files (about
-184 GB to download, 192 GB once built).
+192 GB to download with the drafter, and 192 GB once built).
 
 - **Model**:
   [ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-Coder-GGUF](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-Coder-GGUF)
@@ -648,7 +649,7 @@ Volta's tensor cores. Measured on one card, with its fp16 cache (the default).
 
 Against its BF16 on upstream's conversation suite (417 conversations, `--quality`): KLD 0.03057 ± 0.0015, same top-1 token
 96.17% (v0.14: 0.03057, 96.17%; Basalt on an RTX 5090: 0.0293, 96.25%). Its window products are checked on a V100 against
-double precision (`q8_blocks_window_test`), each row of a window of 16 giving the same bits as alone.
+double precision (`q8_cols_window_test`), each row of a window of 64 giving the same bits as alone.
 
 </details>
 
@@ -738,8 +739,8 @@ Tinfield-1). With the experts held in the same places on both cards, from the st
 change the answer: the same text and the same probabilities, token by token (measured on v0.16 and v0.17 with `--spec 2`). By
 default the experts also move as the model writes; `--adapt-fixed` makes those moves the same from one run to the next, for the
 same requests in the same order. The same goes for one card when its experts do not all fit on it, as with the Qwen4 at a 1M
-context (three quarters of them in RAM): an answer can then change from one run to the next, even with the same seed, unless the
-model's line in the config file sets `"adapt-fixed": true`.
+context (three quarters of them in RAM): an answer can then change from one run to the next, even with the same seed, unless
+**Same text every time** is on (About, **Engine settings**), or the model's line in the config file sets `"adapt-fixed": true`.
 
 **Continued conversations** (measured with v0.8 and v0.9). By default a conversation continued from the cache reads only its
 new tokens, the fastest: its answer can differ in the last bits from the same conversation read from its start (a different
@@ -755,7 +756,8 @@ nothing for the DeepSeek Coder, Hy4-flash, the Flash-Next and Tinfield-1, and th
 most used experts on the cards and compute the others on the CPU or the second card, and that placement follows the
 conversation; the CPU rounds differently from the cards. Frozen, that placement would cost them 13 to 43 % of their writing
 speed depending on the model and the task (measured: the Flash-Next -27 % on a long answer, Tinfield-1 -28 %, the DeepSeek
-Coder and Hy4-flash -43 % on structured output), so they keep it.
+Coder and Hy4-flash -43 % on structured output), so they keep it. Qwen4-35B-A3B and Mistral 5 Nano have no such
+grid either: the flag changes nothing for them. Qwen3.6-35B-A3B has it, but we have not measured it.
 
 Since v0.11, a turn's checkpoint goes before the start of the answer when the model's template writes that start another way
 once the answer is over (Qwen3.6-35B-A3B leaves the thinking of the earlier answers out of the history, Gemma 4 the empty
@@ -943,7 +945,7 @@ below is v0.17 against v0.16, measured the same nights on the same machine, in b
   prompt with a peer card, with its three sets of buffers; the drafting policy; the high priority of the Qwen4's main stream;
   the processor's share of a prompt, chosen by cost. On a layer split the MTP drafts (Basalt drafts with DFlash 2 there, from a
   prompt path Lapilli does not use), and on one V100 the MTP stays the default drafter of a pack that has both. Calls of Basalt
-  that need CUDA 12.8 or 13 take their CUDA 12.6 equivalent, with the same bytes. Peer access between cards stays off on a
+  that need CUDA 12.8 or 13 take their CUDA 12.6 equivalent, with the same bytes. Peer access between cards stays off by default on a
   V100, in every new place Basalt turns it on. Mistral 5 Nano and Muse Glimmer 1.5, new in Basalt 0.9.0 and 0.10.0, are left
   out of the V100 build: their kernels are written for newer cards.
 - **Lapilli 0.17.0** in About and `/metrics`.
@@ -1281,8 +1283,8 @@ Basalt 0.6.2 and its `main` of December 5). Every figure below is v0.16 against 
     penalties) and the thinking (effort and budget) of the requests that set none, for every app that uses the server,
     kept for each model and applied without a restart. Each value says where it comes from: the model file, this card, or
     the server's command line or config file, which still win. A request's own value wins too.
-  - **Drafts on or off** (About, **Engine settings**, **Drafts**): off, the model writes one token at a time, the same answers, more
-    slowly.
+  - **Drafts on or off** (About, **Engine settings**, **Drafts**): off, the model writes one token at a time, more
+    slowly, and gives the same answers (on two cards they can change).
   - **What the engine runs with** (About, **Engine settings**): every setting of the running engine, its value and where it
     comes from (the config file, the command line, the page, the default, the engine's own choice of cards or the server
     itself).
@@ -1379,7 +1381,7 @@ The previous releases, [v0.11.0-v100.1](https://github.com/chris83-dev/lapilli-v
   112 ms instead of 23.9 s in v0.10.
 - **Inkling 2 Mini with the DFlash 2 drafter**: incoai's drafter, added to the official pack in a few seconds (About,
   **Models**, *Inkling 2 Mini, DFlash 2*), 149 tokens/s on a conversation, 259 on structured output, 139 in prose. Several
-  requests at once (`--parallel 2`) work with it and with DSpark: the releases before failed.
+  requests at once (`--parallel 2`, `--max-running 2` since v0.12) work with it and with DSpark: the releases before failed.
 - **Prompts are read faster**: 1,201 tokens/s at 16K for the 27B (996), 1,207 for DaisyRose-27B (834), 2,892 for Inkling 2
   Mini (1,566), and short turns over a long context answer sooner: 70 new tokens after 133,000 on the 27B, 251 ms instead of
   672 ms.
@@ -1554,7 +1556,7 @@ the start: install a model from it. The voice is in About: turn it on there ([st
   with the Flash-Next, Qwen4-35B-A3B, Gemma 4 or Inkling 2 Mini (see [Tested by the community](#tested-by-the-community)).
 - Windows 10 or 11 x64, or Linux (run by users in Docker with CUDA 12.6 (once on Linux Mint 22.3), on Ubuntu 22.04, on Ubuntu
   26.04 with CUDA 12.8 or 12.9 and on Debian 13 with CUDA 12.9; the build steps below are for Windows).
-- CUDA Toolkit 12.6 to 12.9 (CUDA 13 dropped Volta), the Visual Studio 2022 Build Tools (C++), CMake 3.24+, and
+- CUDA Toolkit 12.6 to 12.9 (CUDA 13 dropped Volta), the Visual Studio 2022 Build Tools (C++), CMake 3.24+, Ninja, and
   [uv](https://docs.astral.sh/uv/getting-started/installation/) for the server's Python environment (it installs Python 3.12-3.14).
 - System RAM and a fast SSD for the experts that do not fit in VRAM. Tested with 96 GB of RAM. The Qwen4, the Flash-Next,
   Tinfield-1, the DeepSeek Coder and Hy4-flash also read a table from the pack at every token (the Qwen4's n-gram table,
@@ -1664,10 +1666,10 @@ Q5_K layout (and `auto` turns it on for the other models).
 ## Not tested
 
 NVLink with peer access on (a user ran it on four 16 GB cards: see their report); the models other than the Flash-Next,
-and the Images tab, on Linux; the voice on a V100 under Linux, and on an iPhone; packs other than those above (and `IQ3_S`, `IQ3_XXS` and fine-tunes of the Flash-Next, run
+Qwen4-35B-A3B and Gemma 4, and the Images tab, on Linux; the voice on a V100 under Linux, and on an iPhone; packs other than those above (and `IQ3_S`, `IQ3_XXS` and fine-tunes of the Flash-Next, run
 by users); ERNIE-5.5-Flash and upstream's other models not listed above; NVFP4 packs
 of the Flash-Next family; the GDN mixer split between two cards that are not alike; a CPU without AVX2 (the AVX1 path,
-Igorxp5's, who ran it on v0.12); a build with CUDA 12.8.
+Igorxp5's, who ran it on v0.12); a build with CUDA 12.8 (two users made one, on Linux).
 
 ## Support
 
@@ -1719,7 +1721,7 @@ MIT, like Basalt ([LICENSE](LICENSE)). Lapilli stands on the work of others:
 
 Every notice is in [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES). Basalt's own README, with its models and documentation, is at
 [github.com/jesdga95/basalt](https://github.com/jesdga95/basalt); this repository's `docs/` is Basalt's documentation, written
-for Blackwell, with Lapilli's own pages added (the benchmarks, how it runs on a V100, the Images tab, the voice, the LoRA adapters,
+for Blackwell, with notes on what a V100 does and Lapilli's own pages added (the benchmarks, how it runs on a V100, the Images tab, the voice, the LoRA adapters,
 the community's reports).
 
 French: [README.fr.md](README.fr.md).
