@@ -191,7 +191,8 @@ Every model batches through the shared driver and the shared rounds: no separate
 
 - **Qwen3.8-27B and Qwen3.6-35B-A3B** (the dense stack, `src/dense`) are on the driver. A window holds up to 128 rows
   (`kBatch`, two of the window gemm's 64-row groups); a decode window's routed experts run on tensor cores whatever its rows
-  (W4A16, FP32 chains, `moe_tile.cu`); its kernels read device-resident segment tables (GDN's `BatchTable` through
+  (W4A16, FP32 chains, `moe_tile.cu`). (Lapilli) On a V100 a batch window holds 16 rows (`kDenseMaxRows`), and its routed experts run on
+  INT8 products, whatever its rows too (`moe_apply_v100`). Its kernels read device-resident segment tables (GDN's `BatchTable` through
   `dec_gdn_rec_seg_split`, attention's `AttnBatchMeta` and per-layer `AttnSegKv` through `attn_qk_prepare_segs_dev` and
   `gqa_decode_attn_segs_dev`), which carry each segment's cache and recurrent-state addresses beside its rows. `batch_reserve`
   settles a session (the last window's GDN commit on its side stream; the driver readies every session before it waits on any,
@@ -319,7 +320,8 @@ rows.
 - **Row invariance** is the contract every kernel in a window keeps: a row's bits do not depend on how many rows share its
   call, where it sits among them, or which conversations the others belong to. Products take a fixed reduction order per row
   whatever the column count; experts compute per (row, expert) entry; attention splits a row's keys by its own key count,
-  never by the launch's bound; convolutions read only their own segment.
+  never by the launch's bound; convolutions read only their own segment. (Lapilli) One exception on a V100: DeepSeek's Q5_K products
+  round by their column count, unless `BASALT_MULTI_V70=0` is set.
 - **Scope:** batch identity holds when every routed expert of a token is computed on one side: all on the GPU (Qwen4-35B-A3B
   resident, any fully resident pack) or all on the CPU. A routed expert's bits depend on the kernel that computes it, and the
   GPU's and the CPU's differ in activation rounding and summation order. With experts split between VRAM and RAM (an expert
