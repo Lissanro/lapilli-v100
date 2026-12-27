@@ -53,7 +53,8 @@ which experts sit where changes the last bits. Pin `--adapt-swaps 0 --peer-adapt
 This changes which path computes an expert, not the arithmetic of either path. `--reproducible` does it too, and takes every other
 decision from fixed costs instead of measured times (the draft policy, the rounds of several answers, the prompt split).
 
-A prompt's lent experts come back beside the first windows (Lapilli), on one card or with a peer: the first word comes sooner and the
+A prompt's lent experts come back beside the first windows (Lapilli), on one card or with a peer, one answer at a time (with several slots
+or more cards they are all back before the first window): the first word comes sooner and the
 CPU computes the experts still missing, so a greedy reply can follow the copies' timing from its first window, as it follows the
 adaptive rounds'. With `--adapt-fixed` each window takes a fixed number of them and the reply still repeats from run to run.
 `--adapt-swaps 0`, or `BASALT_LOAN_RETURN=0` in the environment, has them all back before the first window.
@@ -260,8 +261,8 @@ The wide cases in `dec_gdn_parity` check bitwise agreement across window widths 
   logit rows bit-identical, 69.9% of drafts accepted, 183.9 to 319.8 tok/s. IQ3_S: 275 identical, 60,878 of 60,878 rows, 70.1% accepted,
   145.1 to 239.5 tok/s. Prompts are short (19 to 395 tokens); this is the decode path, not long context.
 - **Forced windows:** teacher-forced at T 1, 3 and 7, the 5,100 per-row lines (IQ3_S, 20 chunks, base PPL 2.2883) are byte identical.
-- **Sampled requests** are drawn from the model's distribution, but the window length sets which random draw each position uses, so a
-  seeded sampled reply can differ between window widths.
+- **Sampled requests** are drawn from the model's distribution. The seed and the position fix each draw, not the window, so with the
+  experts in the same places a seeded reply is the same at any window width.
 - **Logit bias** is applied on every verified row, and a draft is accepted only if it equals the biased pick. A -100 bias never yields
   the token. A biased request accepts fewer drafts.
 

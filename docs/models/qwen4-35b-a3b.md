@@ -183,9 +183,8 @@ malformed file is refused even with drafting off). The MTP scores the base tier 
 tier too for 32 rounds after a window holds one of its tokens; the block drafters (DFlash 2, DMTP) score the base tier
 and their 1,024 context rows. A drafter whose head scores the whole vocabulary (a block drafter without the int8 head,
 the MTP's whole-head diagnostic modes) refuses the flag. Each draft step reads one head row per listed token, so a
-shorter base tier makes the steps cheaper; tokens it lacks are proposed only from the context rows. Greedy output is
-the same with any list. Sampled output keeps the model's distribution, but a seeded reply can differ, since the
-drafts decide which draws are made.
+shorter base tier makes the steps cheaper; tokens it lacks are proposed only from the context rows. Greedy output and
+a seeded reply are the same with any list; other sampled output keeps the model's distribution.
 
 `--mtp-window` limits MTP attention to the last N cells (default 32768, or 0 for every cell). A window shorter than the
 configured context can keep the draft KV in a GPU ring backed by pinned host RAM, independent of the target's

@@ -12,10 +12,10 @@ not take `--kv nvfp4` or `k8v5`.
 - **Drafting:** greedy output with either drafter on is bitwise identical to plain decoding. The DFlash 2 drafter with
   the pack's draft vocabulary proposes only the listed and context-row tokens: their scores are the whole head's, so only
   the drafts change, never what verify keeps; the same holds for the MTP drafter and for a list `--draft-vocab` gives
-  (under exact verification: greedy text is identical, sampled text keeps its distribution but a seeded reply can
-  differ). When a request starts from another slot's checkpoint, DFlash 2 leaves out the draft history that was not copied; a
-  prompt chunk that commits only its tail moves that floor past the gap. One-slot serving keeps the usual draft window
-  for checkpoint resumes and conversation restores.
+  (greedy text and a seeded reply are identical, other sampled text keeps its distribution). When a request starts from
+  another slot's checkpoint, DFlash 2 leaves out the draft history that was not copied; a prompt chunk that commits only
+  its tail moves that floor past the gap. One-slot serving keeps the usual draft window for checkpoint resumes and
+  conversation restores.
   On one GPU with DFlash 2 and GPU KV, `--spec 32` lets a lone request verify repeating sequences in windows of
   up to 32 rows, even with several slots configured. Batched windows allow up to 16 rows per request. DFlash 2 keeps
   its eight-row block. The verifier checks each proposed token and commits only the accepted prefix. (Lapilli) A V100's
