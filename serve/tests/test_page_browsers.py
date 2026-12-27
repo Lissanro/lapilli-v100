@@ -83,11 +83,22 @@ class ALineOfFacts(unittest.TestCase):
         end there ("Checking what an earlier install left"), and one that goes on lost the first letters of its second line."""
         styles = (WEB / "lapilli.css").read_text(encoding="utf-8")
         line, piece, dot = (re.search(rf"\n\.morceaux--propres{part} \{{([^}}]*)\}}", styles) for part in ("", r" > \.morceau", r" > \.morceau::before"))
-        self.assertIn("inset(0 0 0 14px)", line[1])
+        self.assertRegex(line[1], r"margin-left: -14px; clip-path: inset\(")
         # relative: a dot hung on the page's own frame stays where it was while the conversation scrolls under it
         for words in ("position: relative", "padding-left: 14px", "white-space: normal", "overflow-wrap: anywhere", "min-width: 0"):
             self.assertIn(words, piece[1] if piece else "")
         self.assertRegex(dot[1] if dot else "", r"position: absolute; width: 14px; margin: 0 0 0 -14px")     # out of the line: no break after it
+
+    def test_the_ring_of_a_link_in_it_is_whole(self):
+        """The licenses of an image model are links in such a line: reached with the keyboard, their ring kept only its right side. The mask lets
+        it through on every side, and still hides the dot, drawn in the middle of the 14 px."""
+        styles = (WEB / "lapilli.css").read_text(encoding="utf-8")
+        width, offset = map(int, re.search(r"\n:focus-visible \{ outline: (\d+)px solid [^;]*; outline-offset: (\d+)px;", styles).groups())
+        mask = re.search(r"\n\.morceaux--propres \{[^}]*clip-path: inset\(([^)]*)\)", styles)[1]
+        top, right, bottom, left = (int(x.removesuffix("px")) for x in mask.split())
+        self.assertLessEqual(max(top, right, bottom), -(width + offset))
+        self.assertLessEqual(left, 14 - (width + offset))
+        self.assertGreater(left, 9)
 
 
 class AnIPhone(unittest.TestCase):
