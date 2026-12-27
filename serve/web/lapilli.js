@@ -1852,7 +1852,7 @@ function enHtml(texte) {
 
 // ------------------------------------------------------------------ conversations (kept in this browser)
 const MAX_CONVS = 60;
-let convs = memoire.lire("conversations", []);
+let convs = memoire.conversations().liste;
 if (!Array.isArray(convs)) convs = [];
 // a compaction interrupted by a closed page left an empty node: it carries no summary, it goes
 const nettoyerConv = (c) => {
@@ -1908,7 +1908,7 @@ const Partage = (() => {
   // server's list had not come yet)
   function propres() {
     if (!actif && !attente) return convs.slice();
-    const l = memoire.lire("conversations", []);
+    const l = memoire.conversations().liste;
     return (Array.isArray(l) ? l.map(nettoyerConv) : []).concat(attente ? convs.filter((c) => !c.partielle) : []);
   }
   // the server's list into `convs`: a conversation whose content changed there (or new) becomes its title and its time
@@ -2000,7 +2000,7 @@ const Partage = (() => {
     actif = false; attente = false; periode = null; rev = null; tenus.clear(); supprimeeAilleurs = null;
     memoire.ecrire("partage-actif", false);
     Partage.dessiner();
-    let l = memoire.lire("conversations", []);
+    let l = memoire.conversations().liste;
     if (!Array.isArray(l)) l = [];
     if (supprimes.length) {                        // deleted on the server while it kept them: not back here either
       const s = new Set(supprimes), n = l.length;
@@ -2250,10 +2250,10 @@ function supprimerConv(id) {
   const [retiree] = convs.splice(i, 1);
   const etaitCourante = courante === id;
   if (etaitCourante) courante = null;
-  garderConvs(); dessinerConvs(); memoire.ecrire("supprimee", {id, t: Date.now()});      // the browser's other tabs remove it too
+  garderConvs(); dessinerConvs(); memoire.supprimee(id);      // the browser's other tabs remove it too
   if (etaitCourante) dessinerFil();
   annonce("info", tr("Conversation deleted", "Conversation supprimée"), retiree.titre, 7000, {libelle: tr("Undo", "Annuler"), faire: () => {
-    convs.push(retiree);
+    convs.push(retiree); memoire.supprimee(id, false);
     if (etaitCourante) courante = retiree.id;
     garderConvs(); dessinerConvs(); if (etaitCourante) dessinerFil();
   }});

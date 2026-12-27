@@ -6,15 +6,30 @@
 
 const memoire = {
   bloquee: null,                                     // a Map, from the first reading such a browser refuses
+  texte(k) {
+    try { return localStorage.getItem("lapilli." + k); } catch (e) { return (this.bloquee ??= new Map()).get(k) ?? null; }
+  },
   lire(k, d) {
-    let v = null;
-    try { v = localStorage.getItem("lapilli." + k); } catch (e) { v = (this.bloquee ??= new Map()).get(k) ?? null; }
+    const v = this.texte(k);
     try { return v === null ? d : JSON.parse(v); } catch (e) { return d; }
+  },
+  /** The conversations, and whether a page of v0.17 or before wrote them (`vieille`): this one's text begins with a space, which JSON ignores.
+   *  That page hears of no deletion: what was deleted here is left out of its list, unless it went on there since. */
+  conversations() {
+    const vieille = /^\S/.test(this.texte("conversations") || ""), liste = this.lire("conversations", []);
+    if (!vieille || !Array.isArray(liste)) return {vieille, liste};
+    const quand = new Map((this.lire("supprimee", null) || {}).toutes);
+    return {vieille, liste: liste.filter((c) => !(c?.modifie <= quand.get(c?.id)))};
+  },
+  /** A conversation deleted here (or back, `oui` false): the browser's other tabs remove it too. */
+  supprimee(id, oui = true) {
+    const t = Date.now(), autres = ((this.lire("supprimee", null) || {}).toutes || []).filter((s) => s[0] !== id);
+    this.ecrire("supprimee", {id: oui ? id : null, t, toutes: (oui ? [...autres, [id, t]] : autres).slice(-200)});
   },
   /** False when there is no room left. `tri` is JSON.stringify's: what is not written. */
   ecrire(k, v, tri) {
     let t;
-    try { t = JSON.stringify(v, tri); localStorage.setItem("lapilli." + k, t); } catch (e) {
+    try { t = (k === "conversations" ? " " : "") + JSON.stringify(v, tri); localStorage.setItem("lapilli." + k, t); } catch (e) {
       if (!this.bloquee || t === undefined) return false;
       this.bloquee.set(k, t);
     }
@@ -55,9 +70,16 @@ function joindreConvs(autres) {
   dessinerConvs();
   if (ouverte) dessinerFil();
 }
+/** A tab still open on the page of v0.17 writes its own list over the others': what was begun here since was gone from the browser. Both lists,
+ *  joined, are then written again, whole or not at all (no room). This page's own writing is never answered: two tabs cannot go on so. */
+function relireConvs() {
+  const {vieille, liste} = memoire.conversations();
+  joindreConvs(liste);
+  if (vieille && !Partage.actif() && !Partage.attente()) memoire.ecrire("conversations", convs);
+}
 addEventListener("storage", (e) => {
   if (typeof convs === "undefined") return;          // lapilli.js, still on its way, reads them all as it starts
-  if (e.key === "lapilli.conversations") joindreConvs(memoire.lire("conversations", []));
+  if (e.key === "lapilli.conversations") relireConvs();
   if (e.key !== "lapilli.supprimee" || !e.newValue || Partage.actif() || Partage.attente()) return;
   const {id} = JSON.parse(e.newValue), i = convs.findIndex((c) => c.id === id);
   if (i < 0 || convs[i] === (enCours || compactage || {}).c) return;
@@ -68,4 +90,4 @@ addEventListener("storage", (e) => {
   }
   dessinerConvs();
 });
-addEventListener("pageshow", (e) => { if (e.persisted) joindreConvs(memoire.lire("conversations", [])); });    // left, then come back to: it heard nothing
+addEventListener("pageshow", (e) => { if (e.persisted) relireConvs(); });    // left, then come back to: it heard nothing

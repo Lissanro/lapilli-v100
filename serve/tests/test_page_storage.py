@@ -38,10 +38,13 @@ FULL = BEGIN + r"""
 """
 # what another tab of this browser does, with the list it knows: each one writes the whole of its own
 TABS = BEGIN + r"""
-  const tab = (key, value) => {
-    const newValue = stock["lapilli." + key] = JSON.stringify(value);
+  const tab = (key, value, from = " ") => {                                   // this page's list begins with a space
+    const newValue = stock["lapilli." + key] = (key === "conversations" ? from : "") + JSON.stringify(value);
     listeners.storage?.at(-1)({key: "lapilli." + key, newValue});
   };
+  const old = (list) => tab("conversations", list, "");                       // that of v0.17 does not
+  const written = [], set = ctx.localStorage.setItem;
+  ctx.localStorage.setItem = (k, v) => { set(k, v); if (k === "lapilli.conversations") written.push(v[0]); };
   const kept = () => JSON.parse(stock["lapilli.conversations"]), theirs = (id, modifie = Date.now() + 1000, texte = id) =>
     ({id, titre: id, modifie, messages: [{role: "user", texte, images: [], fichiers: []}]});
   const texts = (id) => run(`convs.find((c) => c.id === ${JSON.stringify(id)}).messages.map((m) => m.texte)`);
@@ -140,10 +143,46 @@ class TwoTabs(unittest.TestCase):
           return {opened: back(false), back: back(true)};""")
         self.assertEqual(got, {"opened": ["mine"], "back": ["theirs", "mine"]})
 
+    def test_a_page_of_v0_17_still_open_drops_none(self):
+        """It hears nothing of the others: what was begun or went on here was gone from the browser once this tab closed."""
+        got = self.go("""
+          written.length = 0;
+          old([theirs("theirs")]);
+          const begun = kept().map((c) => c.titre);
+          old([theirs("theirs"), {...mine, messages: [], modifie: 1}]);
+          const on = kept().find((c) => c.id === mine.id).messages.length, answers = written.splice(0);
+          tab("conversations", [theirs("theirs"), mine]);                      // this version's is not answered: never a loop
+          const none = written.splice(0);
+          stock["lapilli.conversations"] = JSON.stringify([theirs("aside")]);  // written while this page was put aside
+          listeners.pageshow?.at(-1)({persisted: true});
+          return {begun, on, answers, none, aside: kept().map((c) => c.titre).sort()};""")
+        self.assertEqual(got, {"begun": ["theirs", "mine"], "on": 2, "answers": [" ", " "], "none": [], "aside": ["aside", "mine", "theirs"]})
+
+    def test_no_room_for_both_lists_loses_nothing_more(self):
+        got = self.go("""
+          const room = JSON.stringify([theirs("theirs")]).length + 40;
+          ctx.localStorage.setItem = full(room);
+          old([theirs("theirs")]);
+          return {kept: kept().map((c) => c.titre), here: list(), said};""")
+        self.assertEqual(got, {"kept": ["theirs"], "here": ["theirs", "mine"], "said": []})
+
+    def test_one_deleted_here_does_not_come_back_with_its_list(self):
+        got = self.go("""
+          const all = [theirs("theirs", 5), theirs("on", 5), theirs("undone", 5), mine], read = () => run("memoire.conversations().liste").map((c) => c.titre);
+          tab("conversations", all);
+          for (const id of ["theirs", "on", "undone"]) run(`supprimerConv("${id}")`);
+          run("memoire.supprimee('undone', false)");                           // what Undo does
+          stock["lapilli.conversations"] = JSON.stringify(all);
+          const opened = read();                                               // by a page that opens then
+          old([theirs("theirs", 5), theirs("on"), mine]);                      // one of them went on in that tab since
+          return {opened, here: list(), kept: kept().map((c) => c.titre)};""")
+        self.assertEqual(got, {"opened": ["undone", "mine"], "here": ["on", "mine"], "kept": ["on", "mine"]})
+
     def test_none_of_it_when_the_server_keeps_them(self):
         self.assertEqual(play(TABS.split("  await ask(")[0] + """
           tab("conversations", [theirs("theirs")]);
-          return {list: list()};""", {"partage-actif": True}), {"list": [], "broken": []})
+          old([theirs("theirs")]);
+          return {list: list(), written};""", {"partage-actif": True}), {"list": [], "written": [], "broken": []})
 
 
 if __name__ == "__main__":
