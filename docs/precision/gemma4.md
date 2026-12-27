@@ -4,7 +4,8 @@ Where Gemma 4 rounds and how its output compares. Method: the [quality suite](qu
 [Gemma 4](../models/gemma4.md).
 
 (Lapilli) The scores and speeds of this page are Basalt's, measured on Blackwell cards. A V100 runs these steps on its own kernels
-([V100](../v100.md)); its scores are in the [README](../../README.md#the-models). It refuses the 31B's pack, for its NVFP4 MLP.
+([V100](../v100.md)); its scores are in the [README](../../README.md#the-models). It refuses the 31B's pack, for its NVFP4 MLP. The
+FP8 matrices below become int8 there as they load, with a scale per 32 values, and multiply rows rounded the same way.
 
 ## Summary
 
