@@ -1,5 +1,6 @@
 """(Lapilli) serve/page_conversations.py: the page's conversations kept by the server (About > Page settings, "Keep
 conversations on the server"), and their routes through the server (serve.handler)."""
+import errno
 import json
 import os
 import shutil
@@ -63,6 +64,15 @@ class StoreTest(unittest.TestCase):
             settings.save(self.tmp / settings.FILE, {"max_context": 4096})
             page_gallery._write(self.tmp / "galerie.json", b"{}")
         self.assertEqual(moved, [("state.json", True), ("a1.json", True), (settings.FILE, True), ("galerie.json", True)])
+
+    def test_a_disk_that_does_not_take_a_flush_keeps_them_all_the_same(self):
+        with mock.patch("os.fsync", side_effect=OSError(errno.EBADF, "Bad file descriptor")):
+            self.s.share(True)
+            self.assertEqual(self.s.put(conv("a1", 1000))["kept"], "page")
+            settings.save(self.tmp / settings.FILE, {"max_context": 4096})
+        self.assertEqual(settings.load(self.tmp / settings.FILE), {"max_context": 4096})
+        with mock.patch("os.fsync", side_effect=OSError(errno.EIO, "Input/output error")):
+            self.refused(500, self.s.put, conv("a1", 2000))                 # a failing disk is still said
 
     def test_switch_is_kept_and_each_turning_on_is_a_new_period(self):
         rev = self.s.rev

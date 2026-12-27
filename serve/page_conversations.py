@@ -26,6 +26,8 @@ import threading
 import time
 from pathlib import Path
 
+from serve.util.disk import to_disk
+
 ID_RE = re.compile(r"[a-z0-9]{1,64}")
 MAX_CONVERSATIONS = 1000
 MAX_BYTES = 64 << 20           # one conversation, the images attached to it included
@@ -49,8 +51,7 @@ def _write(path: Path, body: bytes) -> None:
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(body)
-            f.flush()
-            os.fsync(fd)
+            to_disk(f)
         os.replace(tmp, path)
     except BaseException:
         try:

@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from serve.models import PAGE_CHOICES
+from serve.util.disk import to_disk
 
 FILE = "lapilli-settings.json"
 # (v0.13) the answers' defaults the page may set: the sampling keys a request may also give (config.SAMPLING_KEYS's rules)
@@ -173,8 +174,7 @@ def save(path, data: dict) -> None:
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(json.dumps({k: data[k] for k in ("max_context", "vision", "drafts", *CHOICES, "defaults", "lora", "lora_places")
                                 if data.get(k) not in (None, {})}, indent=1) + "\n")
-            f.flush()
-            os.fsync(f.fileno())                             # (v0.18) on the disk first: a power cut leaves the old file or the new one
+            to_disk(f)                                       # (v0.18) on the disk first: a power cut leaves the old file or the new one
         os.replace(tmp, p)
 
 

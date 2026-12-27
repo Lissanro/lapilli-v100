@@ -24,6 +24,7 @@ import zipfile
 from pathlib import Path
 
 from serve.images_catalog import FFMPEG, FILES, HF, LICENSES, MODEL_FILES, SOURCES
+from serve.util.disk import to_disk
 
 CHUNK = 8 << 20
 RETRIES = 6                    # a cut connection: tried again after 2, 4, 8, 16, 30, 30 s, from where it stopped
@@ -71,7 +72,7 @@ def _drop_lost_end(part: Path) -> None:
 def _place(made: Path, dest: Path) -> None:
     """(v0.18) A finished file takes its name, its data on the disk first: a power cut left a model that read as installed, not whole."""
     with open(made, "rb+") as f:
-        os.fsync(f.fileno())
+        to_disk(f)
     os.replace(made, dest)
 
 

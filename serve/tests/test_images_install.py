@@ -7,6 +7,7 @@ converted by a stand-in sd-cli, ffmpeg taken out of its archive, and the model o
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import http.client
 import http.server
@@ -283,6 +284,15 @@ class InstallTest(unittest.TestCase):
                 self.assertEqual((v["state"], v["error"]), ("done", None))
         self.assertTrue({"enc.gguf", "t.gguf", "ffmpeg.exe"} <= set(names), names)      # downloaded, converted, out of an archive
         self.assertEqual([n for n, on_disk in names.items() if not on_disk], [])
+
+    def test_a_disk_that_does_not_take_a_flush_keeps_the_file_all_the_same(self):
+        """A network drive under Windows can answer "Bad file descriptor": an install ended there with that, after its whole download."""
+        for code, ends in ((errno.EBADF, "done"), (errno.EINVAL, "done"), (errno.ENOSPC, "failed")):
+            with self.subTest(errno.errorcode[code]), mock.patch("os.fsync", side_effect=OSError(code, os.strerror(code))):
+                shutil.rmtree(self.models, ignore_errors=True)
+                ins = self.installer()
+                ins.start("one", "one", ins.plan("one", {}, [], True), True)
+                self.assertEqual(self.wait(ins)["state"], ends)
 
     def test_cut_connection_is_resumed(self):
         Files.cut["a.gguf"] = 100_000
