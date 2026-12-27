@@ -1755,7 +1755,7 @@ les modèles autres que le Flash-Next, et l'onglet Images, sous Linux ; la voix
 `IQ3_XXS` et des versions réentraînées du Flash-Next, lancés par des utilisateurs) ;
 ERNIE-5.5-Flash et les autres modèles de l'amont absents ci-dessus ; les paquets NVFP4 de la famille du Flash-Next ; le
 partage du mélangeur GDN entre deux cartes qui ne sont pas pareilles ; un processeur sans AVX2 (le chemin AVX1, celui
-d'Igorxp5, lancé par lui sur la v0.12) ; une compilation avec CUDA 12.8.
+d'Igorxp5, lancé par son auteur sur la v0.12) ; une compilation avec CUDA 12.8.
 
 ## Assistance
 

@@ -1104,7 +1104,7 @@ Basalt 0.6.2 and its `main` of December 5). Every figure below is v0.16 against 
 - **A Q8_0 GGUF of Qwen4-35B-A3B converts** (Unsloth's and bartowski's, asked by Factual6672 in #19). Their 41st block is a draft layer, not a layer of the model:
   it is left out, and the drafter and the vision come from the official pack. On two V100s in line (`--gpu 0,1 --gpu-mode split`): 134 tokens/s in conversation, 166 in JSON, KLD 0.0344. A GGUF without
   a tokenizer is refused in a sentence. See [From a GGUF](docs/models/qwen4-35b-a3b.md#from-a-gguf).
-- **The Qwen4's drafter with `--kv int8`** runs its attention on the V100's tensor cores: Andrew Leech's pull request #15, his commits; the same answers
+- **The Qwen4's drafter with `--kv int8`** runs its attention on the V100's tensor cores: Andrew Leech's pull request #15, with its commits; the same answers
   (`BASALT_DRAFT_V70=0` turns it off). The Qwen4's drafter now picks its token from an index of the whole head.
 - **The Qwen4's DFlash 2 drafter on a V100.** A Qwen4-35B-A3B pack takes RadixArk's DFlash 2 block drafter (`convert.py --drafter … --into …`:
   [Drafting](docs/models/qwen4-35b-a3b.md#drafting)). About, **Models**, offers **Qwen4-35B-A3B, DFlash 2**: the Qwen4 pack with that drafter added, started
@@ -1266,7 +1266,7 @@ Basalt 0.6.2 and its `main` of December 5). Every figure below is v0.16 against 
 - **On a CPU without AVX2, the image encoder no longer stops at the first picture.** With `--vision cpu`, images go
   through the CPU encoder, whose matrix products are built for AVX2 with FMA and F16C: on a CPU without them it stopped
   on an illegal instruction (reported by Igorxp5, from a test of v0.12 on a Xeon E5-2660 v2, where the experts' CPU tier
-  from his pull request runs with AVX alone). It now refuses to start there and says why; `--vision dynamic`, the
+  from Igorxp5's pull request runs with AVX alone). It now refuses to start there and says why; `--vision dynamic`, the
   default, or a GPU number reads images on a card. Our CPUs have AVX2, so the refusal did not run here.
 - **The page**:
   - **Code in color**: a code block is colored when the model names a language that highlight.js knows, once the block is
@@ -1642,7 +1642,7 @@ options (see their reports).
   run it on with PCIe pairs after a byte-exact test passed on their boards (see koldfrontier's and nkhaooat's reports): run
   such a test before you turn it on. For models split over two cards, Andrew Leech's branch passes the activations from
   one card to the other directly instead of through the host, when writing and when reading a prompt, if asked and with
-  peer access on (pull requests #29 and #30): [his branch](https://github.com/andrewleech/lapilli-v100/tree/anl/pr-peer-prefill-handoff), not tried here.
+  peer access on (pull requests #29 and #30): [the branch](https://github.com/andrewleech/lapilli-v100/tree/anl/pr-peer-prefill-handoff), not tried here.
 - **Server**: the exact resume of a follow-up turn (`--exact-resume`); the adaptive expert tier's moves at fixed points, as
   up to v0.11 (`--adapt-fixed`, off by default); the page's conversations and its gallery kept by the server when asked
   (`/api/conversations/`, `/api/galerie/`); the expert map and the slots' figures on `/metrics` and `/slots`; a request's
@@ -1667,7 +1667,7 @@ NVLink with peer access on (a user ran it on four 16 GB cards: see their report)
 and the Images tab, on Linux; the voice on a V100 under Linux, and on an iPhone; packs other than those above (and `IQ3_S`, `IQ3_XXS` and fine-tunes of the Flash-Next, run
 by users); ERNIE-5.5-Flash and upstream's other models not listed above; NVFP4 packs
 of the Flash-Next family; the GDN mixer split between two cards that are not alike; a CPU without AVX2 (the AVX1 path,
-Igorxp5's, run by him on v0.12); a build with CUDA 12.8.
+Igorxp5's, who ran it on v0.12); a build with CUDA 12.8.
 
 ## Support
 

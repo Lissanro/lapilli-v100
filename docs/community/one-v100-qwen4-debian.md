@@ -3,7 +3,7 @@
 Reported by **rolsch** in [issue #18](https://github.com/chris83-dev/lapilli-v100/issues/18#issuecomment-7714051792),
 December 14, 2026, with v0.14 built from source. Qwen4-35B-A3B NVFP4-GPTQ runs on one V100 PCIe 32 GB at its 250 W
 power limit, with every expert of the model on the card and the image server (`sd-server`) on the same card. The figures
-below are his, as he reported them.
+below are as reported.
 
 ## The machine
 
@@ -31,12 +31,12 @@ basalt serve \
   --images-server sd-server
 ```
 
-`--ple-io ram` locks the pack's per-token table in RAM at start ([Requirements](../../README.md#requirements)). His start
+`--ple-io ram` locks the pack's per-token table in RAM at start ([Requirements](../../README.md#requirements)). The start
 log says the weights took 19.7 GiB (19.2 GiB on the card, 0.5 GiB in RAM) and loaded in 41.5 s, every expert stayed on
-the card, and the server opened 64 slots of up to 262,144 tokens with elastic KV, drafts on (`spec=8`). He reports about
+the card, and the server opened 64 slots of up to 262,144 tokens with elastic KV, drafts on (`spec=8`). The report gives about
 31.5 GB of VRAM in use.
 
-He measured with `tools/bench_serve.py` and prompts of his own; the bench keeps its warm-up passes out of the figures.
+The tool is `tools/bench_serve.py`, the prompts are rolsch's own; the bench keeps its warm-up passes out of the figures.
 
 ## Writing
 
@@ -69,6 +69,6 @@ experts each token goes through, and v0.16 takes the fix in
 
 ## The report
 
-His full report, with the start log and the bench's two result files (`qwen4_nvfp4_gptq_prefill.json` and
+The full report, with the start log and the bench's two result files (`qwen4_nvfp4_gptq_prefill.json` and
 `qwen4_nvfp4_gptq_decode.json`), is in [issue #18](https://github.com/chris83-dev/lapilli-v100/issues/18#issuecomment-7714051792).
 Thank you, rolsch.
