@@ -53,7 +53,7 @@ EFFORT = START + r"""
 @unittest.skipUnless(NODE, "node is not installed")
 class AnotherModelServes(unittest.TestCase):
     def test_no_thinking_is_said_of_a_model_that_can(self):
-        plain, little = "none (no thinking)", "none (this model still thinks a little)"
+        plain, little = "none (no thinking)", "none (always thinks a little)"
         self.assertEqual(play(EFFORT), {"out": [plain, little, plain], "broken": []})
 
     def test_a_choice_not_applied_is_for_the_model_it_was_made_for(self):

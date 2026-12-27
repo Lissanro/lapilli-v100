@@ -867,7 +867,7 @@ const DEFAUTS_REPONSES = [
    note: ["At most this many tokens of thinking (0: no limit).", "Au plus ce nombre de jetons de réflexion (0 : sans limite)."]},
 ];
 // (French: "effort" is masculine, the adjectives agree with it)
-const EFFORTS = {get none() { return sante.always_thinks ? ["none (this model still thinks a little)", "aucun (ce modèle réfléchit quand même un peu)"] : ["none (no thinking)", "aucun (pas de réflexion)"]; }, low: ["low", "faible"], medium: ["medium", "moyen"],
+const EFFORTS = {get none() { return sante.always_thinks ? ["none (always thinks a little)", "aucun (réfléchit toujours un peu)"] : ["none (no thinking)", "aucun (pas de réflexion)"]; }, low: ["low", "faible"], medium: ["medium", "moyen"],
                  high: ["high", "élevé"], xhigh: ["very high", "très élevé"], max: ["maximum", "maximal"]};
 let choixDefauts = {}, etatDefauts = "", genreDefauts = "", envoiDefauts = false;
 const SOURCES = {launch: ["command line", "ligne de commande"], page: ["set here", "réglé ici"],
