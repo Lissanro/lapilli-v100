@@ -79,7 +79,9 @@ themselves have the same bits solo and batched ([greedy identity](quality.md#gre
 
 Rounding moves with the chunking: the K/V rounding follows the chunk boundaries, and `--prefill auto` picks the chunk cap from the
 placement (16,384 tokens on one card that holds every expert in VRAM, (Lapilli) up to 32,768 when experts stream from RAM;
-[guide](../models/qwen38-flash-next.md#long-prompts)). Prompts above the cap read in the fewest equal chunks under it. The CPU computes a fixed 0.6 of streamed prompt experts.
+[guide](../models/qwen38-flash-next.md#long-prompts)). Prompts above the cap read in the fewest equal chunks under it. (Lapilli) The CPU computes
+as many streamed prompt experts as it can while the link carries the others, by their costs measured at the first read; a fixed 0.6 of them
+with `--adapt-fixed`.
 Split reads across cards match a main-card read: KLD mean 0.0008 (65,535 tokens) and 0.0005 (122,879), top-1 64 of 64 in both.
 
 Measured prefill numbers (NVIDIA-checkpoint NVFP4 pack, 400 W + 180 W, T 3, int8 KV, 100-chunk gate unless noted):
