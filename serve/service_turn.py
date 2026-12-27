@@ -5,6 +5,7 @@ import threading
 import time
 
 from serve.api.lora import LoraError
+from serve.engine.errors import EngineStuck
 from serve.engine.settings import CHOICES
 from serve.service_core import QUEUE_BEAT_S, TABLE_ROOM_GIB, _ram_free_gib
 
@@ -518,7 +519,11 @@ class ServiceTurn:
                                                          if running == 1 else f" (restarting {running} engines)"), flush=True)
             changed, failure = [], None
             for s, args, lora in plans:
-                before, failure = s._change_engine(job, args, lora)
+                try:
+                    before, failure = s._change_engine(job, args, lora)
+                except EngineStuck as e:                 # (v0.18) the engine that runs does not end: it keeps its settings, and holds no request
+                    failure = e
+                    break
                 changed.append((s, before))
                 if failure is not None:
                     break

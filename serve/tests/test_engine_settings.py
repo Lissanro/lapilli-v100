@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from serve.engine import settings as page
-from serve.engine.errors import EngineStartError
+from serve.engine.errors import EngineStartError, EngineStuck
 from serve.engine.mock import MockEngine
 from serve.engine.process import ProcessEngine
 from serve.frontend import ChatTemplate
@@ -217,6 +217,18 @@ class Applied(unittest.TestCase):
         self.assertIn("32768", st["restore_error"])
         self.assertEqual(page.context_of(self.engine.spawn[1]), 32768)  # the previous arguments kept for the next try
         self.assertEqual(page.load(self.svc.page_settings["path"]), {})
+
+    def test_an_engine_that_does_not_end_fails_the_change_and_holds_no_request(self):
+        """Stuck in the driver, it was still there after a minute: that ended the settings' thread, and every request waited for the change."""
+        stuck, unload = EngineStuck("the engine is still releasing GPU/RAM; retry unloading after it exits"), self.engine.unload
+        self.engine.unload = mock.Mock(side_effect=stuck)
+        self.request("/api/engine-settings", {"context": 16384})
+        st = self.wait_state("ok", "failed")
+        self.assertEqual((st["status"], st["error"], st["restored"]), ("failed", str(stuck), True))
+        self.engine.unload = unload
+        code, _ = self.request("/v1/chat/completions", {"messages": [{"role": "user", "content": "Hi"}], "max_tokens": 4})
+        self.assertEqual((code, self.svc.settings_queued), (200, None))
+        self.assertEqual((page.context_of(self.engine.spawn[1]), page.load(self.svc.page_settings["path"])), (32768, {}))
 
     def test_a_parked_model_is_ended_and_the_next_request_loads_it(self):
         """The model cache keeps it in RAM and another model has its cards: a restart there would put two models on them. Its process,
