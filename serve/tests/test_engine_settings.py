@@ -102,6 +102,34 @@ class KeptFile(unittest.TestCase):
         self.assertIsNone(page.context_of(["--model", "m"]))
 
 
+class StartsWithImages(unittest.TestCase):
+    """page_settings_for: image input starts on when the model file carries an encoder, wherever the file keeps it."""
+
+    def start(self, sections, kv, kept=None, given=None):
+        from serve import server
+        with tempfile.TemporaryDirectory() as d:
+            if kept is not None:
+                page.save(Path(d) / page.FILE, kept)
+            mf = types.SimpleNamespace(read=lambda name: json.dumps({"gguf_kv": kv}), sections=dict.fromkeys(sections, (0, 1)))
+            a = types.SimpleNamespace(model="m.basalt", vision=given)
+            with mock.patch("serve.engine.modelfile.ModelFile", return_value=mf), \
+                    mock.patch("serve.engine.modelfile.cache_dir", return_value=Path(d)):
+                mode, ps = server.page_settings_for(a, [], [])
+            return mode, ps["vision_available"], ps["vision_source"]
+
+    def test_an_encoder_in_its_own_section(self):
+        kv = {"general.architecture": "qwen35"}
+        self.assertEqual(self.start(["gguf", "vision/mmproj"], kv), ("dynamic", True, "default"))
+        self.assertEqual(self.start(["gguf"], kv), ("off", False, "default"))
+
+    def test_an_encoder_kept_with_the_text_tensors(self):
+        kv = {"general.architecture": "mistral5", "mistral5.vision.block_count": 30}
+        self.assertEqual(self.start(["gguf"], kv), ("dynamic", True, "default"))
+        self.assertEqual(self.start(["gguf"], kv, kept={"vision": "off"}), ("off", True, "page"))
+        self.assertEqual(self.start(["gguf"], kv, given="off"), ("off", True, "command line"))
+        self.assertEqual(self.start(["gguf"], {"general.architecture": "mistral5"}), ("off", False, "default"))
+
+
 class Applied(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()

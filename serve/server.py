@@ -220,7 +220,7 @@ def page_settings_for(a, file_engine: list[str], cli_engine: list[str]) -> tuple
     store = modelfile.cache_dir(mf) / page.FILE
     saved = page.load(store)
     native = page.native_context(meta)
-    has_projector = "vision/mmproj" in mf.sections
+    has_projector = modelfile.has_image_encoder(mf, meta)
     if page.flag_given(file_engine + cli_engine, "--max-context"):
         context_source = "command line"
     else:

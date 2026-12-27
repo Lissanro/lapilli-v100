@@ -70,6 +70,14 @@ def tokenizer_files(mf: ModelFile) -> dict[str, bytes]:
     return {n: mf.read("tokenizer/" + n) for n in TOKENIZER_SECTIONS if "tokenizer/" + n in mf.sections}
 
 
+def has_image_encoder(mf: ModelFile, meta: dict) -> bool:
+    """(Lapilli) Whether the model file carries an image encoder: in its own section, or with its text tensors (the dialect's
+    `vision_layers_key`)."""
+    kv = meta.get("gguf_kv") or {}
+    key = dialect_for(kv.get("general.architecture")).vision_layers_key
+    return bool(kv.get(key)) if key else "vision/mmproj" in mf.sections
+
+
 def vision_config(mf: ModelFile, engine_bin: str, sidecar: bool = True, vision_exe: str | None = None) -> dict:
     """The vision sidecar's config, which names the model file (the sidecar opens `vision/mmproj` inside it);
     ValueError names what is missing."""
