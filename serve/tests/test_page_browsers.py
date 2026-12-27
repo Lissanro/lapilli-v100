@@ -77,6 +77,18 @@ class ASentenceInItsField(unittest.TestCase):
         self.assertNotIn("not (field-sizing", window)                      # Safari has it, and does not count the greyed sentence
 
 
+class ALineOfFacts(unittest.TestCase):
+    def test_a_piece_wider_than_its_line_is_read_whole(self):
+        """The line masks 14 px on its left, where the dots go, and all that passes its right edge: on a phone, a piece held on one line lost its
+        end there ("Checking what an earlier install left"), and one that goes on lost the first letters of its second line."""
+        styles = (WEB / "lapilli.css").read_text(encoding="utf-8")
+        line, piece, dot = (re.search(rf"\n\.morceaux--propres{part} \{{([^}}]*)\}}", styles) for part in ("", r" > \.morceau", r" > \.morceau::before"))
+        self.assertIn("inset(0 0 0 14px)", line[1])
+        for words in ("padding-left: 14px", "white-space: normal", "overflow-wrap: anywhere", "min-width: 0"):
+            self.assertIn(words, piece[1] if piece else "")
+        self.assertRegex(dot[1] if dot else "", r"position: absolute; width: 14px; margin: 0 0 0 -14px")     # out of the line: no break after it
+
+
 class AnIPhone(unittest.TestCase):
     def test_a_field_does_not_enlarge_the_page(self):
         """Touched, a field whose text is under 16 px makes Safari zoom in on it, and the page stays enlarged. "touch-callout" is its own:
