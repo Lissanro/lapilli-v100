@@ -72,6 +72,7 @@ The `hy4flash` architecture (code in `src/models/hy4flash`): 42 layers over four
 - **Waits:** while a decode layer's expert sum waits for the CPU's and a peer's rows, the main card's memory is idle
   once its own experts are done. It then reads the next layer's attention gate and output products (the head after the last
   layer) into its L2, up to 56 MB, and stops when the rows are in; those products then read L2 instead of memory.
+  (Lapilli) Not on a V100, whose L2 is 6 MB.
 - **Engram table:** read by row from the pack by default (`--ple-io direct`), so it takes no RAM of its own; `--ple-io ram`
   reserves its RAM before the expert tier is sized, then stages the table sequentially into 2 MiB-aligned anonymous memory
   (hugetlb / transparent huge pages via `MADV_HUGEPAGE`, reading unbuffered where supported) and locks it in RAM once the
@@ -115,8 +116,9 @@ refused with the modes it runs. (Lapilli) Every card must be a V100, and several
 
 ## Long prompts
 
-- Chunks are up to 16,384 tokens, halved to fit memory. Inside a chunk the attention runs in steps of 2,048 rows; the window
-  layers' rings and the indexer's rows of the last positions take a step's rows 256 at a time, so a slot's rings stay small.
+- Chunks are up to 32,768 tokens (16,384 for a prompt above 131,072, 8,192 with a context above 262,144), halved to fit memory.
+  Inside a chunk the attention runs in steps of 2,048 rows; the window layers' rings and the indexer's rows of the last positions
+  take a step's rows 256 at a time, so a slot's rings stay small.
 - A prompt of 1,024 tokens or more borrows only the tier slots its buffers and the expert ring need; the ring copies the next
   layer's experts to the card while a layer computes. The slots it leaves keep their experts, and the next turn finds them. A
   shorter prompt keeps the card's slots and puts its buffers beside them; the CPU takes RAM experts of 8 rows or fewer.
