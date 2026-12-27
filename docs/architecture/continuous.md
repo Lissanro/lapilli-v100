@@ -8,7 +8,9 @@ one. It builds on [batched decoding](batching.md): the rounds, the driver and th
 
 - **Slots are state slots.** A model whose sessions back their cells from a pool (`ModelSession::kv_back`) has slots that
   cost their recurrent state and small buffers alone. Such an engine says `continuous=1` and runs every request in a slot,
-  a lone one too (its window is the solo window), so no request moves between the solo session and a slot.
+  a lone one too (its window is the solo window), so no request moves between the solo session and a slot. (Lapilli) Not on a V100 under
+  Windows, whose driver has no virtual memory management: no pool there, each slot holds its whole context from the start, and a start
+  without `--max-running` runs one request at a time in the solo session.
 - **A slot costs nothing idle.** A session's own device buffers (the dense stack's recurrent state, Gemma 4's window rings
   and logits) are a fixed region of the pool (`core::PooledKv::add_fixed`), mapped with its first position and given back
   with its last; its window graphs go with them and are counted in the pool's budget meanwhile (`PooledKv::set_unmapped`).
@@ -141,7 +143,7 @@ These are the limits a model states today, and why:
 | Qwen3.8-Flash-Next, Qwen4-35B-A3B | while other slots decode, prompt chunks of 8192 rows between windows (`prefill_beside_rows` past its grid); a read of two chunks or less stays one part (`prefill_between_min_rows`); an alone read on one card with every expert resident and room for its own prompt buffers goes in parts of 65536 rows (`prefill_alone_rows`), none under 16384 (`prefill_alone_min_rows`); other alone reads stay one part | the prompt path lends the expert cache's tail and the CPU pool, which the windows use, so a chunk gives the borrowed slots back at its end; a read of 16K stalls the slots about as long as a split read's longest stall; a peer's prompt split reads a whole part as a pipeline over both cards, which a grid cut for windows between its chunks would restart a chunk at a time |
 | Qwen4-35B-A3B | same slot limits as Flash-Next. At eight experts per token, the device can plan 32 rows | its hyper-connection reads (`hc8`, at the 2048 widths) run a wider window in tiles of 8 rows, each row bitwise what it is alone |
 | Qwen3.8-Flash-Next, Qwen4-35B-A3B, `--kv` k8v4 or streamed fp16 | every slot runs the verifier's solo windows, the slots taking turns (`batch_rows` 0, no `init_slots`) | the segment attention of batch windows reads unrotated INT8, K8V5, NVFP4 (resident or streamed) or resident FP16 K/V; k8v4 and streamed FP16 have no such kernel, so their rounds are one window a slot, not one window for the round |
-| Qwen3.8-Flash-Next, `--kv-resident`, `--vram-elastic` or a context the elastic base covers | no pool: `--max-running N` slots, each holding its whole context (or its resident K/V budget) | the elastic KV maps cells from a shared pool; a resident budget is a fixed per-slot K/V window |
+| Qwen3.8-Flash-Next, `--kv-resident`, `--vram-elastic`, a context the elastic base covers or (Lapilli) a V100 under Windows | no pool: `--max-running N` slots, each holding its whole context (or its resident K/V budget) | the elastic KV maps cells from a shared pool; a resident budget is a fixed per-slot K/V window |
 
 `--diag-batch-check`'s mixed-step check (a read beside a round) runs only for a model that reads beside windows. A lone slot
 takes the solo loop's lookup rules (a long match taking the window, no drafter pass behind a reliable match) for every model:
@@ -158,7 +160,9 @@ A step holds two classes of rows, and each class keeps one arithmetic whatever t
   recurrences.
 
 A kernel never picks its arithmetic by row count when that would change a row's bits: the dense stack's routed experts run
-grouped FP4 products for prompt rows and W4A16 tensor-core products for decode rows at any count. Gemma 4 reads a prompt in
+grouped FP4 products for prompt rows and W4A16 tensor-core products for decode rows at any count. (Lapilli) On a V100 decode rows take INT8
+products at any count, and a prompt chunk the same ones up to `moe_unit_rows()` rows, the FP16 tensor cores past them: the grid keeps a
+chunk's count. Gemma 4 reads a prompt in
 pieces of the grid in one call or one call a piece: a piece of a decode window's rows (16) runs decode windows, a longer one
 the prompt path.
 
