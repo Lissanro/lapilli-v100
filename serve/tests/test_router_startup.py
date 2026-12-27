@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import threading
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -140,6 +142,22 @@ class Startup(unittest.TestCase):
         self.assertIn("b.basalt: unknown argument: --spec", err)
         self.assertEqual([s.state for s in reg.slots], ["ready", "failed"])
         self.assertIn("unknown argument: --spec", reg.slots[1].error)
+
+    def test_a_pack_of_a_family_this_server_does_not_know_leaves_only_that_model_out(self):
+        """(Lapilli, v0.18) Its page settings asked how that family keeps its image encoder, before any check: the whole server stopped."""
+        def pack(path):
+            arch = "a-newer-family" if path.endswith("b.basalt") else "qwen35"
+            return types.SimpleNamespace(read=lambda name: json.dumps({"gguf_kv": {"general.architecture": arch}}), sections={"gguf": (0, 1)})
+
+        def plan(engine_bin, path, gpu, words, mode=None, share=None):
+            if path.endswith("b.basalt"):
+                raise ValueError("this build does not run a-newer-family")
+            return {"devices": "0", "cards": []}
+        with tempfile.TemporaryDirectory() as d, mock.patch("serve.engine.modelfile.ModelFile", side_effect=pack), \
+                mock.patch("serve.engine.modelfile.cache_dir", return_value=Path(d)):
+            code, err, _, reg = self.run_main({"models": [{"model": "a.basalt"}, {"model": "b.basalt"}]}, plan)
+        self.assertEqual((code, [s.state for s in reg.slots]), (0, ["ready", "failed"]), err)
+        self.assertIn("this build does not run a-newer-family", reg.slots[1].error)
 
     def test_a_name_that_cannot_name_a_totals_file_leaves_only_that_model_out(self):
         names = ["Qwen4", "千问", "智谱", "\U0001f642", "千 问"]

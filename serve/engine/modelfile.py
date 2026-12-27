@@ -74,7 +74,10 @@ def has_image_encoder(mf: ModelFile, meta: dict) -> bool:
     """(Lapilli) Whether the model file carries an image encoder: in its own section, or with its text tensors (the dialect's
     `vision_layers_key`)."""
     kv = meta.get("gguf_kv") or {}
-    key = dialect_for(kv.get("general.architecture")).vision_layers_key
+    try:
+        key = dialect_for(kv.get("general.architecture")).vision_layers_key
+    except ValueError:                                   # a family this server does not know: check_model refuses that model, alone
+        key = ""
     return bool(kv.get(key)) if key else "vision/mmproj" in mf.sections
 
 
