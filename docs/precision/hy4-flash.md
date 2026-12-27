@@ -4,7 +4,8 @@ Where Hy4-flash rounds and how its output compares. Guide: [Hy4-flash](../models
 Method: the [quality suite](quality-suite.md) (preferred). The KLD, PPL and top-1 figures on this page were measured with [wikitext KLD](quality.md#wikitext-kld).
 
 (Lapilli) The scores and speeds of this page are Basalt's, measured on Blackwell cards. A V100 runs these steps on its own kernels
-([V100](../v100.md)); its scores are in the [README](../../README.md#the-models).
+([V100](../v100.md)); its scores are in the [README](../../README.md#the-models). It repacks no projection to
+`q8_planes` and runs no FP4 product: a prompt chunk's Q8_0 projections and its experts on a card run through MMQ.
 
 ## Summary
 
