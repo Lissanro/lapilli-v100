@@ -18,7 +18,8 @@ reads a message from 2% slower to 2.3 times as fast, measured the same nights in
 [Against v0.16](#against-v016): the README's tables, without a chart (they are not in `benchmarks.json`).
 
 **One setting per engine.** Each engine runs one configuration for every prompt of a chart (NInfer's hatched bars are the
-faster of two of its configurations, prompt by prompt, as its own page shows them).
+faster of two of its configurations, prompt by prompt, as its own page shows them; llama.cpp's reading bars are its fastest
+setting for each length).
 
 ## Contents
 
@@ -549,9 +550,10 @@ The ten models, in alternation, at 300 W, in two sessions from December 19 to 21
 
 ## The answers don't change
 
-A drafter only proposes: every token is the one the model itself picks. Two things make that exact in Lapilli, not only close:
-a row's result has the same bits whatever the number of rows computed with it, so a window of 16 drafted tokens gives what 16
-windows of one token give; and it was checked on the answers themselves.
+A drafter only proposes: every token is the one the model itself picks. For the models of one card, two things make that exact in
+Lapilli, not only close: a row's result has the same bits whatever the number of rows computed with it, so a window of 16 drafted
+tokens gives what 16 windows of one token give; and it was checked on the answers themselves. On two cards the answer can change
+([why](v100.md#one-row-the-same-bits-whatever-the-rows-beside-it)).
 
 <!-- exactness -->
 | Model | Drafter | Prompts with the same text as without drafts | Writing, without drafts | Writing, with | |
