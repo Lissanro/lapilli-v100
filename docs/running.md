@@ -260,7 +260,7 @@ no line when it parks (DeepSeek) shows them after its first restore, without evi
 `--web-port N` puts the page on a listener of its own (`--web-host`, default `127.0.0.1`), so the APIs
 can be published (a tunnel, `--host 0.0.0.0`) while the page stays on this PC. The page's port serves the page, `/web/*`,
 the fonts, `/api-monitor`, `/status`, the page's data (`/api/state/stream`, `/api/logs`, `/api/monitor`, the chat's routes) and
-the model controls (`/load`, `/unload`, `/sleep`, `/wake`, `/v1/load`, `/v1/unload`, `/models/load`, `/models/unload`,
+the model controls (`/load`, `/unload`, `/sleep`, `/wake`, `/pause`, `/v1/load`, `/v1/unload`, `/models/load`, `/models/unload`,
 `/v1/vram`, `/v1/trace`, `/v1/cache/clear`, `/api/pricing`, `/api/totals-reset`). `--port` serves everything else: `/v1/*`, the Anthropic
 paths, Kobold, the tokenizer routes, `/metrics`, `/props`, `/slots`. Each answers 404 for the other's routes;
 `/health` and `/api/health` answer on both. `--api-key` guards both as on one port: the page loads without it, its data
@@ -410,7 +410,9 @@ wake permits loading it again. These routes run no external commands.
 
 ## Lending VRAM: `POST /v1/vram`
 
-With `--vram-elastic`, `POST /v1/vram` with `{"reserve_mib": N}` resizes the expert cache to keep N MiB free (`null`: the start's reserve).
+`POST /v1/vram` with `{"reserve_mib": N}` resizes the expert cache to keep N MiB free (`null`: the start's reserve) on DeepSeek, Hy4-flash,
+Inkling 2 Mini and ERNIE-5.5-Flash, and with `--vram-elastic` on Flash-Next and Qwen4-35B-A3B, on one card. The other models give no VRAM
+back. (Lapilli) On a V100 under Windows a start with `--vram-elastic` is refused: that cache needs the driver's virtual memory.
 A resize needs a gap between requests. Idle, it applies at once and answers `200` with the new figures. While a request runs it is
 queued and answered `202 {"status": "pending"}`: it applies when the running requests have finished, and requests that arrive meanwhile
 wait for it, so steady traffic cannot hold it off. A later POST replaces a queued one (`"replaced": true`). A malformed body is a
@@ -457,7 +459,7 @@ time (it then clears when it reaches the command).
 
 ## Memory floors
 
-Basalt refuses settings that would leave the machine without memory, and never shrinks what you asked for:
+Basalt keeps some memory free for the machine:
 
 - On Flash-Next, Qwen4-35B-A3B and Inkling 2 Mini, `--vram-reserve-mib` below 256 is raised to 256 on Windows and WSL2 (128 on Linux),
   and the start log says so: less free VRAM makes the driver page GPU memory. The other models keep the value given, 0 included.
@@ -484,7 +486,7 @@ Basalt refuses settings that would leave the machine without memory, and never s
 - Experts on the SSD give one warning, the same for every model: `N experts on SSD (X GiB) · free X GiB RAM`. The console
   repeats it and the stats page adds an SSD tier and turns its Experts heading amber.
 - The disk tier keeps its floor a GiB above the reserve.
-- `--resident-budget-gib` that would leave less than the floor is refused with the largest safe value.
+- `--resident-budget-gib` is an upper limit: the page-locked copy takes less when that would leave less than the floor.
 - The automatic RAM copy leaves the adaptive swaps' free places room beside the experts, so they need no setting of
   their own. An explicit `--resident-budget-gib` within the places' own size of the RAM room gives back the coldest
   experts for them: an evicted expert with nowhere to go is not evicted at all, and the tier moves nothing.
@@ -524,8 +526,8 @@ default is `basalt-vision` (with the engine's suffix, `.exe` on Windows) beside 
 
 `dynamic` borrows the cache's last slots per image and refills them afterwards, so the cache is identical after. On a
 layer split (`gpu-mode split`) it lends the main card's slots and the later cards keep their own caches; the picture's rows
-then go through the split prompt path. Hy4-flash reads images with `dynamic` only: its main-card expert slots go back for the request's pictures and fill again as after a
-prompt. Gemma 4
+then go through the split prompt path. DeepSeek and Inkling 2 Mini read images with `dynamic` only. So does Hy4-flash: its main-card expert
+slots go back for the request's pictures and fill again as after a prompt. Gemma 4
 reads images with `dynamic` only, from the room it keeps free beside its caches. Mistral 5 Nano reads images with `dynamic` only, from
 the expert copies it lends while a picture is encoded. Muse Glimmer 1.5 30B reads images and video with `dynamic` only: the tower's
 weights stay in page-locked RAM, and a request's pictures take the prompt path's buffers and the room it keeps free beside its caches. Which
@@ -533,8 +535,9 @@ images a request may name: [image sources](configuration/image-sources.md). An i
 
 ## Video
 
-With image input on, Qwen4-35B-A3B, Qwen3.8-Flash-Next, Qwen3.8-27B and Muse Glimmer 1.5 30B read video (DeepSeek, Hy4-flash, Inkling 2 Mini, ERNIE-5.5-Flash, Gemma 4 and Mistral 5 Nano do not). A user message or a tool result names a video as it names an
-image, from the same [sources](configuration/image-sources.md):
+With image input on, Qwen4-35B-A3B, Qwen3.8-Flash-Next, Qwen3.8-27B, Qwen3.6-35B-A3B and Muse Glimmer 1.5 30B read video (DeepSeek,
+Hy4-flash, Inkling 2 Mini, ERNIE-5.5-Flash, Gemma 4 and Mistral 5 Nano do not). A user message or a tool result names a video as it names
+an image, from the same [sources](configuration/image-sources.md):
 
 | API | Part |
 | --- | --- |
@@ -555,8 +558,7 @@ Decoding uses FFmpeg 6, 7, 8 or 9 from the machine ([platforms](platforms.md#ffm
 `video  on, FFmpeg 8 (...)`, or `video  off` with the reason, and then a video is refused with that reason. A video may be 1 GiB, in a container that holds the whole video (MP4/MOV,
 Matroska/WebM, AVI, MPEG-PS/TS, Ogg, FLV, WMV, MXF, raw H.264/HEVC/AV1 and similar); playlists, manifests and scripts are refused.
 
-Qwen3.8-Flash-Next's frames decode on the encoder's GPU with NVDEC (H.264, HEVC, AV1, VP9 and the older codecs FFmpeg's NVDEC takes); a stream NVDEC
-refuses decodes on the CPU, with the same pixels. Qwen3.8-27B's frames always decode on the CPU. With `dynamic` the expert cache lends NVDEC the memory for the decode when no
-reply is running; beside a running reply the video decodes on the CPU, and the reply keeps going
-until the frames are encoded. Another question about the same video, in the same chat or a new one, starts from the video
-already read.
+With `dynamic` the frames decode on the CPU, and the running replies wait until they are encoded. With a GPU number the sidecar decodes
+them on its card with NVDEC (H.264, HEVC, AV1, VP9 and the older codecs FFmpeg's NVDEC takes), and the replies go on; a stream NVDEC
+refuses decodes on the CPU, with the same pixels. Another question about the same video, in the same chat or a new one, starts from the
+video already read.
