@@ -122,8 +122,9 @@ session are not left to share the last ones.
 
 Qwen4 and Flash-Next read a prompt of up to 16,384 tokens at once, and the slots wait a few seconds; in a longer one, they decode between
 its chunks of 8,192, as they do between those of DeepSeek and Mistral 5. (Lapilli) On two V100s in `peer` mode those two figures are 8,192
-and 4,096, and with `--peer-exclusive` the slots wait for the whole read. The other models on one card read a prompt beside the slots, on
-its own thread. The slots wait for the whole read on Hy4-flash, and when Qwen3.8-27B, Qwen3.6-35B-A3B or Inkling 2 reads it on two cards
+and 4,096; with `--peer-exclusive`, or with `--kv-resident` and every expert in RAM, the slots wait for the whole read. The other models on
+one card read a prompt beside the slots, on its own thread.
+The slots wait for the whole read on Hy4-flash, and when Qwen3.8-27B, Qwen3.6-35B-A3B or Inkling 2 reads it on two cards
 ([continuous batching](architecture/continuous.md)). A short request that arrives meanwhile goes first at the end of the current chunk.
 When the card has free memory for the read's buffers, the read keeps them outside the expert cache, which leaves the
 decoding slots' experts where they are, so it does not change their replies. On a card without that room the read

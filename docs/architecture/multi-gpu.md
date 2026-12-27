@@ -194,7 +194,7 @@ peer is `TierPeers` and its split `LayerSplit` (`src/models/qwen4exp/load`); the
 Model-specific peer behaviour worth knowing when extending:
 
 - **Flash-Next** takes its prompt stage cuts over layers 2..n and splits a part into stages only while no other slot decodes ((Lapilli)
-  no stages on V100s: the main card reads a chunk in two halves, `Prefill::two_lanes`, unless `BASALT_LANES=0`); a
+  no stages on V100s: the main card reads a chunk in two halves, `Prefill::two_lanes`, unless `BASALT_LANES=0` or `--kv-resident`); a
   peer takes a prompt chunk's routed-only rows up to `kPeerSlowRows` ((Lapilli) of every chunk when it is as fast as the main card, as a
   second V100 is). `--diag-main-card-bits` makes a stage on another card compute
   the main card's bits (its cuBLAS algorithms and the main card's SM count in kernel planning) so a peer or split is comparable
