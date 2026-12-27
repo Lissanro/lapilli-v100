@@ -1550,8 +1550,8 @@ the start: install a model from it. The voice is in About: turn it on there ([st
 
 - One or more NVIDIA V100 GPUs: one 32 GB card for Qwen4-35B-A3B, Qwen3.6-35B-A3B, the 27B, DaisyRose-27B, Inkling 2 Mini
   and Gemma 4 26B A4B; two for the DeepSeek Coder, the Flash-Next, Tinfield-1 and Hy4-flash as measured. Tested by users:
-  V100 PCIe 32 GB cards, alone and in pairs, one V100-SXM2 16 GB and four with NVLink, with the Flash-Next, and one V100
-  PCIe 32 GB with Qwen4-35B-A3B (see [Tested by the community](#tested-by-the-community)).
+  V100 PCIe 32 GB cards, alone and in pairs, V100-SXM2 32 GB cards, two and three, one V100-SXM2 16 GB and four with NVLink,
+  with the Flash-Next, Qwen4-35B-A3B or Gemma 4 (see [Tested by the community](#tested-by-the-community)).
 - Windows 10 or 11 x64, or Linux (run by users with CUDA 12.6.3 in Docker, on Ubuntu 22.04, on Ubuntu 26.04 with CUDA 12.8
   and on Debian 13 with CUDA 12.9; the build steps below are for Windows).
 - CUDA Toolkit 12.6 to 12.9 (CUDA 13 dropped Volta), the Visual Studio 2022 Build Tools (C++), CMake 3.24+, and

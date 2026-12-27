@@ -1626,8 +1626,8 @@ installez-y un modèle. La voix s'allume dans À propos ([pas à pas](docs/voice
 
 - Une ou plusieurs cartes NVIDIA V100 : une carte de 32 Go pour Qwen4-35B-A3B, Qwen3.6-35B-A3B, le 27B, DaisyRose-27B,
   Inkling 2 Mini et Gemma 4 26B A4B ; deux pour le DeepSeek Coder, le Flash-Next, Tinfield-1 et Hy4-flash tels que mesurés.
-  Essayé par des utilisateurs : des V100 PCIe 32 Go, seules et par paires, une V100-SXM2 16 Go et quatre reliées par NVLink,
-  avec le Flash-Next, et une V100 PCIe 32 Go avec Qwen4-35B-A3B (voir [Essayé par la
+  Essayé par des utilisateurs : des V100 PCIe 32 Go, seules et par paires, des V100-SXM2 32 Go par deux et par trois,
+  une V100-SXM2 16 Go et quatre reliées par NVLink, avec le Flash-Next, Qwen4-35B-A3B ou Gemma 4 (voir [Essayé par la
   communauté](#essayé-par-la-communauté)).
 - Windows 10 ou 11 x64, ou Linux (lancé par des utilisateurs avec CUDA 12.6.3 sous Docker, sous Ubuntu 22.04, sous Ubuntu
   26.04 avec CUDA 12.8 et sous Debian 13 avec CUDA 12.9 ; les étapes de compilation ci-dessous sont pour Windows).
