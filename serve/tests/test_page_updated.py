@@ -1,5 +1,6 @@
 """(Lapilli, v0.18) "This page was updated", when it did not come: the server's page has no longer one of the files the open page runs (that
-404 was read as a server out of reach), or the browser gave the tab its old page (Back, a tab put to sleep, the last session opened again)."""
+404 was read as a server out of reach), or the browser gave the tab its old page (Back, a tab put to sleep, the last session opened again).
+And what it says of the conversations: "Your conversations stay in this browser" was said also when the server keeps them, or nobody does."""
 from __future__ import annotations
 
 import unittest
@@ -10,8 +11,9 @@ FILES = """c.document.querySelectorAll = (s) => (/lapilli/.test(s) ? ["web/lapil
   .map((f) => ({getAttribute: () => f}));
   const plain = c.fetch; c.fetch = (url, o = {}) => { const r = plain(url, o); asked.at(-1).cache = o.cache; return r; };"""
 READ = r"""
-  const said = [], now = {"./": "page", "web/lapilli.js": "script", "web/lapilli-refus.js": "refusals"}, kept = {...now, ...KEPT};
-  ctx.said = said; run("annonce = (kind, title) => { said.push(title); return document.getElementById('notice'); }");
+  const said = [], texts = [], now = {"./": "page", "web/lapilli.js": "script", "web/lapilli-refus.js": "refusals"}, kept = {...now, ...KEPT};
+  Object.assign(ctx, {said, texts});
+  run("annonce = (kind, title, text) => { said.push(title); texts.push(text); return document.getElementById('notice'); }");
   const read = async () => {
     for (let k = 0; k < 3; k++) {
       await wait(10);
@@ -24,8 +26,12 @@ READ = r"""
   };
   const start = await read();                                               // the page this tab was given
   Object.assign(now, NOW); run("verifierPage()");
-  return {start, said: await read()};
+  return {start, said: await read(), text: texts.join()};
 """
+KEPT_WHERE = [({}, "", "Your conversations stay in this browser."),
+              ({"partage-actif": True}, "", "Your conversations are kept by the server."),
+              ({}, "const no = () => { throw new Error('blocked'); }; c.localStorage = {getItem: no, setItem: no};",
+               "This browser blocks storage: reloading loses the conversations of this page.")]
 
 
 @unittest.skipUnless(NODE, "node is not installed")
@@ -46,7 +52,12 @@ class ThePageWasUpdated(unittest.TestCase):
 
     def test_a_tab_the_browser_restored_runs_the_old_page(self):
         r = play(READ.replace("NOW", "{}").replace("KEPT", '{"web/lapilli.js": "older"}'), before=FILES)
-        self.assertEqual(r, {"start": ["This page was updated"], "said": [], "broken": []})
+        self.assertEqual((r["start"], r["said"], r["broken"]), (["This page was updated"], [], []))
+
+    def test_it_says_where_the_conversations_are(self):
+        for stock, browser, where in KEPT_WHERE:
+            r = play(READ.replace("NOW", '{"web/lapilli.js": "newer"}').replace("KEPT", "{}"), stock, before=FILES + browser)
+            self.assertEqual((r["text"], r["broken"]), (f"Reload to use the new version. {where}", []))
 
 
 if __name__ == "__main__":

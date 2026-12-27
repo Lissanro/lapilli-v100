@@ -1009,14 +1009,14 @@ async function verifierPage() {
   } catch (err) { /* the server is restarting or out of reach: the next check tells */ }
   verifEnVol = false; if (premiere && empreintePage !== null) verifierPage();
 }
-function montrerAvisPage() {
-  if (!empreinteNeuve || empreinteNeuve === empreinteFermee || (avisPage && avisPage.isConnected)) return;
-  if (enCours || compactage) return;              // shown once the response is done (montrerAvisPage at its end)
-  const vue = empreinteNeuve;
-  avisPage = annonce("info", tr("This page was updated", "Cette page a été mise à jour"), tr("Reload to use the new version. Your conversations stay in this browser.", "Recharge la page pour avoir la nouvelle version. Tes conversations restent dans ce navigateur."), 0,
+function montrerAvisPage() {                       // (not while a response is written: at its end)
+  if (!empreinteNeuve || empreinteNeuve === empreinteFermee || (avisPage && avisPage.isConnected) || enCours || compactage) return;
+  const vue = empreinteNeuve, gardees = Partage.actif() || Partage.attente() ? tr("Your conversations are kept by the server.", "Tes conversations sont gardées par le serveur.")
+    : !memoire.bloquee ? tr("Your conversations stay in this browser.", "Tes conversations restent dans ce navigateur.")
+    : tr("This browser blocks storage: reloading loses the conversations of this page.", "Ce navigateur bloque le stockage\u00a0: en rechargeant, tu perds les conversations de cette page.");
+  avisPage = annonce("info", tr("This page was updated", "Cette page a été mise à jour"), `${tr("Reload to use the new version.", "Recharge la page pour avoir la nouvelle version.")} ${gardees}`, 0,
                      {libelle: tr("Reload", "Recharger"), faire: () => location.reload()});
-  // closed by its cross: it comes back only when the server gives yet another version
-  avisPage.querySelector(".annonce__actions .btn--icone").addEventListener("click", () => { empreinteFermee = vue; });
+  avisPage.querySelector(".annonce__actions .btn--icone").addEventListener("click", () => { empreinteFermee = vue; });   // its cross: until yet another version
 }
 setInterval(() => { if (!document.hidden) verifierPage(); }, 300000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - verifPage > 15000) verifierPage(); });
