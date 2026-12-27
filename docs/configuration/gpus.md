@@ -106,7 +106,7 @@ The dry run covers:
 - Gemma 4: one card.
 - Muse Glimmer 1.5: one card, and split over any number of cards at the start's cut (the main card filled first), each card's
   layers, weights and cells.
-- Mistral 5 Nano: one card, and peer with up to five cards (experts; with two or more peers each holds a share of every layer);
+- Mistral 5 Nano: one card, and peer with up to five second cards (experts; with two or more each holds a share of every layer);
   split is refused. A decode or batch window's pairs for the second cards go from card to card, with no host step, when there are
   at most two second cards and each can reach the main card in both directions; otherwise they go through the host. Prompt chunks
   and the drafter always use the host.
@@ -195,7 +195,7 @@ Shares stay fixed for the run. What a share divides depends on the mode.
 | split | each card's bytes: its layers' weights plus their KV and state at the context and slots, and what the card holds whatever its layers; the cut is the layer nearest the shares. Without `gpu-share`, a part that does not fit moves layers onto a card with room. With `gpu-share`, a part that does not fit is refused | free VRAM at start |
 | peer, experts | the experts the main card does not hold, dealt hottest first to the peers; the main card fills first. Flash-Next and Qwen4-35B-A3B then deal copies of the main card's coldest experts until the peers' room is gone | the peers' measured host links when the model measured every peer, otherwise their free VRAM |
 | peer, prompt layers | the layers of a long prompt's chunk: the main card reads the first part, each card the next by share | memory bandwidth |
-| peer, the main card's hot share | only with `gpu-share`: Flash-Next interleaves the hottest experts between the main card and a peer by share | off: the main card keeps the hottest |
+| peer, the main card's hot share | two cards: Flash-Next interleaves the hottest experts between the main card and the peer by share | (Lapilli) 0.45 for a peer whose memory is as fast as the main card's (within 10 %); a slower one: off, the main card keeps the hottest |
 
 A part that still does not fit its card is refused with the numbers (what it needs, what is free); lower that card's `gpu-share`,
 `max-context` or `max-running`. A split cut that already fits is left as the share of every byte. Without `gpu-share`, one that does
