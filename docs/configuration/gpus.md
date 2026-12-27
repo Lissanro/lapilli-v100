@@ -144,10 +144,10 @@ A card the plan does not use is left out; the flag is refused without `--gpu-pla
 
 | Model | peer | split | tensor |
 | --- | --- | --- | --- |
-| [Qwen3.8-Flash-Next](../models/qwen38-flash-next.md#memory) | up to 4 cards: experts and prompt layers | up to 8 cards | refused |
+| [Qwen3.8-Flash-Next](../models/qwen38-flash-next.md#memory) | up to 4 cards: experts, and prompt layers ((Lapilli) [not on V100s](#peer-mode)) | up to 8 cards | refused |
 | [DeepSeek-V4.1-Flash](../models/deepseek41.md#cards) | up to 5 cards: experts, a block of layers each | 2 cards | refused |
 | [Hy4-flash](../models/hy4-flash.md#cards) | up to 4 cards: experts, a block of layers each | 2 cards: layers up to a cut, the rest with the head | refused |
-| [Qwen4-35B-A3B](../models/qwen4-35b-a3b.md#memory-and-cards) | up to 4 cards: experts and prompt layers | up to 8 cards | refused on a V100 (Basalt: 2 cards) |
+| [Qwen4-35B-A3B](../models/qwen4-35b-a3b.md#memory-and-cards) | up to 4 cards: experts, and prompt layers ((Lapilli) [not on V100s](#peer-mode)) | up to 8 cards | refused on a V100 (Basalt: 2 cards) |
 | [Qwen3.8-27B](../models/qwen38-27b.md#cards) | 2 cards: the last layers of long prompts | up to 8 cards | refused |
 | [Inkling 2 Mini](../models/inkling2.md#two-cards) | 2 cards: the experts that spill from the main card | 2 cards | refused |
 | [ERNIE-5.5-Flash](../models/ernie55.md#cards) | up to 6 cards: experts, a block of layers each | 2 cards | refused |
@@ -226,7 +226,7 @@ main card that holds every expert a peer holds copies only.
 - **Prompt layers (Flash-Next, Qwen3.8-27B).** A long fresh part of a prompt is read as a pipeline over the cards while no other
   conversation decodes: the main card reads the first layers of a chunk and hands it on, a peer reads the next layers while the cards
   before it read the next chunks, and the main card reads the last chunk whole. Decode never uses the stage. (Lapilli) On V100s the
-  Flash-Next's main card reads its chunks in two halves instead and the start says the split is off: measured on Qwen4-35B-A3B with every
+  main card of Flash-Next and Qwen4-35B-A3B reads its chunks in two halves instead and the start says the split is off: measured on Qwen4-35B-A3B with every
   expert in RAM, 19 to 25% faster from 3,800 to 25,000 tokens, 1 to 5% faster at 50,000, 3 to 5% slower at 100,000 (one of the two cards on a x4
   link). `BASALT_LANES=0` in the environment brings the pipeline back.
   - Flash-Next's cuts come from the shares over layers 2 to the last. With two cards and no `gpu-share`, the share's cut is the most

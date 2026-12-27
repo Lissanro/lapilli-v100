@@ -40,7 +40,8 @@ Sizes are on the card. The layout, and how to build a pack: [model file](../mode
 - **Cards:** `gpu` names the cards and `gpu-mode` what they do ([GPUs](../configuration/gpus.md)); one card is the default, and the
   start warns when `gpu` is unset and more are visible.
   - `peer` (up to four cards): the main card runs every layer; each peer holds experts the main card does not, computes their rows
-    in every decode window and their share of each prompt chunk, and reads a share of the layers of long prompts. Room the peer has
+    in every decode window and their share of each prompt chunk, and reads a share of the layers of long prompts ((Lapilli) not on V100s,
+    whose main card reads [every layer](#long-prompts)). Room the peer has
     left holds copies of the main card's coldest experts, so the experts the elastic KV pushes off the main card are
     already on the peer ([GPUs](../configuration/gpus.md#peer-mode)). A peer faster
     than the main card also takes a share of each GDN mixer and of the head. The peer run scores BF16 KLD 0.06174 against

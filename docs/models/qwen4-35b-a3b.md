@@ -138,8 +138,8 @@ bin/basalt serve Qwen4-35B-A3B-NVFP4.basalt --kv int8 --max-context 262144 --ple
   and are admitted as the pool has room. `--kv-pool N` or `full` holds that much of the pool's KV from the end of the start.
   (Lapilli) Without the driver's virtual memory (a V100 under Windows) each slot holds its whole context from the start, so
   `--kv-pool` adds nothing there ([platforms](../platforms.md#windows-limitations)).
-- **Several cards:** the engine is Flash-Next's, so `gpu-mode peer` (experts and prompt layers over up to 4 cards) and `split`
-  (up to 8) take the same flags as there. A peer also takes the experts the elastic KV pushes off the
+- **Several cards:** the engine is Flash-Next's, so `gpu-mode peer` (experts over up to 4 cards, prompt layers too but (Lapilli) not on
+  V100s) and `split` (up to 8) take the same flags as there. A peer also takes the experts the elastic KV pushes off the
   main card: its room past the experts the main card lacks holds copies of the main card's coldest experts, so a long context's KV does not
   move those experts to the CPU ([GPUs](../configuration/gpus.md#peer-mode)); (Lapilli) the elastic KV needs the driver's virtual
   memory, which a V100 does not have under Windows ([platforms](../platforms.md#windows-limitations)). The DFlash 2 drafter runs beside a peer as it
