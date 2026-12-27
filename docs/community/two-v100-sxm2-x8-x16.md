@@ -40,8 +40,12 @@ v0.17, `tools/bench_serve.py`, 300 tokens an answer, the median of three passes 
 
 With the x16 card first, writing gains 3 to 7% and reading 9%.
 
+These runs are short. In a long session with v0.16, the main card had reached 70 °C, where another engine kept both cards near
+45 °C: that is what the issue first reported.
+
 An agent then built a small Python package with its tests, once in each order. The two sessions are not the same work (12 requests
-and 9,417 tokens, then 30 and 19,941), but both wrote at a median of about 145 tokens/s (145.2 and 144.2).
+and 9,417 tokens, then 30 and 19,941), but both wrote at a median of about 145 tokens/s (145.2 and 144.2). In their real work with
+the same agent, the report gives 120 tokens/s on average.
 
 ## `peer` or `split`
 

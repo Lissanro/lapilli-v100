@@ -34,7 +34,8 @@ Both servers were asked not to think. One answer: greedy, 256 tokens, four runs.
 | Ready after | 331 s | 167 s | 142 s |
 | Wrong answers out of 40 | 0 | 1 | 1 |
 
-After 24K of context, the figure of one card moves by about 10% from one run to the next.
+After 24K of context, each figure is the mean of two runs. On one card they gave 159.4 and 138.9 tokens/s: the report takes that
+row as plus or minus 10%.
 
 In a pool, one prompt is read by one card: that is where 1Cat-vLLM, which reads it on both, is ahead. v0.16 has since made
 that reading faster ([What's new in v0.16](../../README.md#whats-new-in-v016)); these figures are v0.14's.
@@ -54,8 +55,8 @@ All together, tokens/s:
 ## Two notes for a pool
 
 - With `--ple-io ram`, each engine of a pool copied the model's n-gram table into RAM, 20.3 GiB each: too much for this machine.
-  The default (`direct`) was as fast. Since v0.17 the engines of a pool share one copy, a change of Basalt 0.8.0 that we have not
-  run ourselves.
+  On one card, the default (`direct`) was as fast. Since v0.17 the engines of a pool share one copy, a change of Basalt 0.8.0 that
+  we have not run ourselves.
 - Locking that table needs a higher limit than a service has by default: `LimitMEMLOCK=infinity` in its unit.
 
 ## The report

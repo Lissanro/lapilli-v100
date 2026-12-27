@@ -1,7 +1,7 @@
 # Three V100 SXM2 on Linux: the Flash-Next split over the cards
 
 Reported by **BumBee-dev** in [issue #13](https://github.com/chris83-dev/lapilli-v100/issues/13), December 9, 2026, with
-v0.11. A fine-tune of Qwen3.8-Flash-Next runs on three V100s, its layers split over them (`--gpu-mode split`), with a context
+v0.11. A variant of Qwen3.8-Flash-Next runs on three V100s, its layers split over them (`--gpu-mode split`), with a context
 of a million tokens, and beside it another engine, with the same weights on the same cards. The figures below are as
 reported.
 
@@ -13,7 +13,7 @@ reported.
 | Memory | 192 GB |
 | System | Ubuntu 26.04, driver 580.178.04 |
 | Version | v0.11 (`e684ba17`) |
-| Model | a fine-tune of Qwen3.8-Flash-Next at `IQ4_XS`, a pack of 94.5 GiB made by the converter |
+| Model | a variant of Qwen3.8-Flash-Next (`Uncensored`) at `IQ4_XS`, a pack of 94.5 GiB made by the converter |
 | Settings | `--gpu-mode split`, `--kv int8`, `--max-context 1048576` with YaRN, `--spec 8`, `--ple-io ram`, one answer at a time |
 
 The server loaded 88.6 GiB in 231 s: 21.5, 21.6 and 23.4 GiB on the three cards, 22.1 GiB in RAM. Every expert is on a card.

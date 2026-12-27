@@ -11,15 +11,15 @@ ours. The figures below are as reported.
 | GPU | 1 x Tesla V100 PCIe 32 GB |
 | System | Linux, NVIDIA driver 580.196.07, CUDA 12.6.3 |
 | Version | v0.16 (`255981e`, the `v0.16.0-v100.1` release) |
-| Model | Gemma 4 26B A4B, the `NVFP4-F8` pack, with the rank-8 GGUF adapter of the issue |
+| Model | Gemma 4 26B A4B, the `NVFP4-F8` pack, with the rank-8 GGUF adapter of the issue, made by hotdogs on Hugging Face |
 
 ## The answers
 
 - The engine's own test (`gemma4_lora_test`) passes on the card.
 - 18 requests out of 18: with the adapter at scale 0, with no adapter chosen, and back to the model alone after an adapter, the
   answers are those of the model loaded without it. At scale 1, two prompts out of three get another answer, the same each time.
-- 19 requests out of 19 on conversations that change adapters and scales, and on refusals: an unknown id, a scale out of
-  range and the same id twice get a 400, and the next request is served.
+- 19 requests out of 19 on conversations taken in turn, with the scale of the adapter changing, and on refusals: an unknown id, a
+  scale out of range and the same id twice get a 400, and the next request is served.
 - Without drafts (`--spec 0 --suffix-draft 0`), ten answers out of ten are the ones written with drafts, at both scales.
 
 ## The speed

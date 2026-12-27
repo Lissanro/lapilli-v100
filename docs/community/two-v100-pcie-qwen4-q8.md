@@ -21,7 +21,7 @@ the same GGUF. The figures below are as reported.
 `--gpu 0,1 --gpu-mode split --kv int8 --max-context 262144 --ple-io direct`. The median of three passes after a warm-up,
 temperature 0, thinking off, one request at a time:
 
-| | Ollama 0.40.25 | v0.16 | v0.17 |
+| | Ollama 0.40.25 (draft 2) | v0.16 | v0.17 |
 |---|--:|--:|--:|
 | Conversation, tokens/s | 75 | 114 | 116 |
 | JSON, tokens/s | 95 | 169 | 172 |
@@ -34,7 +34,8 @@ temperature 0, thinking off, one request at a time:
 | Ready after | already loaded | 63 s | 63 s |
 | Memory on the two cards | another setup | about 51 GB | about 45 GB |
 
-Ollama ran the way they use it every day, over three cards with a context of 1M: the settings are not the same.
+Ollama ran the way they use it every day, over three cards with a context of 1M: the settings are not the same. All the wrong
+answers were on the long-document question, and the report says that the questions are too few to compare accuracy.
 
 ## From the start log (v0.16)
 
