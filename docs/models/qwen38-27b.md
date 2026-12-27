@@ -159,8 +159,9 @@ and the next request finds the state it would find after a cancel on one card.
 
 With `gpu-mode split` the layers are cut by the shares (by default the cards' free VRAM): the main card keeps layers 0 to N-1 with the
 head, the drafter and the image encoder, and each later card holds the next band of layers with their own KV
-cache and recurrent state for every slot. On two cards the start line names the parts, then `layer split: layers 0-N-1 (... GiB) on CUDA0, N-63 (... GiB) on CUDA1`.
-Three or more cards (up to eight) each hold one band; the residual is handed from one card to the next, and a prompt's chunks run as a pipeline across them.
+cache and recurrent state for every slot. The start line names the parts, then
+`layer split: layers 0-47 (... GiB) on CUDA0, layers 48-63 (... GiB) on CUDA1`. Three or more cards (up to eight) each hold one
+band; the residual is handed from one card to the next, and a prompt's chunks run as a pipeline across them.
 
 - **The cut** divides every byte by the cards' free VRAM: each layer's weights, cells and state, and what a card holds whatever
   its layers (the head and the drafter on the main card). A cut that fits is the one two cards already used. When it does not

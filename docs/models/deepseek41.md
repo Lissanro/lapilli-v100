@@ -177,7 +177,7 @@ modes it runs. (Lapilli) Every card must be a V100, and several cards named with
   and smaller on dual-channel desktop systems or x8+x8 split topologies where host RAM or shared PCIe root bandwidth caps
   concurrent expert streaming.
 - Short prompts and chunk tails under 48 tokens (on a V100, under 72 or 160: see above) run through batched decode windows beside the hot
-  VRAM expert tier without lending it (`lends=0`), avoiding tier eviction and refill overhead on short multi-turn or agentic follow-ups.
+  VRAM expert tier without lending it, avoiding tier eviction and refill overhead on short multi-turn or agentic follow-ups.
 - `--no-prompt-skip` runs every row through every layer. Without it, rows further than 2,668 positions from the read's end stop
   at layer 20 (the math is the same; rounding differs; [precision](../precision/deepseek41.md#prompt-skip)).
 - A next turn that starts with the held tokens (or the checkpoint) reads only the new tail. `pp=N/Mc` in the `done` line shows how many
