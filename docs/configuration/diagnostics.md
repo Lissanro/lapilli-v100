@@ -236,7 +236,7 @@ key takes the other way (`1` Basalt 0.11.0's, `0` Lapilli 0.17's). The replies d
   conversation's keys once. It copies ahead with instructions a V100 lacks.
 - `--exp gu_rows2=1`: NVFP4 experts of 2,048 by 512 (the 35B-A3B models) take the gate and up rows two by two in small windows.
 - `--exp router_3072=1` or `=0`: the router of a model 3,072 wide (Hy4-flash, Mistral 5 Nano) reads its gate with Basalt 0.11.0's kernels for
-  every call, or for none. By default a V100 takes them for a window of 2 rows or more, where they are 15 to 35 % faster (Hy4-flash then writes
+  every call, or for none. By default a V100 takes them for a window of 2 rows or more, where they take up to 35 % less time (Hy4-flash then writes
   structured text about 0.5 % faster), and keeps Lapilli 0.17's for a prompt, which gained nothing.
 - `--exp dspark_moe_grouped=1`: DeepSeek 4.1's DSpark drafter runs its experts in groups of tokens that picked the same ones.
 - `--exp ds_early_copies=1`: a prompt's layer on DeepSeek 4.1 has its first experts copied from RAM while its attention runs.

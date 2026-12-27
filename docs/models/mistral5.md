@@ -240,7 +240,7 @@ there. Under Linux too, where no figure of this page was measured.
 | --- | ---: | ---: | ---: |
 | off (`--spec 0`) | 86 | | 85 |
 | one draft (`--spec 2`) | 121 | 149 | 118 |
-| MTP (`--spec 4`, the default) | 134 | 527 | 126 |
+| MTP (`--spec 4`, the default) | 142 | 558 | 133 |
 
 Prompt read with the default drafter, by the prompt's real length:
 
@@ -250,9 +250,9 @@ Prompt read with the default drafter, by the prompt's real length:
 
 The last one is the server's, with `--max-context 1048576`: 9 min 30 s, and an answer written at 82 tok/s. After 226,243 tokens it writes
 211 tok/s, on that prompt's text. With one slot every expert is on the cards, up to the longest context; the engine and its server took
-3.4 GB of RAM.
+6 GB of RAM (3.4 with image input off).
 
-One V100 (`--gpu 0 --max-context 34000`) keeps 239 of the 512 experts of a layer in RAM (21.6 GiB). It writes as fast as two: 133 tok/s on
+One V100 (`--gpu 0 --max-context 34000`) keeps 239 of the 512 experts of a layer in RAM (21.6 GiB). It writes almost as fast as two: 133 tok/s on
 conversation, 547 on structured output and 125 on prose. It reads prompts 16 rows at a time: 347 tok/s at 494 tokens, 552 at 1,884 and 596 at
 7,444, about seven times slower than two.
 
