@@ -49,7 +49,7 @@ once from the checkpoint's BF16 weights to MXFP8 (type 46: per 32 values the UE8
 448, E4M3 codes to nearest; gate, up and down alike, no tail; 3,244,032 bytes an expert, 33.2 GB for all 40 layers). The other
 layers keep PACK's experts and every other section is copied byte for byte; a Q8_0 n-gram table is a separate `--ple-q q8_0`
 splice. Decode runs MXFP8 layers on the tensor-core tiles (W8A16, bf16 activations) in every window, the prompt path on the FP8
-block-scaled tensor cores; such a pack runs on one GPU (a peer card or a layer split is refused at start).
+block-scaled tensor cores; such a pack runs on one GPU or with `--gpu-mode peer` (a layer split is refused at start).
 
 `--splice PACK --mtp --checkpoint DIR --out NEW.basalt` converts the draft layer of a `--one-copy` pack again from DIR's `mtp.*`
 tensors, for a checkpoint revision that changes only its MTP weights: `mtp/dense`, `mtp/experts` and the draft layer's matrices in
@@ -147,4 +147,5 @@ speed without drafting; with DFlash 2 the checkpoint's is 3-8% slower from a sho
 - The drafter is BASE's `dflash2`, with `mtp/draft_vocab`. `hc_fp8`, `dense_i8` and `head_i8` are the published pack's own
   roundings of its weights and are not copied. The published pack is `--one-copy`, so without `hc_fp8` its MTP layer cannot run:
   it is left out with a note (by `--exl3`, or by `--sections-from` in the GGUF route), and the pack drafts with DFlash 2 only,
-  so a layer split runs without a drafter ([drafting](../models/qwen4-35b-a3b.md#drafting)).
+  so a layer split of the Q8_0 pack runs without a drafter ([drafting](../models/qwen4-35b-a3b.md#drafting)). An EXL3 pack
+  runs on one GPU: a second card is refused at start.
