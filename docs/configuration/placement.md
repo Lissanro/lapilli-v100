@@ -24,7 +24,7 @@ What the flag does not cover:
 - Paths that give slots up or take them are gated only where a model's code checks the flag. Hy4-flash and Mistral 5 check
   it when a growing KV cache would take tier slots, and refuse the growth instead. With several slots, Mistral 5 also keeps
   start room for every slot's state, so its tier holds fewer experts than a learning one on the same card, and it plans no
-  lendable KV past the default context on one card.
+  lendable KV past 32,768 positions on one card.
 - GLM-5.3-Flash: a prompt chunk stages the experts it needs on the card whatever the tier holds, and a peer's scratch slots
   come from promotions, so a frozen peer computes only the experts it holds and understates a peer
   ([GLM-5.3-Flash](../models/glm-5-3-flash.md#two-cards)).
