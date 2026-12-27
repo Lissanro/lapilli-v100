@@ -84,7 +84,8 @@ class ALineOfFacts(unittest.TestCase):
         styles = (WEB / "lapilli.css").read_text(encoding="utf-8")
         line, piece, dot = (re.search(rf"\n\.morceaux--propres{part} \{{([^}}]*)\}}", styles) for part in ("", r" > \.morceau", r" > \.morceau::before"))
         self.assertIn("inset(0 0 0 14px)", line[1])
-        for words in ("padding-left: 14px", "white-space: normal", "overflow-wrap: anywhere", "min-width: 0"):
+        # relative: a dot hung on the page's own frame stays where it was while the conversation scrolls under it
+        for words in ("position: relative", "padding-left: 14px", "white-space: normal", "overflow-wrap: anywhere", "min-width: 0"):
             self.assertIn(words, piece[1] if piece else "")
         self.assertRegex(dot[1] if dot else "", r"position: absolute; width: 14px; margin: 0 0 0 -14px")     # out of the line: no break after it
 
