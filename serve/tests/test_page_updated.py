@@ -1,5 +1,5 @@
-"""(Lapilli, v0.18) "This page was updated" also when the server's page has no longer one of the files the open page runs. That 404 was
-read as a server out of reach, and the notice never came: after a return to v0.17, or a version that renames a script."""
+"""(Lapilli, v0.18) "This page was updated", when it did not come: the server's page has no longer one of the files the open page runs (that
+404 was read as a server out of reach), or the browser gave the tab its old page (Back, a tab put to sleep, the last session opened again)."""
 from __future__ import annotations
 
 import unittest
@@ -7,16 +7,20 @@ import unittest
 from serve.tests.page_in_node import NODE, play
 
 FILES = """c.document.querySelectorAll = (s) => (/lapilli/.test(s) ? ["web/lapilli.js", "web/lapilli-refus.js"] : [])
-  .map((f) => ({getAttribute: () => f}));"""
+  .map((f) => ({getAttribute: () => f}));
+  const plain = c.fetch; c.fetch = (url, o = {}) => { const r = plain(url, o); asked.at(-1).cache = o.cache; return r; };"""
 READ = r"""
-  const said = [], now = {"./": "page", "web/lapilli.js": "script", "web/lapilli-refus.js": "refusals"};
+  const said = [], now = {"./": "page", "web/lapilli.js": "script", "web/lapilli-refus.js": "refusals"}, kept = {...now, ...KEPT};
   ctx.said = said; run("annonce = (kind, title) => { said.push(title); return document.getElementById('notice'); }");
   const read = async () => {
-    await wait(10);
-    for (const d of asked.splice(0)) if (d.url in now) {
-      const t = now[d.url]; d.ok({ok: typeof t === "string", status: typeof t === "string" ? 200 : t, text: async () => String(t)});
+    for (let k = 0; k < 3; k++) {
+      await wait(10);
+      for (const d of asked.splice(0)) if (d.url in now) {
+        const t = (d.cache === "force-cache" ? kept : now)[d.url];           // what the browser kept, or the server's
+        d.ok({ok: typeof t === "string", status: typeof t === "string" ? 200 : t, text: async () => String(t)});
+      }
     }
-    await wait(10); return said.splice(0);
+    return said.splice(0);
   };
   const start = await read();                                               // the page this tab was given
   Object.assign(now, NOW); run("verifierPage()");
@@ -27,7 +31,7 @@ READ = r"""
 @unittest.skipUnless(NODE, "node is not installed")
 class ThePageWasUpdated(unittest.TestCase):
     def said(self, now: str) -> list:
-        r = play(READ.replace("NOW", now), before=FILES)
+        r = play(READ.replace("NOW", now).replace("KEPT", "{}"), before=FILES)
         self.assertEqual((r["start"], r["broken"]), ([], []))
         return r["said"]
 
@@ -39,6 +43,10 @@ class ThePageWasUpdated(unittest.TestCase):
         gone = '{"./": 404, "web/lapilli.js": 404, "web/lapilli-refus.js": 404}'          # a proxy whose server is away
         for now in ("{}", gone, '{"web/lapilli.js": 503}'):
             self.assertEqual(self.said(now), [], now)
+
+    def test_a_tab_the_browser_restored_runs_the_old_page(self):
+        r = play(READ.replace("NOW", "{}").replace("KEPT", '{"web/lapilli.js": "older"}'), before=FILES)
+        self.assertEqual(r, {"start": ["This page was updated"], "said": [], "broken": []})
 
 
 if __name__ == "__main__":

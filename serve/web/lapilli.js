@@ -995,19 +995,19 @@ function empreinte(texte) {                       // FNV-1a on 32 bits: enough t
 }
 async function verifierPage() {
   if (verifEnVol) return;
-  verifEnVol = true;
-  verifPage = Date.now();
+  const premiere = empreintePage === null;        // its scripts from the browser's cache, which gave them to it: a tab restored later runs old ones
+  verifEnVol = true; verifPage = Date.now();
   try {
     const textes = await Promise.all(FICHIERS_PAGE.map(async (f, i) => {
-      const r = await fetch(f, {cache: "no-store"});     // (a file gone while the page itself is there: another version too)
+      const r = await fetch(f, {cache: i && premiere ? "force-cache" : "no-store"});   // (a file gone while the page itself is there: another version too)
       if (!r.ok && !(i && r.status === 404)) throw new Error(`${f}: ${r.status}`);
       return r.text();
     }));
     const e = empreinte(textes.join("\n|\n"));
-    if (empreintePage === null) empreintePage = e;
+    if (premiere) empreintePage = e;
     else if (e !== empreintePage) { empreinteNeuve = e; montrerAvisPage(); }
   } catch (err) { /* the server is restarting or out of reach: the next check tells */ }
-  verifEnVol = false;
+  verifEnVol = false; if (premiere && empreintePage !== null) verifierPage();
 }
 function montrerAvisPage() {
   if (!empreinteNeuve || empreinteNeuve === empreinteFermee || (avisPage && avisPage.isConnected)) return;
