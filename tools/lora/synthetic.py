@@ -111,6 +111,7 @@ MODELS = {
     "qwen35-no-order": {"family": "qwen35", "layers": 4, "sites": qwen35_sites()},
     "qwen4exp-no-indexer": {"family": "qwen4exp", "layers": 4, "gdn": [KH4, VH4, KD, VD],
                             "sites": [s for s in qwen4exp_sites() if ".indexer." not in s[0]]},
+    "qwen4exp-head": {"family": "qwen4exp", "layers": 4, "sites": [("output.weight", H, 256)]},   # what it says today
     "qwen35-odd": {"family": "qwen35", "layers": 4, "gdn": [KH, VH, KD, VD],
                    "sites": [("blk.0.attn_qkv.weight", H, 88), ("blk.0.attn_gate.weight", H, 40), ("blk.0.ssm_alpha.weight", H, 7),
                              ("blk.0.ssm_out.weight", 40, H)]},
@@ -790,6 +791,8 @@ def more(C: Cases, out: pathlib.Path, a, b, st, entry, na, nb, da, db, A, B) -> 
          "blk.0.attn_qkv.weight 16", pairs=[(L + "0.linear_attn.in_proj_q", *C.pair(H, 20, 4))])
     peft("no-indexer", "qwen4exp-no-indexer", "lora: blk.3.indexer.q_proj.weight is not a matrix of this model that an adapter can change",
          pairs=[(L + "3.self_attn.indexer.index_qk_proj", *C.pair(H, 48, 4))])
+    peft("head-alone", "qwen4exp-head", "lora: blk.0.attn_output.weight is not a matrix of this model that an adapter can change: only "
+         "output.weight is", pairs=[(L + "0.self_attn.o_proj", *C.pair(16, H, 4))])
     fa, fb = C.pair(H, 60, 8)
     gguf("fused-size", "lora: blk.0.attn_qkv_gate.weight writes 60 values, this model's blk.0.attn_qkv.weight + blk.0.attn_gate.weight 96",
          pairs=[("blk.0.attn_qkv_gate.weight", fa, fb)], arch="qwen4exp", model="qwen4exp")

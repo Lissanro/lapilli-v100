@@ -67,7 +67,8 @@ void drop_unused_ranks(Table& t) {
 
 [[noreturn]] void absent(const std::string& name, int layer, const Model& m) {
     if (layer >= m.layers) refuse(name + " is not in this model (" + std::to_string(m.layers) + " layers)");
-    refuse(name + " is not a matrix of this model that an adapter can change");
+    refuse(name + " is not a matrix of this model that an adapter can change" +
+           (m.sites.size() == 1 ? ": only " + m.sites[0].name + " is" : ""));
 }
 
 void check_k(const Pair& p, const Site& s) {

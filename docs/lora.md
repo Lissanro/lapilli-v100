@@ -26,7 +26,7 @@ Back to the [README](../README.md). Every option in one table: [configuration](c
   out of answers in other languages. Written by duan78
   ([pull request 50](https://github.com/chris83-dev/lapilli-v100/pull/50)).
   - An adapter that changes any other matrix of these models is refused whole:
-    `lora: blk.0.attn_q.weight is not a matrix of this model that an adapter can change`.
+    `lora: blk.0.attn_q.weight is not a matrix of this model that an adapter can change: only output.weight is`.
   - While an adapter is loaded, the head scores the whole vocabulary for every request; without one, it scores in full only the
     words that can still win. Measured on one V100 with the adapter above, Qwen4-35B-A3B: 126 tokens/s for an answer that uses
     it, 131 for one that does not, 133 with no adapter loaded.
