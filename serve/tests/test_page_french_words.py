@@ -7,6 +7,7 @@ never copied here, so that a change of their words shows here first."""
 from __future__ import annotations
 
 import ast
+import itertools
 import re
 import threading
 import time
@@ -38,6 +39,13 @@ def literals(path: str, marker: str, lines: int = 1) -> list[str]:
     at = [i for i, line in enumerate(text) if marker in line]
     assert at, f"{path} no longer says {marker!r}"
     return [bytes(s, "utf-8").decode("unicode_escape") for s in re.findall(r'"((?:[^"\\]|\\.)*)"', " ".join(text[at[0]:at[0] + lines]))]
+
+
+def engine_line(path: str, marker: str, *values: str, lines: int = 1) -> str:
+    """The sentence a source line builds, from its string that holds `marker` on: a value before each of its strings, one after."""
+    parts = [s for s in literals(path, marker, lines) if s]
+    first = next(i for i, s in enumerate(parts) if marker.strip('"') in s)
+    return "".join(v + s for v, s in itertools.zip_longest(values, parts[first:], fillvalue=""))
 
 
 def restart_hint(reason: str) -> str:
@@ -114,6 +122,41 @@ class FrenchPageWords(unittest.TestCase):
             with self.subTest(marker=marker):
                 said = next(s for s in literals("serve/images.py", marker) if marker in s)
                 self.assertSaidByOneForm(re.sub(r"\{[^}]+\}", "1", said), marker)
+
+    def test_an_adapter_the_engine_refuses(self):
+        """(v0.18) "Not applied: lora: ...": what the engine says of an adapter chosen in the page. The file is the reader's to change, so
+        these are said in French: an adapter's matrices, its kind, its size."""
+        fit, peft, gguf, site = "src/lora/fit.cpp", "src/lora/peft.cpp", "src/lora/gguf.cpp", "blk.0.attn_q.weight"
+        experts = literals(fit, "this adapter changes the routed experts", 2)
+        for says, line in (
+                ("that an adapter can change", engine_line(fit, "is not a matrix of this model that", site)),
+                ("that an adapter can change", engine_line(fit, "is not a matrix of this model that", site, "", "output.weight", lines=2)),
+                ("routed experts", f"{experts[0]}ffn_down_exps{experts[1]}1{experts[2]}{experts[4]}"),
+                ("routed experts", f"{experts[0]}ffn_down_exps, ffn_up_exps{experts[1]}30{experts[3]}{experts[4]}"),
+                ("vision tower", engine_line(fit, "also changes the vision tower", "", "vision_tower.encoder", lines=2)),
+                ("is not in this model", engine_line(fit, '" is not in this model ("', site, "48")),
+                ("reads|writes", engine_line(fit, '" reads "', site, "96", "128")),
+                ("reads|writes", engine_line(fit, '" writes "', "blk.0.attn_qkv_gate.weight", "60", "blk.0.attn_qkv.weight", "96")),
+                ("changes no matrix", engine_line(fit, "changes no matrix of this model", "a.gguf")),
+                ("the most is", engine_line(gguf, '"rank "', "", "1024", site, "512")),
+                ("is cut short", engine_line(gguf, " is cut short: ", "a.gguf", site)),
+                ("is cut short", engine_line("src/lora/common.cpp", " is cut short", "a.gguf")),
+                ("it has no peft_type", engine_line(peft, "it has no peft_type", "adapter_config.json")),
+                ("not LoRA", engine_line(peft, '"this adapter is "', "", "LOHA")),
+                ("this adapter uses", engine_line(peft, '"this adapter uses "', "", "DoRA")),
+                ("this adapter uses", engine_line(gguf, "this adapter uses aLoRA")),
+                ("changes token embeddings", engine_line(gguf, "this adapter changes token embeddings")),
+                ("changes token embeddings", engine_line(peft, "this adapter changes token embeddings")),
+                ("replaces whole matrices", engine_line(peft, "replaces whole matrices", "", "lm_head")),
+                ("init_lora_weights", engine_line(peft, "its initialization changed", "", "pissa", lines=2)),
+                ("layer_replication", engine_line(peft, "repeats layers of the model")),
+                ("biases", engine_line(peft, "trains the model's biases", "", "all")),
+                ("biases", engine_line(peft, "a bias in its lora_B matrices")),
+                ("does not know the matrix", engine_line(peft, "does not know the matrix", "", "self_attn.foo", "layers.0.self_attn.foo")),
+                ("MiB on the card", engine_line("src/models/qwen4exp/serve/lora.cpp", "the adapter needs", "", "12", "7", lines=2)),
+                ("MiB on the card", engine_line("src/models/gemma4/lora.cpp", "the adapter needs", "", "12", "7", lines=2))):
+            with self.subTest(line=line):
+                self.assertSaidByOneForm(line if line.startswith("lora: ") else f"lora: {line}", says)
 
     def test_each_tooltip_placeholder_and_label_of_the_html_has_its_french(self):
         """(v0.18) As traduirePage puts them in place (data-fr-title...): the seed's "Random" and a few "Close" had none."""
