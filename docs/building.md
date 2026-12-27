@@ -16,7 +16,7 @@ The configure checks these before anything compiles, and stops with one line nam
 where to get it:
 
 - nvcc of CUDA 12.6 to 12.9 ((Lapilli) CUDA 13 dropped the V100 and is refused). It is the one in `-DCMAKE_CUDA_COMPILER`,
-  `CUDACXX`, `PATH`, `CUDA_PATH` or `/usr/local/cuda/bin`, in that order; with a Visual Studio generator, the toolkit of the
+  `CUDACXX`, `CUDA_PATH`, `PATH` or `/usr/local/cuda/bin`, in that order; with a Visual Studio generator, the toolkit of the
   toolset's `cuda=` or of `CUDA_PATH`, which needs its Visual Studio integration.
 - A generator Basalt builds with: Ninja (with `ninja` on `PATH`; on Windows, inside the Visual Studio environment), Unix
   Makefiles, or Visual Studio 2022.
@@ -56,8 +56,9 @@ hold fails to link: add it to the list in `src/platform/cublas_library.cpp`.
   greedy-identity check and the tokenizer.
 - `tests/`: parity and unit tests. `data/`: expert profiles (`data/profiles`) and benchmark fixtures (`data/bench`).
 
-The build fetches nothing. The ggml and llama.cpp parts Basalt uses (quantization formats, CPU dot products, MMQ) are in `src/` and
-`include/basalt/ggml/`, under the MIT licence in `THIRD_PARTY_LICENSES`.
+The build fetches no source code: only uv, Python and the server's packages come from outside
+([above](#the-servers-python-environment)). The ggml and llama.cpp parts Basalt uses (quantization formats, CPU dot products,
+MMQ) are in `src/` and `include/basalt/ggml/`, under the MIT licence in `THIRD_PARTY_LICENSES`.
 
 `-DWERROR=ON` makes project warnings errors (CI sets it on Linux).
 
