@@ -62,6 +62,10 @@ function traduirePage(racine = document) {
   }
 }
 
+/** Who holds a card's memory, as the server lists them (serve/util/vram.py, holders): "pid 4242 (python) 27.4 GiB on GPU 0; pid ...". */
+const tenuPar = (h) => h.replace(/ (?:([\d.]+) GiB|an unreadable amount) on GPU (\d+)(; (?=pid \d)|$)/g,
+  (_, g, n, suite) => `, ${g ? `${g.replace(".", ",")}\u00a0Go` : "une part illisible"} sur la carte ${n}${suite && "\u00a0; "}`);
+
 /** Texts the SERVER writes in English (its images catalog, its install checks, its errors), said in the page's language
  *  where they are shown: each known form (its numbers kept), anything else as it is. */
 const SERVEUR_FR = [
@@ -290,11 +294,16 @@ const SERVEUR_FR = [
   [/^another model is swapping, unloading or serving a request$/, () => "un autre modèle change, se décharge ou répond"],
   [/^model not found$/, () => "modèle introuvable"],
   [/^the GPU is in use by another program: (\d+) MiB of VRAM free, the model needs (\d+) \(min_free_vram_mib\)(?:; held by (.+?))? - it stays unloaded until that is free$/s,
-   (a, b, h) => `la carte sert à un autre programme\u00a0: ${Number(a).toLocaleString("fr-FR")}\u00a0Mo de VRAM libres, le modèle en demande ${Number(b).toLocaleString("fr-FR")} (min_free_vram_mib)${h ? `, elle est tenue par ${h}` : ""}\u00a0; il reste déchargé tant qu'elle n'est pas libre`],
+   (a, b, h) => `la carte sert à un autre programme\u00a0: ${Number(a).toLocaleString("fr-FR")}\u00a0Mo de VRAM libres, le modèle en demande ${Number(b).toLocaleString("fr-FR")} (min_free_vram_mib)${h ? `, elle est tenue par ${tenuPar(h)}` : ""}\u00a0; il reste déchargé tant qu'elle n'est pas libre`],
   [/^GPU control is held; POST \/wake before (loading a model|using the model)$/,
    (q) => `un autre programme a pris les cartes\u00a0: reprends le serveur dans À propos › Modèles avant ${q === "using the model" ? "de te servir du modèle" : "de charger un modèle"}`],
   [/^the model was put to sleep externally; POST \/wake before using it$/, () => "le modèle a été mis en veille par un autre programme\u00a0: reprends le serveur dans À propos › Modèles avant de t'en servir"],
-  [/^the model cannot wake: (.*)$/s, (e) => `le modèle ne se réveille pas\u00a0: ${e}`],
+  [/^the model cannot wake: (.*)$/s, (e) => `le modèle ne se réveille pas\u00a0: ${trServeur(e)}`],
+  // the same card or cards still hold another program's memory (serve/service_load.py, _wake_vram_check)
+  [/^((?:GPU \d+ needs \d+ MiB and has \d+ MiB free(?:; )?)+?)(?:; held by (.+?))? - the model stays asleep until that is free$/s,
+   (l, h) => `il lui faut ${l.split("; ").map((x) => x.match(/\d+/g).map(Number)).map(([c, b, a]) =>
+     `${b.toLocaleString("fr-FR")}\u00a0Mo sur la carte ${c}, qui en a ${a.toLocaleString("fr-FR")} de libres`).join(", et ")}${
+     h ? `\u00a0; cette mémoire est tenue par ${tenuPar(h)}` : ""}\u00a0; il reste en veille tant qu'elle n'est pas libre`],
   [/^the server is stopping$/, () => "le serveur s'arrête"],
   // (v0.17) Basalt 0.8.0 to 0.10.0: a server paused by another tool (POST /pause; the page's Load and a message get the second
   // form, the server's own first load the first), a request refused by --max-queue or that waited --queue-timeout, and the

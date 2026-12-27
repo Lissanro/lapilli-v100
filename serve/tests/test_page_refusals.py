@@ -70,13 +70,30 @@ def a_service(**more):
                                     "_vision_down": lambda: False, **more})
 
 
-def cards_in_use() -> str:
+def listed(held: dict):
+    """What NVML lists on each card (`held`: its (pid, bytes) pairs), under serve/util/vram.py's own words for them."""
+    names = {4242: "blender", 77: "python -m trainer (v2); x"}
+    return mock.patch.multiple(L.vram, processes=lambda g: held.get(g, []), _command=names.get)
+
+
+def cards_in_use(held: dict = {}) -> str:
     """service_load's refusal while min_free_vram_mib is not free: its own check, its 15 s of patience on a clock that jumps."""
     now = iter(range(0, 10_000, 20))
     clock = types.SimpleNamespace(time=lambda: next(now), sleep=lambda s: None)
     svc = a_service(min_free_vram_mib=8000, free_vram_mib=lambda: 2000)
-    with mock.patch.object(L, "time", clock):
+    with mock.patch.object(L, "time", clock), listed(held):
         return raised(L.GpuBusy, L.ServiceLoad._ensure_loaded, svc)
+
+
+def wake_refused(free: dict, held: dict) -> str:
+    """service_load's refusal to wake a model whose cards (`free`: the MiB free on each, 20,000 needed) still hold other programs."""
+    class Asleep:
+        def wake(self, vram_check):
+            raise L.WakeBlocked(vram_check(dict.fromkeys(free, 20_000)))
+    svc = a_service(engine=Asleep(), before_wake=None, WAKE_VRAM_WAIT_S=0)
+    svc._wake_vram_check = lambda parked: L.ServiceLoad._wake_vram_check(svc, parked)
+    with mock.patch.object(L.vram, "free_mib", free.get), listed(held), mock.patch("builtins.print"):
+        return raised(L.GpuBusy, L.ServiceLoad._wake, svc)
 
 
 def did_not_start() -> str:
@@ -128,6 +145,26 @@ class Refusals(unittest.TestCase):
         self.assertIn("un autre programme", fr[0])
         self.assertIn("queue-timeout", fr[1])
         self.assertNotIn(STARTS["fr"], fr)
+
+    def test_a_resume_while_another_program_still_has_the_cards(self):
+        """About > Models' Resume (POST /wake) after a POST /sleep: the French page said why in English ("GPU 0 needs 20000 MiB and...").
+        A load names who holds the card the same way."""
+        gib = 2**30
+        one = wake_refused({0: 812}, {0: [(4242, int(27.4 * gib))]})
+        two = wake_refused({0: 812, 1: 19_000}, {0: [(4242, int(27.4 * gib)), (77, None)], 1: [(77, 12 * gib)]})
+        alone = wake_refused({1: 812}, {})
+        self.assertIn("GPU 0 needs 20000 MiB and has 812 MiB free; held by pid 4242 (blender) 27.4 GiB on GPU 0 - the model stays", one)
+        said = [t.replace("\u202f", " ") for t, _ in self.said("fr", one, two, alone)]
+        start, end = "Le serveur a répondu 503 : le modèle ne se réveille pas : il lui faut 20 000 Mo sur la carte ", " ; il reste en veille tant qu'elle n'est pas libre."
+        self.assertEqual(said, [
+            f"{start}0, qui en a 812 de libres ; cette mémoire est tenue par pid 4242 (blender), 27,4 Go sur la carte 0{end}",
+            f"{start}0, qui en a 812 de libres, et 20 000 Mo sur la carte 1, qui en a 19 000 de libres ; cette mémoire est tenue par "
+            "pid 4242 (blender), 27,4 Go sur la carte 0 ; pid 77 (python -m trainer (v2); x), une part illisible sur la carte 0 ; "
+            f"pid 77 (python -m trainer (v2); x), 12,0 Go sur la carte 1{end}",
+            f"{start}1, qui en a 812 de libres{end}"])
+        self.assertEqual(self.said("en", one), [[f"The server returned 503: {one}.", False]])
+        load = self.said("fr", cards_in_use({0: [(4242, int(27.4 * gib))]}))[0][0].replace("\u202f", " ")
+        self.assertIn("(min_free_vram_mib), elle est tenue par pid 4242 (blender), 27,4 Go sur la carte 0 ; il reste déchargé", load)
 
     def test_no_answer_is_said_in_french(self):
         """The words of Chromium, Firefox and WebKit, as each threw them with nobody on the port, then with the link cut in mid-answer."""
