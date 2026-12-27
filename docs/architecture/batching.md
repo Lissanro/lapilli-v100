@@ -224,7 +224,8 @@ How each model sits on the driver: its state, the kernels that read it, its cap 
   without one (n = 0) the call is one conversation's.
 - **The fused small-window attention** (1 to 3 rows, one cluster kernel) stays solo-only; a batch takes the prepare, split
   and combine kernels, which give the same bits.
-- **Cap:** 320 rows (`kBatchRows`; 16 a slot below 20 slots) and 64 slots, the segments one window holds (`kWindowSegsMax`).
+- **Cap:** 320 rows (`kBatchRows`; 16 a slot below 20 slots) and 64 slots, the segments one window holds (`kWindowSegsMax`;
+  (Lapilli) 16 on a V100).
 - **On the driver:** `batch_stage` stages every row's token and position, `batch_forward` runs the visits with each
   segment's caches, then the head over every row into the shared batch logits, and commits each session's drafter context
   from its rows of the shared tap; `batch_take` copies a segment's head rows into its session's logits; `batch_draw` samples
