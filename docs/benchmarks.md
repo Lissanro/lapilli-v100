@@ -15,7 +15,8 @@ reads a message from 2% slower to 2.3 times as fast, measured the same nights in
 ([Against v0.14](#against-v014)).
 
 **v0.17.** The charts and their tables are v0.16's. v0.17 against v0.16, measured the same nights in both orders, is in
-[Against v0.16](#against-v016): the README's tables, without a chart (they are not in `benchmarks.json`).
+[Against v0.16](#against-v016): the README's tables, without a chart (they are not in `benchmarks.json`). v0.18 against v0.17 is in
+[Against v0.17](#against-v017), the same way.
 
 **One setting per engine.** Each engine runs one configuration for every prompt of a chart (NInfer's hatched bars are the
 faster of two of its configurations, prompt by prompt, as its own page shows them; llama.cpp's reading bars are its fastest
@@ -30,6 +31,7 @@ setting for each length).
 - [Gemma 4 26B A4B](#gemma-4-26b-a4b)
 - [Qwen3.8-Flash-Next](#qwen38-flash-next)
 - [Long conversations](#long-conversations)
+- [Against v0.17](#against-v017)
 - [Against v0.16](#against-v016)
 - [Against v0.14](#against-v014)
 - [The answers don't change](#the-answers-dont-change)
@@ -376,6 +378,71 @@ A turn should read what is new, not the conversation again. One message of about
 <!-- /bench:turns -->
 
 </details>
+
+## Against v0.17
+
+v0.18 against v0.17, measured the same days on the same machine by `basalt-bench` (the same tables as [What's new in
+v0.18](../README.md#whats-new-in-v018)); the note under them says in which order. One answer at a time:
+
+| Writing, tokens/s | KLD | conversation, v0.17 | v0.18 | structured, v0.17 | v0.18 | prose, v0.17 | v0.18 |
+|---|---|---|---|---|---|---|---|
+| Qwen4-35B-A3B | IDEM, 0.089229 | 146 | 147 | 186 | 186 | 134 | 135 |
+| Qwen4-35B-A3B, GPTQ | IDEM, 0.070215 | 144 | 145 | 185 | 186 | 136 | 136 |
+| Qwen4-35B-A3B, DFlash 2 | as the official pack | 153 (153 / 153) | 153 (153 / 153) | 300 (300 / 300) | 301 (301 / 301) | 130 (130 / 130) | 130 (130 / 130) |
+| Qwen4-35B-A3B, two cards | not measured | 149 | 149 | 188 | 188 | 137 | 137 |
+| Qwen4-35B-A3B, two cards in line | not measured | 144 | 146 | 186 | 188 | 134 | 135 |
+| Qwen4-35B-A3B, Q8_0 GGUF | IDEM, 0.034409 | 136 | 136 | 168 | 168 | 125 | 125 |
+| Qwen3.6-35B-A3B | IDEM, 0.012176 | 304 | 303 | 496 | 497 | 256 | 256 |
+| Qwen3.8-27B | IDEM, 0.02286 | 93 (94 / 93) | 93 (93 / 93) | 233 (233 / 233) | 233 (233 / 233) | 73 (73 / 72) | 73 (73 / 72) |
+| DaisyRose-27B | IDEM, 0.02474 | 73 (73 / 73) | 73 (73 / 72) | 204 (204 / 204) | 204 (204 / 204) | 60 (60 / 60) | 60 (60 / 60) |
+| Gemma 4 26B A4B | IDEM, 0.030569 | 221 | 221 | 350 | 351 | 173 | 174 |
+| Inkling 2 Mini | IDEM, 0.0029 | 138 | 138 | 263 | 264 | 119 | 119 |
+| Inkling 2 Mini, INT8 K/V | not measured | 138 (138 / 138) | 138 (138 / 138) | 242 (242 / 241) | 242 (242 / 242) | 119 (119 / 119) | 120 (119 / 120) |
+| Inkling 2 Mini, DFlash 2 | as the official pack | 150 | 150 | 257 | 259 | 139 | 139 |
+| Qwen3.8-Flash-Next | IDEM, 0.04929 | 98 | 110 | 199 | 205 | 95 | 103 |
+| Qwen3.8-Flash-Next, `--adapt-fixed` (control) | IDEM, 0.04929 | 102 | 108 | 201 | 204 | 95 | 103 |
+| Tinfield-1 | 0.049 | 98 | 109 | 199 | 204 | 92 | 101 |
+| Tinfield-1, `--adapt-fixed` (control) | 0.049 | 105 | 104 | 201 | 205 | 94 | 101 |
+| Hy4-flash | IDEM, 0.20921 | 67 | 70 | 124 | 125 | 57 | 57 |
+| DeepSeek-V4.1-Flash Coder | 0.85432 | 71 | 72 | 123 | 125 | 62 | 66 |
+| DeepSeek-V4.1-Flash Coder, in line | not measured | 58 (59 / 56) | 58 (56 / 60) | 111 (111 / 111) | 112 (112 / 112) | 54 (54 / 54) | 53 (53 / 54) |
+
+| Prompt reading, tokens/s | 4K, v0.17 | v0.18 | 16K, v0.17 | v0.18 | 32K, v0.17 | v0.18 |
+|---|---|---|---|---|---|---|
+| Qwen4-35B-A3B | 5,165 | 5,166 | 5,076 | 5,071 | 4,964 | 4,946 |
+| Qwen4-35B-A3B, GPTQ | 5,167 | 5,169 | 5,079 | 5,079 | 4,980 | 4,976 |
+| Qwen4-35B-A3B, DFlash 2 | 5,000 (4,997 / 5,003) | 4,999 (5,000 / 4,998) | 5,023 (5,029 / 5,017) | 5,031 (5,030 / 5,032) | 4,960 (4,962 / 4,958) | 4,963 (4,962 / 4,964) |
+| Qwen4-35B-A3B, two cards | 4,620 | 4,768 | 5,077 | 5,079 | 4,885 | 4,903 |
+| Qwen4-35B-A3B, two cards in line | 5,615 | 5,610 | 6,838 | 6,831 | 7,207 | 7,200 |
+| Qwen4-35B-A3B, Q8_0 GGUF | 4,552 | 4,551 | 5,375 | 5,373 | 5,632 | 5,630 |
+| Qwen3.6-35B-A3B | 7,039 | 7,047 | 5,911 | 5,976 | 4,928 | 4,949 |
+| Qwen3.8-27B | 1,331 (1,333 / 1,329) | 1,333 (1,331 / 1,336) | 1,224 (1,223 / 1,225) | 1,225 (1,225 / 1,224) | 1,095 (1,097 / 1,094) | 1,096 (1,096 / 1,097) |
+| DaisyRose-27B | 1,348 (1,345 / 1,352) | 1,343 (1,350 / 1,337) | 1,226 (1,226 / 1,226) | 1,229 (1,230 / 1,228) | 1,096 (1,095 / 1,097) | 1,096 (1,096 / 1,096) |
+| Gemma 4 26B A4B | 4,587 | 4,592 | 3,841 | 3,842 | 3,127 | 3,151 |
+| Inkling 2 Mini | 2,963 | 2,979 | 2,688 | 2,689 | 2,424 | 2,435 |
+| Inkling 2 Mini, INT8 K/V | 3,009 (3,007 / 3,011) | 3,003 (2,991 / 3,016) | 2,752 (2,750 / 2,753) | 2,753 (2,744 / 2,762) | 2,533 (2,530 / 2,536) | 2,537 (2,532 / 2,543) |
+| Inkling 2 Mini, DFlash 2 | 2,992 | 3,047 | 2,697 | 2,698 | 2,434 | 2,426 |
+| Qwen3.8-Flash-Next | 2,899 | 3,008 | 3,493 | 3,547 | 3,401 | 3,438 |
+| Tinfield-1 | 2,976 | 3,012 | 3,518 | 3,496 | 3,438 | 3,407 |
+| Hy4-flash | 506 | 507 | 833 | 837 | not read | not read |
+| DeepSeek-V4.1-Flash Coder | 545 | 719 | not read | not read | not read | not read |
+| DeepSeek-V4.1-Flash Coder, in line | 372 (370 / 373) | 372 (372 / 372) | not read | not read | not read | not read |
+
+`basalt-bench -t conv,struct,prose -p 4096,16384,32768`, seed 7, the warm runs, tokens/s. One number: the two versions, one
+after the other, the same day. A pair with a line more than 1% slower was measured again in the other order: it shows the mean
+of the two orders, then each order (direct / inverse). The gaps in the text are computed from the exact measurements:
+recomputed from the rounded numbers of the tables, they can differ by a few tenths of a percentage point. KLD against BF16:
+IDEM when it is the value of v0.17, to the last digit. "not read": that model's test does not read a prompt this long; "not
+measured": no run of this campaign measured it.
+
+Several answers at once on one V100, all the answers together, tokens per second:
+
+| Answers at once | Qwen4-35B-A3B, v0.17 | v0.18 | Qwen3.6-35B-A3B, v0.17 | v0.18 |
+|---|---|---|---|---|
+| 2 | 179 | 179 | 360 | 358 |
+| 3 | 206 | 207 | 435 | 437 |
+| 4 | 219 | 220 | 485 | 486 |
+| 8 | | | 586 | 584 |
 
 ## Against v0.16
 
