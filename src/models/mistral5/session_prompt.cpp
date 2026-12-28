@@ -128,13 +128,15 @@ bool Session::prompt_end(std::string& err) { return m_.tp2() ? tp_prompt_->end(e
 
 // The rows from which a read runs as a chunk rather than windows: a chunk copies in every expert the card lacks (about
 // a second when most are off it, the time of some 300 rows in windows), so with experts off the card from kCopiedFrom.
-// (Lapilli) A V100 copies no expert in (prompt_v70.hpp): from a few windows on, while its experts are on the cards; another number, or windows
-// always, by --exp prompt_chunks_v70.
+// (Lapilli) A V100 copies no expert in while its experts are on the cards: from a few windows on; with experts staged from RAM, from enough
+// rows that the sweep pays for itself. Another number, or windows always, by --exp prompt_chunks_v70.
 int Session::chunk_from() const {
     constexpr int kCopiedFrom = 320;
     if (basalt::volta::card()) {
-        static const int from = chunk_from_v70((int) basalt::core::exp_flag("prompt_chunks_v70", kChunkWindowsV70 * kRows), kRows);
-        return from;
+        static const int asked = (int) basalt::core::exp_flag("prompt_chunks_v70", -1);   // < 0: the default, staged-aware
+        if (asked == 0) return INT_MAX;
+        if (asked > 0) return chunk_from_v70(asked, kRows);
+        return chunk_from_v70(kChunkWindowsV70 * kRows, kRows, m_.experts_off());
     }
     return m_.experts_off() ? kCopiedFrom : 2 * kRows;
 }
