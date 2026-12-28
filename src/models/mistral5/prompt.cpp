@@ -15,6 +15,7 @@
 #include "basalt/log.hpp"
 #include "basalt/prefill/moe_mxfp8.hpp"
 #include "basalt/prefill/mx8_dense.hpp"
+#include "basalt/prefill/peer_share.hpp"
 #include "models/mistral5/experts.hpp"
 #include "models/mistral5/pass_plan.hpp"
 #include "models/mistral5/prompt_v70.hpp"
@@ -129,8 +130,9 @@ bool PromptPath::init(std::string& err) {
         err = "cannot pin the prompt's staging";
         return false;
     }
-    if (basalt::volta::card()) {   // (Lapilli) no cuBLAS, and no staging: each card computes the experts it holds
+    if (basalt::volta::card()) {   // (Lapilli) no cuBLAS: the chunk's products and experts have their own V100 kernels
         v70_ = std::make_unique<PromptV70>(m_);
+        v70_->attach(this);
         return v70_->init(kHomeChunk, err);
     }
     cublasHandle_t h = nullptr;
@@ -245,7 +247,7 @@ bool PromptPath::begin(cudaStream_t st, int rows, bool& windows, std::string& er
     const int want = std::min(fit_, (std::max(rows, 1) + kMinChunk - 1) / kMinChunk * kMinChunk);
     if (began_ && rows_ >= want) return true;
     if (began_ && !end(st, err)) return false;
-    if (v70_ && !v70_->ready()) {   // (Lapilli) experts in RAM: read in windows, as upstream does when it has no room
+    if (v70_ && !v70_->ready()) {   // (Lapilli) an expert with no card, RAM place or sharing second card: read in windows
         windows = true;
         return true;
     }
@@ -267,11 +269,16 @@ bool PromptPath::begin(cudaStream_t st, int rows, bool& windows, std::string& er
         return true;
     };
     const auto most_off = [&] {
-        if (v70_) return 0;   // (Lapilli) nothing is staged
         int most = 0;
         for (int l = 0; l < NL; ++l) {
             int n = 0;
-            for (int e = 0; e < NE; ++e) n += tier->locate(l, e).dev == nullptr;
+            const prefill::PeerShare* share = v70_ ? tier->share_for(l) : nullptr;
+            for (int e = 0; e < NE; ++e) {
+                const core::ExpertTier::Source src = tier->locate(l, e);
+                if (src.dev) continue;
+                if (v70_ && src.peer && share && share->combines()) continue;   // the second card computes its rows
+                ++n;
+            }
             most = std::max(most, n);
         }
         return most;
@@ -290,14 +297,14 @@ bool PromptPath::begin(cudaStream_t st, int rows, bool& windows, std::string& er
     // stream of the short last piece when the read has one to ride (ride()): that piece is not one of the pass limit's chunks.
     // The piece's stream is sized in steps of kMinChunk like every other buffer, so a kernel that reads the padding of its last
     // tile stays inside it.
-    int tail_rows = most > 0 && ride_ > 0 ? (ride_ + kMinChunk - 1) / kMinChunk * kMinChunk : 0;
+    int tail_rows = !v70_ && most > 0 && ride_ > 0 ? (ride_ + kMinChunk - 1) / kMinChunk * kMinChunk : 0;
     const auto whole = [&] {   // the chunks of the read that are not its riding piece, at the buffers' present width
         const int rem = rows % rows_;
         return std::max(1, (rows + rows_ - 1) / rows_ - (tail_rows > 0 && rem > 0 && rem <= ride_ ? 1 : 0));
     };
-    const int chunks = most > 0 ? std::min(pass_limit(), (rows + rows_ - 1) / rows_) : 1;
+    const int chunks = most > 0 && !v70_ ? std::min(pass_limit(), (rows + rows_ - 1) / rows_) : 1;
     const uint64_t extra_per_row = (chunks - 1) * pass_row_bytes(g);
-    uint64_t extra = most > 0 ? ((uint64_t) (std::min(pass_limit(), whole()) - 1) * rows_ + (uint64_t) tail_rows) * pass_row_bytes(g) : 0;
+    uint64_t extra = most > 0 && !v70_ ? ((uint64_t) (std::min(pass_limit(), whole()) - 1) * rows_ + (uint64_t) tail_rows) * pass_row_bytes(g) : 0;
     for (int round = 0;; ++round) {
         size_t free_b = 0, total_b = 0;
         if (core::gpu_mem_info(&free_b, &total_b) != cudaSuccess) {
@@ -360,12 +367,10 @@ bool PromptPath::begin(cudaStream_t st, int rows, bool& windows, std::string& er
         tier->settle();
         most = most_off();
     }
-    // (Lapilli) an expert in RAM whose copy went to make the room: read in windows
-    if (v70_ && (shrunk || tier->lent_bytes() > 0) && !v70_->ready()) return fallback();
     // The chunks keep the single-chunk row boundaries (each takes the rows one chunk after the other would), so a pass of
     // several reads the same numbers. Their streams were lent room above where the tier could give it; else the room left.
     int pass = 1;
-    if (most > 0 && rows > rows_) {
+    if (!v70_ && most > 0 && rows > rows_) {
         size_t free_b = 0, total_b = 0;
         if (core::gpu_mem_info(&free_b, &total_b) != cudaSuccess) {
             err = "cannot query free memory for prompt passes";
@@ -394,14 +399,15 @@ bool PromptPath::begin(cudaStream_t st, int rows, bool& windows, std::string& er
     }
     pass_streams_.assign(1, w_->streams);
     pass_io_.assign(1, w_->io);
-    if (v70_) {   // (Lapilli) the pairs' lists in the sort's place, and no table of staged experts
+    if (v70_) {   // (Lapilli) the chunk's own buffers (prompt_v70.hpp); the expert tables below serve its staged experts too
         began_ = v70_->open(*w_, act_, out_act_, eb_.tok, eb_.dst);
-        if (began_) return true;
-        free_all();
-        err = "the prompt's buffers are not laid out for a V100's rows";
-        return false;
+        if (!began_) {
+            free_all();
+            err = "the prompt's buffers are not laid out for a V100's rows";
+            return false;
+        }
     }
-    for (int s = 1; s < pass; ++s) {
+    for (int s = 1; !v70_ && s < pass; ++s) {
         bool ok = true;
         float* sb = (float*) bufs_.take((size_t) rows_ * kStreams * g.n_embd * 4, ok);
         int32_t* io = ok ? (int32_t*) bufs_.take((size_t) 2 * rows_ * 4, ok) : nullptr;
@@ -414,7 +420,7 @@ bool PromptPath::begin(cudaStream_t st, int rows, bool& windows, std::string& er
         pass_streams_.push_back(sb);
         pass_io_.push_back(io);
     }
-    if (tail_rows > 0) {   // the short last chunk's streams, sized to it; none when the card has no room for them
+    if (!v70_ && tail_rows > 0) {   // the short last chunk's streams, sized to it; none when the card has no room for them
         bool ok = true;
         float* sb = (float*) bufs_.take((size_t) tail_rows * kStreams * g.n_embd * 4, ok);
         int32_t* io = ok ? (int32_t*) bufs_.take((size_t) 2 * rows_ * 4, ok) : nullptr;
@@ -426,7 +432,7 @@ bool PromptPath::begin(cudaStream_t st, int rows, bool& windows, std::string& er
             return false;
         }
     }
-    if (pass_slots() > 1) {
+    if (!v70_ && pass_slots() > 1) {
         const std::string tail = tail_streams_ ? ", and a short last one of up to " + std::to_string(tail_rows_) + " rows" : "";
         basalt::log::info("basalt mistral5", "prompt path: passes of %d chunks of %d rows%s (the experts off the card copied in once a "
                           "pass)", pass_cap(), rows_, tail.c_str());
@@ -448,6 +454,13 @@ bool PromptPath::begin(cudaStream_t st, int rows, bool& windows, std::string& er
                 if (dev) ++reused;
             }
             if (!dev) {
+                // (Lapilli, V100) a second card's expert it computes the rows of: PeerShare reads it there, nothing is staged here
+                const prefill::PeerShare* const share = v70_ ? tier->share_for(l) : nullptr;
+                if (v70_ && src.peer && share && share->combines()) {
+                    up[(size_t) l * NE + e] = nullptr;
+                    dn[(size_t) l * NE + e] = nullptr;
+                    continue;
+                }
                 Staged x{0, tier->host_blob(l, e), m_.pack().experts[(size_t) l].blob_bytes};
                 x.batch = x.host && tier->pinned_blob(l, e) != nullptr;
                 if (!x.host) {   // a second card's home
@@ -496,6 +509,7 @@ bool PromptPath::begin(cudaStream_t st, int rows, bool& windows, std::string& er
     if (reused)
         basalt::log::info("basalt mistral5", "prompt path: reading %d experts from the unused %llu MiB of the loan", reused,
                           (unsigned long long) (untouched >> 20));
+    if (v70_) v70_up_ = up;   // the chunk's experts' places on the main card, read by PromptV70::hand_out
     cudaMemcpyAsync((void*) up_ptrs_, up.data(), up.size() * sizeof(void*), cudaMemcpyHostToDevice, st);
     cudaMemcpyAsync((void*) dn_ptrs_, dn.data(), dn.size() * sizeof(void*), cudaMemcpyHostToDevice, st);
     if (cudaStreamSynchronize(st) != cudaSuccess) {
@@ -835,6 +849,22 @@ void PromptPath::experts(int l, const float* lat, const int32_t* ids, int rows, 
         // Let the first sort and products launch before another transfer can block their first use.
         if (l + 1 < g.n_moe) issue(l + 1, rows);
     }
+}
+
+void PromptPath::v70_stage_first(int rows) {
+    if (!first_pending_) return;
+    issue(0, rows);
+    first_pending_ = false;
+}
+
+void PromptPath::v70_stage_wait(int l, cudaStream_t st) {
+    if (staging_) cudaStreamWaitEvent(st, copied_[l & 1], 0);
+}
+
+void PromptPath::v70_stage_done(int l, int rows, cudaStream_t st) {
+    if (!staging_ || hold_) return;
+    cudaEventRecord(done_[l & 1], st);
+    if (l + 1 < m_.geo().n_moe) issue(l + 1, rows);
 }
 
 bool PromptPath::prepare_idx_panels(const SdsaCache& c, int64_t pos_end, const float* qf, int rows, int heads,

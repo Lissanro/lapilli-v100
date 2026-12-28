@@ -6,9 +6,9 @@
 // each array whole when a session opens, after the tier has taken its slots: what the tier leaves has to hold every slot's whole
 // context and state, or the start ends out of memory at its second slot.
 //
-// On V100s no expert is copied in for a prompt chunk: nothing is left free for the staging of those off the main card, and with two of them
-// the second one computes the rows of its own, through buffers that come before its slots (share_prompt). The main card's buffers of a chunk
-// are kept only while the cards hold every expert. With --vision the room of a picture always is: its encode finds it free or is refused.
+// On every card the tier keeps a chunk's buffers and the staging of the experts off the main card free beside the homes (tier_reserve); on
+// two V100s the second one computes the rows of its own, through buffers that come before its slots (share_prompt). With --vision the room of
+// a picture is kept too: its encode finds it free or is refused (Session::encode_image).
 //
 // The bytes are the published pack's (its geometry below), worked out by hand from the caches' rows and the state's arrays. The
 // shared scratch follows the card's multiprocessors: read from the model (batch_bytes), not written here.
@@ -101,15 +101,12 @@ void run(const Geometry& g, const Row& r, int slots, program::GpuMode mode, bool
 
     // what the tier keeps free (tier_reserve): the copies' and the homes' reserve
     const uint64_t slot = 3342336;   // a 768 x 4,096 MXFP4 expert
-    const core::ExpertTier::Reserve res = tier_reserve(g, z, r.context, slot, true);
-    for (const bool v100 : {false, true}) {
-        const core::ExpertTier::Reserve k = tier_reserve(g, z, r.context, slot, v100);
-        same("free beside copies", k.copies, z.need - tail);
-        same("free beside homes", k.homes, z.need + PromptPath::reserve_bytes(g, r.context));
-        same("staging of an expert off the card", k.per_off, v100 ? 0 : 2 * slot);
-        same("kept while every expert is on a card", k.whole, v100 ? k.homes - k.copies - tail : 0);
-        same("free beside a short prompt", k.beside_homes, k.homes - kModules);
-    }
+    const core::ExpertTier::Reserve res = tier_reserve(g, z, r.context, slot);
+    same("free beside copies", res.copies, z.need - tail);
+    same("free beside homes", res.homes, z.need + PromptPath::reserve_bytes(g, r.context));
+    same("staging of an expert off the card", res.per_off, 2 * slot);
+    same("kept while every expert is on a card", res.whole, 0);
+    same("free beside a short prompt", res.beside_homes, res.homes - kModules);
 
     // the sessions' own cudaMallocs without virtual memory (Session::init: the cells of every position, then the fixed region)
     // fit what either arrangement leaves them, the shared scratch and the kernel modules aside
@@ -154,7 +151,7 @@ int main() {
         req.gpus.mode = program::GpuMode::Peer;
         const Sizing asked = size_start(g, KvFmt::Fp8, false, 0, 32768, req);
         same("need", asked.need, size_start(g, KvFmt::Fp8, false, 0, 32768, req, core::vmm::supported()).need);
-        const core::ExpertTier::Reserve one = tier_reserve(g, asked, 32768, 3342336), two = tier_reserve(g, asked, 32768, 3342336, basalt::volta::card());
+        const core::ExpertTier::Reserve one = tier_reserve(g, asked, 32768, 3342336), two = tier_reserve(g, asked, 32768, 3342336);
         same("staging", one.per_off, two.per_off);
         same("a chunk's buffers", one.whole, two.whole);
     }
@@ -185,13 +182,12 @@ int main() {
                 const Sizing blind = size_start(g, KvFmt::Fp8, r.mtp, r.mtp ? kMaxDrafts : 0, r.context, req, false);
                 req.vision = true;
                 const Sizing z = size_start(g, KvFmt::Fp8, r.mtp, r.mtp ? kMaxDrafts : 0, r.context, req, false);
-                const core::ExpertTier::Reserve k = tier_reserve(g, z, r.context, 3342336, true);
-                const core::ExpertTier::Reserve n = tier_reserve(g, blind, r.context, 3342336, true);
+                const core::ExpertTier::Reserve k = tier_reserve(g, z, r.context, 3342336);
+                const core::ExpertTier::Reserve n = tier_reserve(g, blind, r.context, 3342336);
                 same("need", z.need, blind.need);
-                same("free while every expert is on a card", k.homes, n.homes);
-                same("free beside homes, an expert in RAM", k.homes - k.whole, z.need + kEncode + kModules);
-                same("the same without --vision", n.homes - n.whole, z.need);
-                same("on another card", tier_reserve(g, z, r.context, 3342336, false).whole, 0);
+                same("free beside homes", k.homes, n.homes);
+                same("the prompt's staging is kept with --vision", k.per_off, 2 * 3342336);
+                same("and without", n.per_off, k.per_off);
             }
     }
     // the second card's share of a prompt chunk: two V100s in gpu-mode peer

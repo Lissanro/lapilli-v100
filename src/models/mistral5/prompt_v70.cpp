@@ -127,7 +127,7 @@ bool PromptV70::init(int rows, std::string& err) {
 }
 
 bool PromptV70::ready() const {
-    const core::ExpertTier* tier = m_.tier();
+    core::ExpertTier* tier = m_.tier();
     if (!tier || tier->sparse_down()) return false;
     const Geometry& g = m_.geo();
     for (int l = 0; l < g.n_moe; ++l) {
@@ -135,7 +135,10 @@ bool PromptV70::ready() const {
         const prefill::PeerShare* share = tier->share_for(l);
         for (int e = 0; e < g.n_expert; ++e) {
             const core::ExpertTier::Source s = tier->locate(l, e);
-            if (!s.dev && !(s.peer && share && share->combines())) return false;
+            if (s.dev) continue;
+            if (s.peer && share && share->combines()) continue;   // the second card computes its rows
+            if (tier->host_blob(l, e) != nullptr) continue;       // copied from RAM into the path's staging for the chunk
+            return false;
         }
     }
     return true;
@@ -188,6 +191,7 @@ void PromptV70::route(const MoeWeights& mw, const float* x, int rows, float* out
     const int K = g.n_used, LT = g.n_latent, NE = g.n_expert;
     const int64_t E = g.n_embd, R = w.R, pairs = (int64_t) rows * K;
     l.mw = &mw, l.rows = rows, l.out = out, l.shared = false;
+    if (pp_) pp_->v70_stage_first(rows);   // layer 0's experts off the card go in beside the mixer
     l.x16 = reinterpret_cast<uint16_t*>(out), l.sum_away = out + R * LT, l.lat = out + R * (E / 2), l.sum_here = l.lat + R * LT;
     v70::rows_f16(x, l.x16, rows * E, st);
     few_rows(mw.lat_down, l.x16, rows, l.lat, LT, st);
@@ -214,6 +218,11 @@ void PromptV70::hand_out(cudaStream_t st) {
     prefill::PeerShare* const share = tier.share_for(layer);
     ck(cudaEventSynchronize(l.chosen), "the router");
 
+    // the expert's blob on this card: resident, or the staging slot the path copied it into; null: the second card computes it
+    const auto dev_of = [&](int e) -> const uint8_t* {
+        if (pp_) return reinterpret_cast<const uint8_t*>(pp_->v70_expert_ptr(layer, e));
+        return tier.locate(layer, e).dev;
+    };
     // each expert's rows together, their tokens rising
     std::fill(l.next.begin(), l.next.end(), 0);
     for (int64_t p = 0; p < pairs; ++p) {
@@ -228,9 +237,10 @@ void PromptV70::hand_out(cudaStream_t st) {
             const int64_t n = l.next[(size_t) e];
             if (n == 0) continue;
             const core::ExpertTier::Source s = tier.locate(layer, e);
-            if ((s.dev == nullptr) != (pass == 1)) continue;
-            if (!s.dev && !(s.peer && share)) failed("expert " + std::to_string(e) + " of layer " + std::to_string(layer) + " is on no card");
-            (s.dev ? l.here : l.away).push_back({s.dev ? s.dev : s.peer, all, (int32_t) n});
+            const uint8_t* const dev = dev_of(e);
+            if ((dev == nullptr) != (pass == 1)) continue;
+            if (!dev && !(s.peer && share)) failed("expert " + std::to_string(e) + " of layer " + std::to_string(layer) + " is on no card");
+            (dev ? l.here : l.away).push_back({dev ? dev : s.peer, all, (int32_t) n});
             all += n;
         }
         if (pass == 0) mine = all;
@@ -240,7 +250,7 @@ void PromptV70::hand_out(cudaStream_t st) {
         size_t a = 0, b = 0;
         for (int e = 0; e < NE; ++e) {
             if (l.next[(size_t) e] == 0) continue;
-            const bool dev = tier.locate(layer, e).dev != nullptr;
+            const bool dev = dev_of(e) != nullptr;
             l.next[(size_t) e] = dev ? l.here[a++].first : l.away[b++].first;
         }
     }
@@ -276,6 +286,8 @@ void PromptV70::own(cudaStream_t st) {
     const Work& w = *w_;
     Lists& l = *l_;
     v70::Group& group = l.group;
+    const int layer = l.mw->layer;
+    if (pp_) pp_->v70_stage_wait(layer, st);   // the layer's staged experts have landed
     int64_t held = 0;
     const auto launch = [&] {
         if (group.n > 0) v70::experts(group, l.x16, tok_, reinterpret_cast<uint16_t*>(w.proj), w.ex_rows, st);
@@ -288,6 +300,7 @@ void PromptV70::own(cudaStream_t st) {
     }
     launch();
     latent_sum(w.ex_rows, map_, w.rw, l.rows, g.n_used, g.n_latent, l.sum_here, st);
+    if (pp_) pp_->v70_stage_done(layer, l.rows, st);   // the layer's staging slot is free for the layer after
 }
 
 void PromptV70::finish(cudaStream_t st) {

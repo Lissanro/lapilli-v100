@@ -135,6 +135,12 @@ public:
     /// Round the latent rows `lat` [rows][n_latent] to MXFP8 input planes and run MoE layer `l` for choices `ids` [rows][k] into
     /// `out` [rows * k][n_latent] (row r * k + slot); then the layer's staging is free for the layer two after it.
     void experts(int l, const float* lat, const int32_t* ids, int rows, float* out, cudaStream_t st);
+    /// (Lapilli, V100) the staged experts of the chunk: where (layer, expert) lies on the main card (resident or a staging
+    /// slot; null: the second card computes its rows), and the copies' events around own().
+    const void* v70_expert_ptr(int l, int e) const { return v70_up_[(size_t) l * (size_t) m_.geo().n_expert + (size_t) e]; }
+    void v70_stage_first(int rows);
+    void v70_stage_wait(int l, cudaStream_t st);
+    void v70_stage_done(int l, int rows, cudaStream_t st);
     /// Pack paired-head SDSA indexer key and query panels into dead w_->go scratch (zero extra VRAM).
     bool prepare_idx_panels(const SdsaCache& c, int64_t pos_end, const float* qf, int rows, int heads,
                             uint32_t*& k_panels, float*& q_panels, cudaStream_t st);
@@ -174,6 +180,7 @@ private:
     const void** dn_ptrs_ = nullptr;
     uint8_t* staging_ = nullptr;
     int stage_n_ = 0;
+    std::vector<const void*> v70_up_;   // [n_moe][n_expert] of the open chunk: resident or staged, null for the second card
     struct Staged {
         int k;
         const uint8_t* host;      // null: homed on a second card (gpu-mode peer), copied in through bounce_
