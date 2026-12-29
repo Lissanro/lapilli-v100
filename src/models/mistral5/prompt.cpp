@@ -247,9 +247,14 @@ bool PromptPath::begin(cudaStream_t st, int rows, bool& windows, std::string& er
     const int want = std::min(fit_, (std::max(rows, 1) + kMinChunk - 1) / kMinChunk * kMinChunk);
     if (began_ && rows_ >= want) return true;
     if (began_ && !end(st, err)) return false;
-    if (v70_ && !v70_->ready()) {   // (Lapilli) an expert with no card, RAM place or sharing second card: read in windows
-        windows = true;
-        return true;
+    if (v70_) {
+        // A decode window can leave promotions in flight (a home moving to its RAM place): settle them before
+        // deciding every expert has a card or RAM place.
+        m_.tier()->settle();
+        if (!v70_->ready()) {   // (Lapilli) an expert with no card, RAM place or sharing second card: read in windows
+            windows = true;
+            return true;
+        }
     }
     rows_ = want;
     const Geometry& g = m_.geo();

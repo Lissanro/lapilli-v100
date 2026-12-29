@@ -101,12 +101,15 @@ void run(const Geometry& g, const Row& r, int slots, program::GpuMode mode, bool
 
     // what the tier keeps free (tier_reserve): the copies' and the homes' reserve
     const uint64_t slot = 3342336;   // a 768 x 4,096 MXFP4 expert
-    const core::ExpertTier::Reserve res = tier_reserve(g, z, r.context, slot);
+    const core::ExpertTier::Reserve res = tier_reserve(g, z, r.context, slot, false);
     same("free beside copies", res.copies, z.need - tail);
     same("free beside homes", res.homes, z.need + PromptPath::reserve_bytes(g, r.context));
     same("staging of an expert off the card", res.per_off, 2 * slot);
     same("kept while every expert is on a card", res.whole, 0);
     same("free beside a short prompt", res.beside_homes, res.homes - kModules);
+    // (Lapilli, V100) the slots beside the homes take the prompt workspace room while it decodes
+    const core::ExpertTier::Reserve v70 = tier_reserve(g, z, r.context, slot, true);
+    same("a V100's slots beside the homes", v70.beside_homes, res.homes - kModules - PromptPath::reserve_bytes(g, r.context));
 
     // the sessions' own cudaMallocs without virtual memory (Session::init: the cells of every position, then the fixed region)
     // fit what either arrangement leaves them, the shared scratch and the kernel modules aside
@@ -151,7 +154,7 @@ int main() {
         req.gpus.mode = program::GpuMode::Peer;
         const Sizing asked = size_start(g, KvFmt::Fp8, false, 0, 32768, req);
         same("need", asked.need, size_start(g, KvFmt::Fp8, false, 0, 32768, req, core::vmm::supported()).need);
-        const core::ExpertTier::Reserve one = tier_reserve(g, asked, 32768, 3342336), two = tier_reserve(g, asked, 32768, 3342336);
+        const core::ExpertTier::Reserve one = tier_reserve(g, asked, 32768, 3342336, false), two = tier_reserve(g, asked, 32768, 3342336, false);
         same("staging", one.per_off, two.per_off);
         same("a chunk's buffers", one.whole, two.whole);
     }

@@ -486,6 +486,7 @@ int Session::prefill_alone_rows() const { return grid_rows(/*alone=*/true); }
 
 int Session::prefill_alone_min_rows() const {
     const PromptV70* const v70 = basalt::volta::card() && chunk_from() < INT_MAX ? prompt_->v70() : nullptr;
+    if (v70) m_.tier()->settle();   // a decode window may leave a home's move to RAM in flight
     return v70 && v70->ready() ? chunk_from() + 1 : 0;
 }
 
@@ -493,6 +494,7 @@ int Session::grid_rows(bool alone) const {
     if (m_.slots() <= 1) return 0;
     if (!basalt::volta::card()) return kGridRows;
     const PromptV70* const v70 = chunk_from() < INT_MAX ? prompt_->v70() : nullptr;
+    if (v70) m_.tier()->settle();
     return grid_rows_v70(v70 && v70->ready(), PromptV70::widest(), kRows, alone);
 }
 

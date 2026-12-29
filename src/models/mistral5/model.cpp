@@ -106,7 +106,7 @@ uint64_t encoder_bytes(const Geometry& g) {
     return n * W * (4 + 4 * 2) + (work + 255) / 256 * 256 + outside + 2 * layer + 32 * kMiB;   // (the last: cuBLAS's workspace)
 }
 
-core::ExpertTier::Reserve tier_reserve(const Geometry& g, const Sizing& sizing, int64_t context, uint64_t slot) {
+core::ExpertTier::Reserve tier_reserve(const Geometry& g, const Sizing& sizing, int64_t context, uint64_t slot, bool v100) {
     core::ExpertTier::Reserve res;
     res.copies = sizing.need - sizing.lendable;
     // Prompt buffers for at least an 8K-row chunk and staging for a layer's two-ahead copies of off-card experts; the
@@ -116,9 +116,17 @@ core::ExpertTier::Reserve tier_reserve(const Geometry& g, const Sizing& sizing, 
     res.whole = 0;
     // attach() still needs the full sum for plan_ext(). On reclaim the session is already
     // backed, so a copies-only tier needs just the module allowance above its free floor.
+    // (Lapilli, V100) The chunk path closes the tier's slots beside the homes when a prompt needs their room
+    // (PromptPath::begin calls shrink()); let those slots take the prompt's workspace room while it decodes, and
+    // refill them from RAM beside the first window after the read (restore_tier). No other card's placement changes.
     res.beside_homes = res.homes - kModuleRoom;
+    if (v100) res.beside_homes -= PromptPath::reserve_bytes(g, context);
     res.modules = kModuleRoom;
     return res;
+}
+
+core::ExpertTier::Reserve tier_reserve(const Geometry& g, const Sizing& sizing, int64_t context, uint64_t slot) {
+    return tier_reserve(g, sizing, context, slot, basalt::volta::card());
 }
 
 // (Lapilli, V100) see sizing.hpp
@@ -831,7 +839,11 @@ model::Result Mistral5Model::attach(const model::LoadRequest&, std::vector<std::
 uint64_t Mistral5Model::prompt_room() const {
     if (!prompt_) return 0;   // tensor mode: the pair's prompt path keeps no reserve of its own
     const uint64_t held = prompt_->held_bytes();
-    return prompt_reserve_bytes_ > held ? prompt_reserve_bytes_ - held : 0;
+    // (Lapilli, V100) The slots beside the homes hold the prompt's workspace room while no read runs: a prompt
+    // closes them itself (PromptPath::begin), so KV growth need not keep that room free beside them.
+    const uint64_t ext = tier_ ? tier_->ext_bytes() : 0;
+    const uint64_t reserve = prompt_reserve_bytes_ > ext ? prompt_reserve_bytes_ - ext : 0;
+    return reserve > held ? reserve - held : 0;
 }
 
 }  // namespace basalt::models::mistral5

@@ -473,6 +473,8 @@ public:
 
     /// The VRAM slots open now, every layer's.
     int64_t slots() const { return live_base() + (int64_t) n_layers_ * ext_per_layer_; }
+    /// Bytes of the slots beside the base arena (open while no prompt workspace is), at one expert of every layer each.
+    uint64_t ext_bytes() const { return (uint64_t) ext_per_layer_ * one_each_; }
     /// The experts the GPUs hold now: the main card's (the caller's device) and each second card's slots and the VRAM their
     /// slots take; and the slots' sum, what the engine reports as its expert slots.
     struct CardSlots { int device = 0; int64_t slots = 0; uint64_t bytes = 0; };
